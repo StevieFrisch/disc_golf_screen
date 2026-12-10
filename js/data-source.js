@@ -17,6 +17,8 @@
  *     code: "CRO",                    // 3-letter code shown on each row (optional)
  *     status: "live" | "upcoming" | "complete",  // "live" stays on between rounds
  *     round: 2, totalRounds: 3,       // live events
+ *     roundLabel: "F",                // optional: shown instead of R2/3 (SF semis, F finals, PO playoff)
+ *     leaders: { MPO: Leader, ... },  // live events: who leads each division followed there (optional)
  *     startDate: "2027-01-09",        // upcoming events
  *     color: [r, g, b]                // accent color for this event on the board
  *   }],
@@ -25,15 +27,27 @@
  *     name: "Rowan Hale",
  *     boardName: "R. HALE",           // optional; built from name if missing
  *     eventId: "cedar",
- *     place: 4, tied: true,           // place in the whole field
+ *     division: "MPO",                // optional; event pages group by event and division
+ *     place: 4, tied: true,           // place in the division
  *     toPar: -7,                      // total score to par for the event so far
+ *     roundToPar: -3,                 // this round's score to par (null before the player starts)
  *     thru: 12,                       // holes completed in the current round
- *     status: "playing" | "finished" | "notStarted"   // for the current round
+ *     status: "playing" | "finished" | "notStarted" | "dnf"   // for the current round
  *   }]
  * }
+ * Leader = { id, name, boardName, place, tied, toPar, roundToPar, thru, status }
+ *   (id matches a player's id when the leader is one of the followed players)
  *
  * Optional extras the simulator uses when present (sample data only):
  *   ScoreSource.scenarios, ScoreSource.setScenario(id)
+ *
+ * Extras for the server (server/), which cannot keep the simulated rounds in memory
+ * between runs, so it saves and restores them:
+ *   ScoreSource.roster                     -> [{ id, name }] of the invented players
+ *   ScoreSource.exportState() / importState(state)
+ *
+ * This file is plain script (no modules) so it still works from file://. It also sets
+ * globalThis.ScoreSource so the server can load the same file.
  */
 var ScoreSource = (function () {
   var HOLES = 18;
@@ -47,13 +61,20 @@ var ScoreSource = (function () {
   };
 
   var FOLLOWED = [
-    ["p1", "Rowan Hale", "cedar"], ["p2", "Jasper Quill", "cedar"], ["p3", "Tess Morrow", "cedar"],
-    ["p4", "Ike Barlow", "cedar"], ["p5", "Nora Vance", "cedar"], ["p6", "Cal Dorsey", "cedar"],
-    ["p7", "Mira Lund", "cedar"], ["p8", "Theo Raskin", "cedar"],
-    ["p9", "Wren Abbott", "lake"], ["p10", "Felix Ortega", "lake"], ["p11", "Juno Park", "lake"],
-    ["p12", "Sam Kettering", "lake"],
-    ["p13", "Lena Strand", "granite"], ["p14", "Otis Fairweather", "granite"]
+    ["p1", "Rowan Hale", "cedar", "MPO"], ["p2", "Jasper Quill", "cedar", "MPO"], ["p3", "Tess Morrow", "cedar", "FPO"],
+    ["p4", "Ike Barlow", "cedar", "MPO"], ["p5", "Nora Vance", "cedar", "FPO"], ["p6", "Cal Dorsey", "cedar", "MPO"],
+    ["p7", "Mira Lund", "cedar", "FPO"], ["p8", "Theo Raskin", "cedar", "MPO"],
+    ["p9", "Wren Abbott", "lake", "FPO"], ["p10", "Felix Ortega", "lake", "MPO"], ["p11", "Juno Park", "lake", "FPO"],
+    ["p12", "Sam Kettering", "lake", "MPO"],
+    ["p13", "Lena Strand", "granite", "FPO"], ["p14", "Otis Fairweather", "granite", "MPO"]
   ];
+
+  /* Invented names for the rest of each field (only shown when one of them leads). */
+  var FIELD_FIRST = ["Bram", "Ada", "Corin", "Dana", "Elias", "Faye", "Gus", "Hollis", "Ines", "Jett",
+    "Kai", "Lark", "Milo", "Nell", "Oren", "Pia", "Quinn", "Rhea", "Silas", "Tova"];
+  var FIELD_LAST = ["Kestrel", "Marsh", "Ashby", "Brook", "Calder", "Dunmore", "Ellery", "Finch", "Garrow",
+    "Holt", "Ivers", "Juniper", "Keel", "Larkin", "Moss", "Nyland", "Orchard", "Pryor", "Rook", "Sable",
+    "Thorn", "Upton", "Vale", "Wick"];
 
   var SCENARIOS = [
     { id: "multi", label: "Three live events", live: ["cedar", "lake", "granite"] },
@@ -64,13 +85,18 @@ var ScoreSource = (function () {
   var world = null;
 
   /* Small seeded random generator so each scenario starts the same way. */
+  /* The current seed lives on the function (rand.seed) so the state can be saved. */
   function makeRandom(seed) {
-    return function () {
-      seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
-      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    var rand = function () {
+      var s = rand.seed | 0;
+      s = (s + 0x6D2B79F5) | 0;
+      rand.seed = s;
+      var t = Math.imul(s ^ (s >>> 15), 1 | s);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
+    rand.seed = seed;
+    return rand;
   }
 
   function holeScore(rand) {
@@ -104,13 +130,16 @@ var ScoreSource = (function () {
       followed.forEach(function (f, i) {
         var finished = ev.id === "granite" && i === 1;
         var thru = finished ? HOLES : 2 + Math.floor(rand() * 13);
-        entrants.push({ id: f[0], name: f[1], eventId: ev.id, followed: true, thru: thru,
-          toPar: startingScore(rand, ev.round, thru), status: finished ? "finished" : "playing" });
+        var today = startingScore(rand, 1, thru);
+        entrants.push({ id: f[0], name: f[1], eventId: ev.id, division: f[3], followed: true, thru: thru,
+          today: today, toPar: startingScore(rand, ev.round, 0) + today, status: finished ? "finished" : "playing" });
       });
       for (var n = followed.length; n < ev.fieldSize; n++) {
         var t = Math.floor(rand() * 17);
-        entrants.push({ eventId: ev.id, followed: false, thru: t,
-          toPar: startingScore(rand, ev.round, t), status: "playing" });
+        var td = startingScore(rand, 1, t);
+        entrants.push({ eventId: ev.id, division: n % 3 === 0 ? "FPO" : "MPO", followed: false, thru: t,
+          name: FIELD_FIRST[n % FIELD_FIRST.length] + " " + FIELD_LAST[(n * 7 + ev.fieldSize) % FIELD_LAST.length],
+          today: td, toPar: startingScore(rand, ev.round, 0) + td, status: "playing" });
       }
     });
     return { events: events, entrants: entrants, rand: rand };
@@ -129,7 +158,9 @@ var ScoreSource = (function () {
       }
       if (e.status !== "playing") return;
       if (rand() > (e.followed ? 0.4 : 0.3)) return;
-      e.toPar += holeScore(rand);
+      var hs = holeScore(rand);
+      e.toPar += hs;
+      e.today = (e.today || 0) + hs;
       e.thru += 1;
       if (e.thru >= HOLES) { e.thru = HOLES; e.status = "finished"; }
     });
@@ -144,21 +175,40 @@ var ScoreSource = (function () {
       ev.breakSteps = 0;
       if (ev.round < ev.totalRounds) {
         ev.round += 1;
-        field.forEach(function (e) { e.thru = 0; e.status = "notStarted"; });
+        field.forEach(function (e) { e.thru = 0; e.today = 0; e.status = "notStarted"; });
       } else {
         ev.status = "complete";
       }
     });
   }
 
+  /* Place within the player's own division at the event. */
   function placeOf(e) {
     var better = 0, same = 0;
     world.entrants.forEach(function (o) {
-      if (o.eventId !== e.eventId) return;
+      if (o.eventId !== e.eventId || o.division !== e.division) return;
       if (o.toPar < e.toPar) better++;
       else if (o.toPar === e.toPar) same++;
     });
     return { place: better + 1, tied: same > 1 };
+  }
+
+  /* The leader of each division that has a followed player (first one listed if tied). */
+  function leadersOf(ev) {
+    var out = {};
+    world.entrants.forEach(function (e) {
+      if (e.eventId !== ev.id || !e.followed) return;
+      if (out[e.division]) return;
+      var best = null;
+      world.entrants.forEach(function (o) {
+        if (o.eventId !== ev.id || o.division !== e.division) return;
+        if (!best || o.toPar < best.toPar || (o.toPar === best.toPar && o.followed && !best.followed)) best = o;
+      });
+      var p = placeOf(best);
+      out[e.division] = { id: best.id, name: best.name, place: p.place, tied: p.tied, toPar: best.toPar,
+        roundToPar: best.status === "notStarted" ? null : best.today, thru: best.thru, status: best.status };
+    });
+    return out;
   }
 
   function snapshot() {
@@ -166,14 +216,14 @@ var ScoreSource = (function () {
       updatedAt: new Date().toISOString(),
       events: world.events.map(function (ev) {
         var out = { id: ev.id, code: ev.code, name: ev.name, shortName: ev.shortName, status: ev.status, color: ev.color.slice() };
-        if (ev.status === "live") { out.round = ev.round; out.totalRounds = ev.totalRounds; }
+        if (ev.status === "live") { out.round = ev.round; out.totalRounds = ev.totalRounds; out.leaders = leadersOf(ev); }
         if (ev.startDate) out.startDate = ev.startDate;
         return out;
       }),
       players: world.entrants.filter(function (e) { return e.followed; }).map(function (e) {
         var p = placeOf(e);
-        return { id: e.id, name: e.name, eventId: e.eventId, place: p.place, tied: p.tied,
-          toPar: e.toPar, thru: e.thru, status: e.status };
+        return { id: e.id, name: e.name, eventId: e.eventId, division: e.division, place: p.place, tied: p.tied,
+          toPar: e.toPar, roundToPar: e.status === "notStarted" ? null : e.today, thru: e.thru, status: e.status };
       })
     };
   }
@@ -188,9 +238,28 @@ var ScoreSource = (function () {
     world = buildWorld(id);
   }
 
+  function exportState() {
+    if (!world) world = buildWorld(SCENARIOS[0].id);
+    return JSON.parse(JSON.stringify({ seed: world.rand.seed, events: world.events, entrants: world.entrants }));
+  }
+
+  function importState(state) {
+    /* State saved before divisions were added cannot be continued: start fresh. */
+    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division; })) {
+      world = buildWorld(SCENARIOS[0].id);
+      return;
+    }
+    world = { events: state.events, entrants: state.entrants, rand: makeRandom(state.seed) };
+  }
+
   return {
     fetchSnapshot: fetchSnapshot,
     scenarios: SCENARIOS.map(function (s) { return { id: s.id, label: s.label }; }),
-    setScenario: setScenario
+    setScenario: setScenario,
+    roster: FOLLOWED.map(function (f) { return { id: f[0], name: f[1] }; }),
+    exportState: exportState,
+    importState: importState
   };
 })();
+
+if (typeof globalThis !== "undefined") globalThis.ScoreSource = ScoreSource;

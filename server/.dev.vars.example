@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local runs. Never commit .dev.vars.
+# When publishing, set these with `wrangler secret put NAME` instead.
+SETTINGS_TOKEN=replace-with-a-long-random-string
+BOARD_TOKEN=replace-with-a-different-long-random-string
+# Turns on the /dev/... helper routes. Leave out when publishing.
+DEV=1
+# Private PDGA player events endpoint from PDGA (do not commit the real URL). {pdga} = PDGA number.
+PDGA_PLAYER_EVENTS_URL=
+# Optional: how the server identifies itself to PDGA.
+PDGA_USER_AGENT=

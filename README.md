@@ -2,13 +2,14 @@
 
 Browser simulator for a 128x64 LED scoreboard (two chained 64x64 HUB75 panels on an Adafruit Matrix Portal S3). Open `index.html` in a browser; no build step, works from `file://`.
 
-All events and players are made up. Nothing here contacts pdga.com or any other site.
+All events and players are made up. Nothing here contacts pdga.com or any other site yet: the PDGA connection will live only in the server (see below), once the owner's PDGA developer registration is done.
 
 ## Files
 - `js/data-source.js`: sample data and the snapshot shape. Replace this file with an approved feed later; nothing else needs to change.
 - `js/font.js`: 3x5 bitmap font (4 px advance, 32 characters per line) and a BDF exporter.
 - `js/display.js`: 128x64 framebuffer with pixel, rectangle, text and bitmap drawing, plus the LED-look canvas renderer.
-- `js/screens.js`: leaderboard and idle layouts, with the pixel map in the header comment.
+- `js/screens.js`: board layouts: event pages (default; one page per event and division with its leader on top) and one mixed list, plus the idle screen. Pixel maps in the comments.
+- `js/server-source.js`: "Local server" mode. The simulator checks in with `server/` exactly like the board will, and follows the brightness, seconds per page and quiet hours set on the phone settings page. Pick "Local server" in the Data menu, enter the board token (`BOARD_TOKEN` in `server/.dev.vars`) and press Connect. The built-in sample mode makes no network calls and still works from `file://`.
 - `js/app.js`: fetch, page cycling and controls.
 
 ## Implementation
@@ -18,3 +19,27 @@ All events and players are made up. Nothing here contacts pdga.com or any other 
 - Header: when a page holds one event, its name and round; when it holds several, a legend of codes and rounds (for example `CRO R2  LSC R1`).
 - Scores to par: green under, white for E, red over.
 - A live event stays on the board between rounds, showing final round results (F in the holes column). The idle screen shows when no followed player is at a live event.
+
+## Server (`server/`)
+A Cloudflare Worker that the board and the phone settings page talk to. Only the server will ever talk to PDGA. Until the PDGA connection is built it serves the same made-up sample data as the simulator, and makes no outside calls.
+
+Run it locally (needs Node; wrangler is installed only inside `server/`):
+
+1. `cd server`
+2. `npm install` (first time only)
+3. Copy `.dev.vars.example` to `.dev.vars` and fill in two long random strings. Never commit `.dev.vars`.
+4. `npm run db:init` (first time only; creates the local database table)
+5. `npm run dev`, then open `http://127.0.0.1:8787/s/<SETTINGS_TOKEN>` for the settings page.
+
+### Implementation
+- `src/index.js`: routes and the every-minute scheduled job.
+  - `GET /api/board` (header `Authorization: Bearer <BOARD_TOKEN>`): what the board should show right now: `{ v, serverTime, source, display: { on, brightness, pageSeconds, layout, quiet }, snapshot }`. The snapshot has the same shape as `js/data-source.js`, limited to the favorite players. Optional `fw` and `rssi` query values are saved for the board status.
+  - `GET /s/<SETTINGS_TOKEN>`: the phone settings page (the secret link). `GET`/`PUT .../api/settings` reads and saves settings.
+  - `POST /dev/tick` and `POST /dev/scenario?id=multi|single|idle`: local testing only, when `DEV=1`.
+- `src/settings.js`: the settings and their limits. Every save goes through `cleanSettings()`. Quiet hours are worked out on the server (`displayFor()`), so the board only follows `display.on` and `display.brightness`.
+- `src/settings.html`: the settings page. Plain HTML, CSS and JavaScript, built for a phone.
+- `src/sources/sample.js`: made-up data from `js/data-source.js`, saved in the database between runs.
+- `src/sources/pdga.js`: real scores from the PDGA Live API (set `DATA_SOURCE = "pdga"`). Every 3 hours per favorite it looks up which events they are in (private player events endpoint, URL in the `PDGA_PLAYER_EVENTS_URL` secret only). During an event's dates it loads full standings once per round (one request per event for all needed divisions), then only changes (one delta request per division) at most every 60 s while a round is underway. Before tee-off and after everyone has finished: a light ETag check every 10 minutes. After the last day: nothing. Sends If-None-Match and a descriptive User-Agent (`PDGA_USER_AGENT` to change it). Round 11/12/13 show as SF/F/PO; round scores of 888/999 show as DNF. Progress is saved in D1 under `pdga_state`, including the request count of the last run.
+- Testing PDGA locally without a live round: with `DEV=1`, run `npx wrangler dev --test-scheduled --port 8788 --persist-to .wrangler/pdga-test --var DATA_SOURCE:pdga --var PDGA_TEST_EVENT:<TournID>` (create that database first with `npx wrangler d1 execute scoreboard --local --persist-to .wrangler/pdga-test --file=schema.sql`). It treats that one event as live for every favorite. Set favorites to PDGA numbers from that event on the settings page.
+- `src/store.js` and `schema.sql`: one key/value table in D1 (`settings`, `snapshot`, `sample_state`, `board_status`).
+- Secrets (`SETTINGS_TOKEN`, `BOARD_TOKEN`, later the PDGA credentials) live in `.dev.vars` locally and in Cloudflare secrets when published, never in the repo.

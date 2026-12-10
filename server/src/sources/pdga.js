@@ -1,0 +1,448 @@
+/*
+ * PDGA data source: real live scores for the friend's favorite players.
+ *
+ * Called by the server's every-minute job with the current settings. It works out which
+ * events the favorites are playing, polls only what is needed, and returns a snapshot in
+ * the same shape as js/data-source.js. All progress is saved in the database
+ * (key "pdga_state"), because a Worker forgets everything between runs.
+ *
+ * PDGA rules this follows (from PDGA's email and the Live API docs):
+ * - Live scores at most every 60 s, and only while a round is underway. Before tee-off and
+ *   after everyone has finished, only a light check every 10 minutes (with ETag, so an
+ *   unchanged answer is a cheap 304). After an event's last day, no polling at all.
+ * - One request per division, shared by every favorite in that division. Full standings are
+ *   loaded once per round (one request per event for all needed divisions), then only the
+ *   changes since the last update (the "delta" endpoint).
+ * - If-None-Match with the ETag, and a descriptive User-Agent.
+ * - Player privacy: only names, places and scores are used.
+ *
+ * Settings (env): PDGA_PLAYER_EVENTS_URL (private, with {pdga} for the PDGA number; never
+ * commit it), PDGA_USER_AGENT (optional).
+ * Local testing only (needs DEV=1): PDGA_TEST_EVENT=<TournID> treats that one event as live
+ * for every favorite, whatever its dates, and skips the player events lookups. Use it with a
+ * finished event to try the whole flow without waiting for a live round.
+ */
+import { getValue, putValue } from "../store.js";
+
+export const name = "pdga";
+export const roster = null;
+
+const LIVE_BASE = "https://www.pdga.com/apps/tournament/live-api";
+const DEFAULT_USER_AGENT = "disc-golf-scoreboard/0.1 (personal LED scoreboard; PDGA Developer Program)";
+
+const MINUTE = 60 * 1000;
+const PLAYER_EVENTS_EVERY = 180 * MINUTE;  // which events each favorite is in
+const PLAYER_LOOKUPS_PER_RUN = 5;
+const EVENT_INFO_EVERY = 10 * MINUTE;      // event name, rounds, time zone
+const LIVE_EVERY = MINUTE - 5000;          // PDGA: at most every 60 s (a little slack for timer jitter)
+const QUIET_EVERY = 10 * MINUTE;           // no round underway: check now and then for a start
+const FULL_RELOAD_EVERY = 30 * MINUTE;     // safety net while live: reload full standings
+
+const ROUND_LABELS = { 11: "SF", 12: "F", 13: "PO" };
+const DNF_SCORES = [888, 999];
+const PALETTE = [
+  [70, 130, 255], [255, 140, 30], [60, 200, 90], [200, 120, 255],
+  [120, 200, 255], [255, 210, 60], [255, 110, 170], [150, 220, 120]
+];
+
+/* ---------- small helpers ---------- */
+
+function num(v) {
+  const n = Number(v);
+  return v === null || v === "" || !Number.isFinite(n) ? null : n;
+}
+
+function dayIn(timeZone, now) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  } catch (e) {
+    return now.toISOString().slice(0, 10);
+  }
+}
+
+function colorFor(tournId) {
+  let h = 0;
+  for (const c of String(tournId)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PALETTE[h % PALETTE.length].slice();
+}
+
+/* Live API answers are wrapped as { data, hash }; errors come back as data = []. */
+function unwrap(body) {
+  return body && typeof body === "object" && "data" in body ? body.data : body;
+}
+
+/* ---------- mapping PDGA fields to the board's snapshot (pure, tested offline) ---------- */
+
+/* Which events a player is in, from the private player events endpoint. */
+export function parsePlayerEvents(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((x) => x && x.liveResult)
+    .filter(Boolean)
+    .map((r) => {
+      const t = r.tournament || {};
+      return {
+        tournId: String(r.tournId || t.tournId || ""),
+        division: r.division || null,
+        name: t.officialName || null,
+        tier: t.tier || null,
+        start: String(t.startDate || "").slice(0, 10),
+        end: String(t.endDate || t.startDate || "").slice(0, 10)
+      };
+    })
+    .filter((e) => /^\d+$/.test(e.tournId) && e.division && /^\d{4}-\d{2}-\d{2}$/.test(e.start));
+}
+
+/* Event details from /live_results_fetch_event. */
+export function parseEventInfo(d) {
+  if (!d || typeof d !== "object" || Array.isArray(d)) return null;
+  const rounds = Object.values(d.RoundsList || {})
+    .map((r) => num(r && r.Number))
+    .filter((n) => n && n !== 13)
+    .sort((a, b) => a - b);
+  const divisionRounds = {};
+  (d.Divisions || []).forEach((x) => { if (x && x.Division) divisionRounds[x.Division] = num(x.LatestRound); });
+  return {
+    name: d.SimpleName || d.Name || null,
+    timeZone: d.TimeZone || "UTC",
+    start: d.StartDate || null,
+    end: d.EndDate || null,
+    rounds,
+    divisionRounds,
+    latestRound: num(d.LatestRound)
+  };
+}
+
+/* How a round shows on the board: R2/3, or a label for semis, finals and playoff. */
+export function roundDisplay(rounds, n) {
+  if (!n) return {};
+  if (ROUND_LABELS[n]) return { round: rounds.length || 1, totalRounds: rounds.length || 1, roundLabel: ROUND_LABELS[n] };
+  const i = rounds.indexOf(n);
+  return { round: i === -1 ? n : i + 1, totalRounds: rounds.length || n };
+}
+
+/* Fields kept for each favorite (and merged with deltas). */
+const ROW_FIELDS = ["ResultID", "PDGANum", "Name", "ShortName", "Division", "Round", "RunningPlace", "Tied",
+  "ToPar", "RoundtoPar", "Played", "Completed", "RoundStarted", "RoundScore", "UpdateDate"];
+
+export function keepRow(r) {
+  const out = {};
+  ROW_FIELDS.forEach((k) => { if (k in r) out[k] = r[k]; });
+  return out;
+}
+
+/* One stored score row -> one snapshot player. */
+export function mapRow(r, tournId) {
+  const dnf = DNF_SCORES.includes(num(r.RoundScore));
+  const played = num(r.Played) || 0;
+  let status = "notStarted";
+  if (dnf) status = "dnf";
+  else if (num(r.Completed) === 1) status = "finished";
+  else if (num(r.RoundStarted) === 1 || played > 0) status = "playing";
+  return {
+    id: String(r.PDGANum),
+    name: r.Name || "",
+    boardName: r.ShortName || undefined,
+    eventId: String(tournId),
+    division: r.Division || undefined,
+    place: num(r.RunningPlace),
+    tied: Boolean(r.Tied),
+    toPar: num(r.ToPar),
+    roundToPar: status === "notStarted" ? null : num(r.RoundtoPar),
+    thru: played,
+    status
+  };
+}
+
+/* Score rows from a division block, or several blocks when the division is split into pools. */
+function blockRows(block) {
+  const blocks = Array.isArray(block) ? block : [block];
+  return blocks.flatMap((b) => (b && Array.isArray(b.scores) ? b.scores : []));
+}
+
+function newestUpdate(rows, current) {
+  let newest = current || "";
+  rows.forEach((r) => { if (r && typeof r.UpdateDate === "string" && r.UpdateDate > newest) newest = r.UpdateDate; });
+  return newest || null;
+}
+
+/*
+ * Has this player finished the round, or are they not in it at all? Players who missed a
+ * cut stay in the standings with no tee time, no card and nothing played; they never get
+ * Completed = 1, so without this the round would never look over.
+ */
+function doneWithRound(r) {
+  if (num(r.Completed) === 1 || DNF_SCORES.includes(num(r.RoundScore))) return 1;
+  const started = num(r.RoundStarted) === 1 || (num(r.Played) || 0) > 0;
+  const assigned = (typeof r.TeeTime === "string" && r.TeeTime !== "") || r.CardNum != null || (r.TeeStart != null && r.TeeStart !== "");
+  return !started && !assigned ? 1 : 0;
+}
+
+/* Full standings for one division -> what we keep: favorites' rows, the leader, and who has finished. */
+export function divisionFromFull(rows, favoriteIds) {
+  const done = {};
+  const favorites = {};
+  let round = null;
+  let leader = null;
+  rows.forEach((r) => {
+    if (!r || r.ResultID == null) return;
+    done[r.ResultID] = doneWithRound(r);
+    if (round == null) round = num(r.Round);
+    if (favoriteIds.has(String(r.PDGANum))) favorites[r.ResultID] = keepRow(r);
+    const place = num(r.RunningPlace);
+    if (place && (!leader || place < num(leader.RunningPlace))) leader = r;
+  });
+  return {
+    round,
+    done,
+    favorites,
+    leader: leader ? keepRow(leader) : null,
+    started: rows.some((r) => num(r.RoundStarted) === 1 || (num(r.Played) || 0) > 0),
+    newest: newestUpdate(rows, null)
+  };
+}
+
+/* Merges delta rows (from /live_results_fetch_updated_round_scores) into a division. */
+export function applyDelta(div, rows) {
+  (Array.isArray(rows) ? rows : []).forEach((r) => {
+    if (!r || r.ResultID == null) return;
+    if ("Completed" in r) {
+      const was = div.done[r.ResultID];
+      const now = num(r.Completed) === 1 || DNF_SCORES.includes(num(r.RoundScore)) ? 1 : 0;
+      /* A player marked "not in this round" stays so unless the delta shows them playing. */
+      div.done[r.ResultID] = now === 1 || (num(r.Played) || 0) > 0 || was === undefined ? now : was;
+    }
+    if ("Played" in r && (num(r.Played) || 0) > 0) div.started = true;
+    [div.favorites[r.ResultID], div.leader && div.leader.ResultID === r.ResultID ? div.leader : null].forEach((kept) => {
+      if (!kept) return;
+      ROW_FIELDS.forEach((k) => { if (k in r) kept[k] = r[k]; });
+      if ((num(kept.Played) || 0) > 0) kept.RoundStarted = 1;
+    });
+  });
+  /*
+   * Lead changed hands? Take the new leader from the delta when it carries the name (or is a
+   * favorite we already keep); otherwise reload the full standings on the next run.
+   */
+  if (div.leader && num(div.leader.RunningPlace) !== 1) {
+    const top = (Array.isArray(rows) ? rows : []).find((r) => r && num(r.RunningPlace) === 1);
+    const fav = top && div.favorites[top.ResultID];
+    if (fav) div.leader = { ...fav };
+    else if (top && top.Name && "ToPar" in top) div.leader = keepRow(top);
+    else div.leaderStale = true;
+  }
+  div.newest = newestUpdate(rows, div.newest);
+  return div;
+}
+
+function roundOver(div) {
+  const ids = Object.keys(div.done);
+  return ids.length > 0 && ids.every((id) => div.done[id] === 1);
+}
+
+/* ---------- talking to PDGA ---------- */
+
+let requestsThisRun = 0;
+
+async function getJson(env, url, etag, what) {
+  requestsThisRun++;
+  const headers = { "user-agent": env.PDGA_USER_AGENT || DEFAULT_USER_AGENT, accept: "application/json" };
+  if (etag) headers["if-none-match"] = etag;
+  const res = await fetch(url, { headers });
+  if (res.status === 304) return { notModified: true, etag };
+  if (!res.ok) throw new Error("PDGA " + what + " returned HTTP " + res.status);
+  return { body: await res.json(), etag: res.headers.get("etag") };
+}
+
+function live(path, params) {
+  const q = new URLSearchParams(params);
+  return LIVE_BASE + "/" + path + "?" + q.toString();
+}
+
+async function lookUpPlayers(env, state, favorites, now, log) {
+  const template = env.PDGA_PLAYER_EVENTS_URL;
+  if (!template || !template.includes("{pdga}")) {
+    log.push("PDGA_PLAYER_EVENTS_URL is not set");
+    return;
+  }
+  const due = favorites
+    .filter((f) => /^\d+$/.test(f.id))
+    .map((f) => ({ id: f.id, entry: state.players[f.id] }))
+    .filter((x) => !x.entry || now - x.entry.checkedAt >= PLAYER_EVENTS_EVERY)
+    .sort((a, b) => (a.entry ? a.entry.checkedAt : 0) - (b.entry ? b.entry.checkedAt : 0))
+    .slice(0, PLAYER_LOOKUPS_PER_RUN);
+  for (const { id, entry } of due) {
+    try {
+      const res = await getJson(env, template.replace("{pdga}", encodeURIComponent(id)), entry && entry.etag, "player events");
+      state.players[id] = {
+        checkedAt: now,
+        etag: res.etag || null,
+        events: res.notModified ? entry.events : parsePlayerEvents(res.body)
+      };
+    } catch (err) {
+      log.push(err.message);
+      if (entry) entry.checkedAt = now - PLAYER_EVENTS_EVERY + 15 * MINUTE;  // retry in 15 minutes
+    }
+  }
+}
+
+async function refreshEventInfo(env, state, tournId, now, log) {
+  const ev = state.events[tournId] || (state.events[tournId] = {});
+  if (ev.info && now - (ev.checkedAt || 0) < EVENT_INFO_EVERY) return ev.info;
+  try {
+    const res = await getJson(env, live("live_results_fetch_event", { TournID: tournId }), ev.etag, "event");
+    ev.checkedAt = now;
+    if (!res.notModified) {
+      const info = parseEventInfo(unwrap(res.body));
+      if (info) { ev.info = info; ev.etag = res.etag || null; }
+    }
+  } catch (err) {
+    log.push(err.message);
+  }
+  return ev.info || null;
+}
+
+/* Brings one event's divisions up to date, using as few requests as possible. */
+async function refreshStandings(env, state, tournId, divisions, info, favoriteIds, now, log) {
+  const key = (d) => tournId + ":" + d;
+  const needFull = [];
+  const needDelta = [];
+  let onlyQuietChecks = true;  // the ETag shortcut is only safe when nothing about the request changed
+
+  divisions.forEach((d) => {
+    const div = state.divisions[key(d)];
+    const wantRound = info.divisionRounds[d] || info.latestRound;
+    if (!div || (wantRound && div.round !== wantRound) || div.favoritesKey !== [...favoriteIds].sort().join(",") ||
+        div.leaderStale || !("leader" in div)) {
+      needFull.push(d);
+      onlyQuietChecks = false;
+      return;
+    }
+    const underway = div.started && !roundOver(div);
+    if (underway) {
+      if (now - div.loadedAt >= FULL_RELOAD_EVERY) { needFull.push(d); onlyQuietChecks = false; }
+      else if (now - div.polledAt >= LIVE_EVERY) needDelta.push(d);
+    } else if (now - div.polledAt >= QUIET_EVERY) {
+      needFull.push(d);
+    }
+  });
+
+  if (needFull.length) {
+    const etagKey = tournId + ":" + needFull.slice().sort().join(",");
+    const etag = state.fullEtags[etagKey];
+    try {
+      const res = await getJson(env, live("live_results_fetch", { TournID: tournId, Divisions: needFull.join(",") }),
+        etag && onlyQuietChecks ? etag : null, "standings");
+      if (res.notModified) {
+        needFull.forEach((d) => { state.divisions[key(d)].polledAt = now; });
+      } else {
+        const data = unwrap(res.body);
+        state.fullEtags[etagKey] = res.etag || null;
+        needFull.forEach((d) => {
+          const block = data && !Array.isArray(data) ? data[d] : null;
+          if (!block) return;
+          const div = divisionFromFull(blockRows(block), favoriteIds);
+          div.loadedAt = now;
+          div.polledAt = now;
+          div.favoritesKey = [...favoriteIds].sort().join(",");
+          state.divisions[key(d)] = div;
+        });
+      }
+    } catch (err) {
+      log.push(err.message);
+    }
+  }
+
+  for (const d of needDelta) {
+    const div = state.divisions[key(d)];
+    try {
+      const params = { TournID: tournId, Division: d, Round: div.round };
+      if (div.newest) params.UpdatedAfter = div.newest.slice(0, 19);
+      const res = await getJson(env, live("live_results_fetch_updated_round_scores", params), null, "score updates");
+      div.polledAt = now;
+      if (!res.notModified) applyDelta(div, unwrap(res.body));
+    } catch (err) {
+      log.push(err.message);
+    }
+  }
+}
+
+/* ---------- the source ---------- */
+
+function emptyState() {
+  return { players: {}, events: {}, divisions: {}, fullEtags: {} };
+}
+
+/* Called every minute. Returns the snapshot for the board. */
+export async function refresh(env, settings) {
+  const now = Date.now();
+  const nowDate = new Date(now);
+  const state = (await getValue(env, "pdga_state")) || emptyState();
+  ["players", "events", "divisions", "fullEtags"].forEach((k) => { if (!state[k]) state[k] = {}; });
+  const log = [];
+  requestsThisRun = 0;
+  const favorites = (settings && settings.favorites) || [];
+  const favoriteIds = new Set(favorites.map((f) => f.id));
+
+  const testEvent = env.DEV === "1" && /^\d+$/.test(env.PDGA_TEST_EVENT || "") ? env.PDGA_TEST_EVENT : null;
+  if (!testEvent) await lookUpPlayers(env, state, favorites, now, log);
+
+  /* Which events matter, and which divisions at each. */
+  const byEvent = {};
+  if (testEvent) {
+    const info = await refreshEventInfo(env, state, testEvent, now, log);
+    if (info) byEvent[testEvent] = {
+      stub: { tournId: testEvent, name: info.name, start: "0000-00-00", end: "9999-12-31" },
+      divisions: new Set(Object.keys(info.divisionRounds))
+    };
+  }
+  if (!testEvent) favorites.forEach((f) => {
+    const entry = state.players[f.id];
+    (entry ? entry.events : []).forEach((e) => {
+      const ev = byEvent[e.tournId] || (byEvent[e.tournId] = { stub: e, divisions: new Set() });
+      ev.divisions.add(e.division);
+    });
+  });
+
+  const events = [];
+  const players = [];
+  for (const [tournId, { stub, divisions }] of Object.entries(byEvent)) {
+    const tz = (state.events[tournId] && state.events[tournId].info && state.events[tournId].info.timeZone) || "UTC";
+    const today = dayIn(tz, nowDate);
+    if (today < stub.start) {
+      events.push({ id: tournId, name: stub.name || "Event " + tournId, status: "upcoming", startDate: stub.start, color: colorFor(tournId) });
+      continue;
+    }
+    if (stub.end && today > stub.end) continue;  // finished: stop polling it
+
+    const info = await refreshEventInfo(env, state, tournId, now, log);
+    if (!info) continue;
+    await refreshStandings(env, state, tournId, [...divisions], info, favoriteIds, now, log);
+
+    let round = null;
+    const leaders = {};
+    [...divisions].forEach((d) => {
+      const div = state.divisions[tournId + ":" + d];
+      if (!div) return;
+      if (round == null) round = div.round;
+      Object.values(div.favorites).forEach((r) => players.push(mapRow(r, tournId)));
+      if (div.leader) leaders[d] = mapRow(div.leader, tournId);
+    });
+    events.push({
+      id: tournId,
+      name: info.name || stub.name || "Event " + tournId,
+      status: "live",
+      color: colorFor(tournId),
+      leaders,
+      ...roundDisplay(info.rounds, round || info.latestRound)
+    });
+  }
+
+  /* Forget events nobody follows any more. */
+  Object.keys(state.events).forEach((id) => { if (!byEvent[id]) delete state.events[id]; });
+  Object.keys(state.divisions).forEach((k) => { if (!byEvent[k.split(":")[0]]) delete state.divisions[k]; });
+
+  state.lastRun = { at: nowDate.toISOString(), requests: requestsThisRun, problems: log.slice(0, 5) };
+  await putValue(env, "pdga_state", state);
+  if (log.length) console.warn("pdga:", log.join("; "));
+
+  return { updatedAt: nowDate.toISOString(), events, players };
+}

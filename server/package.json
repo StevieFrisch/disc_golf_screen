@@ -1,0 +1,13 @@
+{
+  "name": "disc-golf-scoreboard-server",
+  "private": true,
+  "type": "module",
+  "description": "Server for the disc golf LED scoreboard: board data, phone settings page, scheduled score updates.",
+  "scripts": {
+    "db:init": "wrangler d1 execute scoreboard --local --file=schema.sql",
+    "dev": "wrangler dev --test-scheduled --ip 127.0.0.1 --port 8787"
+  },
+  "devDependencies": {
+    "wrangler": "^4.172.1"
+  }
+}

@@ -3,12 +3,17 @@
  * Screen layouts only use these primitives (pixel, rectangle, text, bitmap),
  * so they map one to one onto displayio / framebuf calls on the hardware.
  *
+ * brightness (0 to 1) scales every color as it is drawn. On the hardware this is the
+ * same idea: multiply each color by the brightness before drawing, since that is what
+ * sets how long each LED is on (and so how much current the panels draw).
+ *
  * LedRenderer: paints a Framebuffer onto a <canvas>, scaled up to look like LEDs.
  */
 function Framebuffer(width, height, font) {
   this.width = width;
   this.height = height;
   this.font = font;
+  this.brightness = 1;
   this.pixels = new Uint8ClampedArray(width * height * 3);
 }
 
@@ -19,8 +24,10 @@ Framebuffer.prototype.clear = function () {
 Framebuffer.prototype.setPixel = function (x, y, c) {
   x = Math.floor(x); y = Math.floor(y);
   if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
-  var i = (y * this.width + x) * 3;
-  this.pixels[i] = c[0]; this.pixels[i + 1] = c[1]; this.pixels[i + 2] = c[2];
+  var i = (y * this.width + x) * 3, b = this.brightness;
+  this.pixels[i] = Math.round(c[0] * b);
+  this.pixels[i + 1] = Math.round(c[1] * b);
+  this.pixels[i + 2] = Math.round(c[2] * b);
 };
 
 Framebuffer.prototype.fillRect = function (x, y, w, h, c) {

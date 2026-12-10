@@ -9,13 +9,30 @@
 <body>
   <main>
     <h1>Disc golf LED scoreboard simulator</h1>
-    <p class="note">128 x 64 pixels (two chained 64 x 64 HUB75 panels). Made-up sample data only.</p>
+    <p class="note">128 x 64 pixels (two chained 64 x 64 HUB75 panels). The built-in sample data is made up; "Local server" shows whatever the server serves. <a class="ideas-link" href="design-ideas.html">Board design ideas</a></p>
 
     <div class="bezel">
       <canvas id="board" role="img" aria-label="Simulated 128 by 64 LED scoreboard"></canvas>
     </div>
 
     <p id="status" class="status"></p>
+    <section class="power" aria-labelledby="power-title">
+      <h2 id="power-title">Estimated power at 5 V</h2>
+      <dl class="stats">
+        <div class="stat">
+          <dt>Now</dt>
+          <dd><span id="power-now" class="amps">-</span> <span id="power-now-w" class="watts"></span></dd>
+        </div>
+        <div class="stat">
+          <dt>Highest since settings change</dt>
+          <dd><span id="power-peak" class="amps">-</span> <span id="power-peak-w" class="watts"></span></dd>
+        </div>
+        <div class="stat">
+          <dt>Every LED full white</dt>
+          <dd><span id="power-max" class="amps">-</span> <span id="power-max-w" class="watts"></span></dd>
+        </div>
+      </dl>
+    </section>
 
     <div class="controls">
       <div class="group">
@@ -24,6 +41,12 @@
         <button id="next" type="button">Next page</button>
       </div>
       <div class="group">
+        <label>Data
+          <select id="source">
+            <option value="sample" selected>Built-in sample</option>
+            <option value="server">Local server</option>
+          </select>
+        </label>
         <label id="scenario-field">Sample data
           <select id="scenario"></select>
         </label>
@@ -32,6 +55,21 @@
             <option value="10000">Slow (10 s)</option>
             <option value="4000" selected>Normal (4 s)</option>
             <option value="1000">Fast (1 s)</option>
+          </select>
+        </label>
+        <label>Layout
+          <select id="layout">
+            <option value="events" selected>Event pages</option>
+            <option value="list">One list</option>
+          </select>
+        </label>
+        <label>Brightness
+          <select id="brightness">
+            <option value="100" selected>100%</option>
+            <option value="75">75%</option>
+            <option value="50">50%</option>
+            <option value="25">25%</option>
+            <option value="10">10%</option>
           </select>
         </label>
         <label>Pixels
@@ -44,12 +82,383 @@
       </div>
     </div>
 
-    <p class="note">Columns: place in the field, player, total score to par, holes completed this round (F = finished).</p>
+    <fieldset class="server-panel" id="server-panel" hidden>
+      <legend>Local server</legend>
+      <p class="note">The simulator checks in with the server the same way the board will. Brightness, seconds per page and quiet hours then come from the phone settings page.</p>
+      <div class="group">
+        <label>Server address
+          <input type="url" id="server-url" autocomplete="off" spellcheck="false">
+        </label>
+        <label>Board token
+          <input type="password" id="server-token" autocomplete="off" spellcheck="false" aria-describedby="server-token-hint">
+        </label>
+        <label class="inline"><input type="checkbox" id="server-tick"> Move sample rounds forward on each check-in</label>
+        <button id="server-connect" type="button">Connect</button>
+      </div>
+      <p class="note" id="server-token-hint">The board token is BOARD_TOKEN in server/.dev.vars. It is kept only in this browser.</p>
+    </fieldset>
+
+    <p class="note">Event pages: the division leader on top (amber), then favorites. Columns: place in the division, player, total to par, this round to par (dimmer), holes completed this round (F = finished).</p>
+    <p class="note">Power estimate: each 64 x 64 panel is counted as 4 A with every LED at full white (the panel makers' rating) plus about 0.2 A for its driver chips (an assumption), scaled by how brightly the screen is lit. It is a rough guide for choosing a supply, not a measurement.</p>
+
+    <section class="hardware software" aria-labelledby="sw-title">
+      <h2 id="sw-title">Software map</h2>
+      <p class="lead">How the board gets its scores. Only your server talks to PDGA; the board and the phone only talk to your server, and every connection starts from the board or the phone, so nothing has to reach into your friend's home.</p>
+
+      <figure class="map">
+        <div class="map-scroll" tabindex="0" role="group" aria-label="System diagram. Scrolls sideways on small screens.">
+          <svg viewBox="0 0 1000 470" role="img" aria-labelledby="sys-title sys-desc">
+            <title id="sys-title">How the PDGA, the server, the board, the simulator and the phone connect</title>
+            <desc id="sys-desc">Your server, a free Cloudflare Worker, holds an every-minute job, a database and two web addresses. The job asks PDGA's Live API and private player events link for scores and gets standings back. The board, at the friend's home, asks the server about once a minute and gets scores and settings back. The simulator on this page does the same in Local server mode. The phone's settings page saves changes to the server.</desc>
+            <defs>
+              <marker id="arr-req" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--w-data)"/></marker>
+              <marker id="arr-rep" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 Z" fill="var(--w-usb)"/></marker>
+            </defs>
+
+            <rect class="home" x="748" y="20" width="244" height="174" rx="8"/>
+            <text class="t-small" x="760" y="38">FRIEND'S HOME (nothing connects in)</text>
+
+            <g class="box">
+              <rect x="20" y="50" width="230" height="170" rx="6"/>
+              <rect x="360" y="30" width="300" height="290" rx="6"/>
+              <rect x="760" y="50" width="220" height="130" rx="6"/>
+              <rect x="400" y="380" width="220" height="72" rx="6"/>
+            </g>
+            <rect class="sim" x="760" y="215" width="220" height="95" rx="6"/>
+            <g class="inner">
+              <rect x="380" y="92" width="260" height="58" rx="4"/>
+              <rect x="380" y="162" width="260" height="66" rx="4"/>
+              <rect x="380" y="240" width="260" height="66" rx="4"/>
+            </g>
+
+            <text class="t-head" x="135" y="78" text-anchor="middle">PDGA</text>
+            <text class="t-label" x="135" y="112" text-anchor="middle">Live API</text>
+            <text class="t-small" x="135" y="130" text-anchor="middle">live standings, public</text>
+            <text class="t-label" x="135" y="165" text-anchor="middle">Player events</text>
+            <text class="t-small" x="135" y="183" text-anchor="middle">which events a player is in</text>
+            <text class="t-small" x="135" y="199" text-anchor="middle">(private link, server only)</text>
+
+            <text class="t-head" x="510" y="56" text-anchor="middle">YOUR SERVER</text>
+            <text class="t-small" x="510" y="75" text-anchor="middle">Cloudflare Worker, free plan</text>
+            <text class="t-label" x="510" y="116" text-anchor="middle">Every-minute job</text>
+            <text class="t-small" x="510" y="135" text-anchor="middle">asks PDGA only when needed</text>
+            <text class="t-label" x="510" y="186" text-anchor="middle">Database (D1)</text>
+            <text class="t-small" x="510" y="204" text-anchor="middle">settings, latest scores,</text>
+            <text class="t-small" x="510" y="219" text-anchor="middle">what PDGA said last time</text>
+            <text class="t-label" x="510" y="264" text-anchor="middle">Web addresses</text>
+            <text class="t-small" x="510" y="282" text-anchor="middle">/api/board for the board (token)</text>
+            <text class="t-small" x="510" y="297" text-anchor="middle">/s/secret for the phone</text>
+
+            <text class="t-head" x="870" y="78" text-anchor="middle">THE BOARD</text>
+            <text class="t-label" x="870" y="108" text-anchor="middle">Matrix Portal S3</text>
+            <text class="t-small" x="870" y="128" text-anchor="middle">on your friend's Wi-Fi</text>
+            <text class="t-small" x="870" y="146" text-anchor="middle">draws what the server sends</text>
+
+            <text class="t-head" x="870" y="242" text-anchor="middle">SIMULATOR</text>
+            <text class="t-small" x="870" y="264" text-anchor="middle">this page, Local server mode</text>
+            <text class="t-small" x="870" y="282" text-anchor="middle">checks in just like the board</text>
+
+            <text class="t-head" x="510" y="404" text-anchor="middle">PHONE</text>
+            <text class="t-label" x="510" y="425" text-anchor="middle">Settings page</text>
+            <text class="t-small" x="510" y="443" text-anchor="middle">secret link, any browser</text>
+
+            <g class="req">
+              <path d="M360 112 L254 112" marker-end="url(#arr-req)"/>
+              <path d="M760 100 L664 100" marker-end="url(#arr-req)"/>
+              <path d="M760 250 L664 250" marker-end="url(#arr-req)"/>
+              <path d="M490 380 L490 324" marker-end="url(#arr-req)"/>
+            </g>
+            <g class="rep">
+              <path d="M250 150 L356 150" marker-end="url(#arr-rep)"/>
+              <path d="M660 135 L756 135" marker-end="url(#arr-rep)"/>
+              <path d="M660 282 L756 282" marker-end="url(#arr-rep)"/>
+              <path d="M530 324 L530 376" marker-end="url(#arr-rep)"/>
+            </g>
+
+            <text class="t-small" x="305" y="102" text-anchor="middle">asks</text>
+            <text class="t-small" x="305" y="170" text-anchor="middle">standings</text>
+            <text class="t-small" x="712" y="90" text-anchor="middle">every ~60 s</text>
+            <text class="t-small" x="710" y="154" text-anchor="middle">scores and</text>
+            <text class="t-small" x="710" y="168" text-anchor="middle">settings</text>
+            <text class="t-small" x="480" y="356" text-anchor="end">saves a change</text>
+            <text class="t-small" x="540" y="356">current settings</text>
+          </svg>
+        </div>
+        <figcaption>
+          <ul class="legend">
+            <li><span class="sw sw-req"></span>asks (the side that starts the connection)</li>
+            <li><span class="sw sw-rep"></span>answer</li>
+          </ul>
+        </figcaption>
+      </figure>
+
+      <h3>What happens each minute</h3>
+      <ol class="steps">
+        <li>The server's every-minute job reads your friend's favorite players from the database.</li>
+        <li>Every 3 hours per player, it asks PDGA's private player events link which events they are in.</li>
+        <li>For an event happening today: while a round is underway, it asks for score changes once a minute, one request per division shared by every favorite in it. Before tee-off and after everyone finishes, only a light check every 10 minutes. On other days, nothing.</li>
+        <li>It saves the board's scores in the database, along with what PDGA said, so the next minute only asks for what changed.</li>
+        <li>The board (or this simulator) checks in about once a minute and gets scores plus brightness, seconds per page and quiet hours in one small reply.</li>
+        <li>A change on the phone is saved right away and shows on the board at its next check-in.</li>
+      </ol>
+
+      <h3>A tournament day</h3>
+      <p>An example: one event, favorites in two divisions, the round runs from 9 AM to 5 PM. Each mark is one request. Before and after the round the server only does a light check every 10 minutes (PDGA usually answers "no change"); during the round it asks for score changes once a minute, with a full reload of the standings every 30 minutes as a safety net.</p>
+      <figure class="map">
+        <div class="map-scroll" tabindex="0" role="group" aria-label="Tournament day timeline. Scrolls sideways on small screens.">
+          <svg viewBox="0 0 1000 300" role="img" aria-labelledby="day-title day-desc">
+            <title id="day-title">How often the server asks PDGA during a tournament day</title>
+            <desc id="day-desc">From 6 AM to 9 AM, before tee-off, the server checks PDGA lightly every 10 minutes. From 9 AM to 5 PM, while the round is underway, it asks for score changes once a minute per division, and reloads full standings every 30 minutes. From 5 PM, when everyone has finished, it goes back to a light check every 10 minutes. Separately, it looks up which events the players are in every 3 hours. The board checks in with the server, not PDGA, about once a minute all day.</desc>
+            <defs>
+              <pattern id="dense-pdga" width="3" height="10" patternUnits="userSpaceOnUse"><rect width="1.3" height="10" fill="var(--w-data)"/></pattern>
+              <pattern id="dense-board" width="3" height="10" patternUnits="userSpaceOnUse"><rect width="1.3" height="10" fill="var(--w-usb)"/></pattern>
+            </defs>
+
+            <text class="t-label" x="168" y="52" text-anchor="end">Round status</text>
+            <g class="phase">
+              <rect class="quiet" x="180.0" y="34" width="146.25" height="28" rx="3"/>
+              <rect class="live" x="326.25" y="34" width="390.0" height="28" rx="3"/>
+              <rect class="quiet" x="716.25" y="34" width="243.75" height="28" rx="3"/>
+            </g>
+            <text class="t-small" x="253.125" y="53" text-anchor="middle">Before tee-off</text>
+            <text class="t-phase" x="521.25" y="53" text-anchor="middle">Round underway</text>
+            <text class="t-small" x="838.125" y="53" text-anchor="middle">Everyone finished</text>
+
+            <text class="t-label" x="168" y="120" text-anchor="end">Live scores</text>
+            <text class="t-small" x="168" y="136" text-anchor="end">PDGA requests</text>
+            <g class="tick-pdga"><line x1="180.0" y1="112" x2="180.0" y2="134"/><line x1="188.12" y1="112" x2="188.12" y2="134"/><line x1="196.25" y1="112" x2="196.25" y2="134"/><line x1="204.38" y1="112" x2="204.38" y2="134"/><line x1="212.5" y1="112" x2="212.5" y2="134"/><line x1="220.62" y1="112" x2="220.62" y2="134"/><line x1="228.75" y1="112" x2="228.75" y2="134"/><line x1="236.88" y1="112" x2="236.88" y2="134"/><line x1="245.0" y1="112" x2="245.0" y2="134"/><line x1="253.12" y1="112" x2="253.12" y2="134"/><line x1="261.25" y1="112" x2="261.25" y2="134"/><line x1="269.38" y1="112" x2="269.38" y2="134"/><line x1="277.5" y1="112" x2="277.5" y2="134"/><line x1="285.62" y1="112" x2="285.62" y2="134"/><line x1="293.75" y1="112" x2="293.75" y2="134"/><line x1="301.88" y1="112" x2="301.88" y2="134"/><line x1="310.0" y1="112" x2="310.0" y2="134"/><line x1="318.12" y1="112" x2="318.12" y2="134"/><line x1="716.25" y1="112" x2="716.25" y2="134"/><line x1="724.38" y1="112" x2="724.38" y2="134"/><line x1="732.5" y1="112" x2="732.5" y2="134"/><line x1="740.62" y1="112" x2="740.62" y2="134"/><line x1="748.75" y1="112" x2="748.75" y2="134"/><line x1="756.87" y1="112" x2="756.87" y2="134"/><line x1="765.0" y1="112" x2="765.0" y2="134"/><line x1="773.13" y1="112" x2="773.13" y2="134"/><line x1="781.25" y1="112" x2="781.25" y2="134"/><line x1="789.38" y1="112" x2="789.38" y2="134"/><line x1="797.5" y1="112" x2="797.5" y2="134"/><line x1="805.62" y1="112" x2="805.62" y2="134"/><line x1="813.75" y1="112" x2="813.75" y2="134"/><line x1="821.88" y1="112" x2="821.88" y2="134"/><line x1="830.0" y1="112" x2="830.0" y2="134"/><line x1="838.12" y1="112" x2="838.12" y2="134"/><line x1="846.25" y1="112" x2="846.25" y2="134"/><line x1="854.37" y1="112" x2="854.37" y2="134"/><line x1="862.5" y1="112" x2="862.5" y2="134"/><line x1="870.63" y1="112" x2="870.63" y2="134"/><line x1="878.75" y1="112" x2="878.75" y2="134"/><line x1="886.88" y1="112" x2="886.88" y2="134"/><line x1="895.0" y1="112" x2="895.0" y2="134"/><line x1="903.12" y1="112" x2="903.12" y2="134"/><line x1="911.25" y1="112" x2="911.25" y2="134"/><line x1="919.38" y1="112" x2="919.38" y2="134"/><line x1="927.5" y1="112" x2="927.5" y2="134"/><line x1="935.62" y1="112" x2="935.62" y2="134"/><line x1="943.75" y1="112" x2="943.75" y2="134"/><line x1="951.87" y1="112" x2="951.87" y2="134"/><line x1="326.25" y1="106" x2="326.25" y2="140"/><line x1="350.62" y1="106" x2="350.62" y2="140"/><line x1="375.0" y1="106" x2="375.0" y2="140"/><line x1="399.38" y1="106" x2="399.38" y2="140"/><line x1="423.75" y1="106" x2="423.75" y2="140"/><line x1="448.12" y1="106" x2="448.12" y2="140"/><line x1="472.5" y1="106" x2="472.5" y2="140"/><line x1="496.88" y1="106" x2="496.88" y2="140"/><line x1="521.25" y1="106" x2="521.25" y2="140"/><line x1="545.62" y1="106" x2="545.62" y2="140"/><line x1="570.0" y1="106" x2="570.0" y2="140"/><line x1="594.38" y1="106" x2="594.38" y2="140"/><line x1="618.75" y1="106" x2="618.75" y2="140"/><line x1="643.12" y1="106" x2="643.12" y2="140"/><line x1="667.5" y1="106" x2="667.5" y2="140"/><line x1="691.88" y1="106" x2="691.88" y2="140"/></g>
+            <rect x="326.25" y="112" width="390.0" height="22" fill="url(#dense-pdga)"/>
+            <text class="t-small" x="253.125" y="158" text-anchor="middle">every 10 min</text>
+            <text class="t-small" x="521.25" y="158" text-anchor="middle">once a minute per division; tall marks: full reload</text>
+            <text class="t-small" x="838.125" y="158" text-anchor="middle">every 10 min</text>
+
+            <text class="t-label" x="168" y="182" text-anchor="end">Player events</text>
+            <text class="t-small" x="168" y="198" text-anchor="end">PDGA, every 3 h</text>
+            <g class="tick-pdga tall"><line x1="180.0" y1="170" x2="180.0" y2="196"/><line x1="326.25" y1="170" x2="326.25" y2="196"/><line x1="472.5" y1="170" x2="472.5" y2="196"/><line x1="618.75" y1="170" x2="618.75" y2="196"/><line x1="765.0" y1="170" x2="765.0" y2="196"/><line x1="911.25" y1="170" x2="911.25" y2="196"/></g>
+
+            <text class="t-label" x="168" y="230" text-anchor="end">Board check-ins</text>
+            <text class="t-small" x="168" y="246" text-anchor="end">your server only</text>
+            <rect x="180.0" y="224" width="780.0" height="22" fill="url(#dense-board)"/>
+
+            <g class="axis"><line x1="180.0" y1="262" x2="960.0" y2="262"/><line x1="180.0" y1="262" x2="180.0" y2="268"/><text class="t-small" x="180.0" y="284" text-anchor="middle">6 AM</text><line x1="277.5" y1="262" x2="277.5" y2="268"/><text class="t-small" x="277.5" y="284" text-anchor="middle">8 AM</text><line x1="375.0" y1="262" x2="375.0" y2="268"/><text class="t-small" x="375.0" y="284" text-anchor="middle">10 AM</text><line x1="472.5" y1="262" x2="472.5" y2="268"/><text class="t-small" x="472.5" y="284" text-anchor="middle">12 PM</text><line x1="570.0" y1="262" x2="570.0" y2="268"/><text class="t-small" x="570.0" y="284" text-anchor="middle">2 PM</text><line x1="667.5" y1="262" x2="667.5" y2="268"/><text class="t-small" x="667.5" y="284" text-anchor="middle">4 PM</text><line x1="765.0" y1="262" x2="765.0" y2="268"/><text class="t-small" x="765.0" y="284" text-anchor="middle">6 PM</text><line x1="862.5" y1="262" x2="862.5" y2="268"/><text class="t-small" x="862.5" y="284" text-anchor="middle">8 PM</text><line x1="960.0" y1="262" x2="960.0" y2="268"/><text class="t-small" x="960.0" y="284" text-anchor="middle">10 PM</text></g>
+          </svg>
+        </div>
+        <figcaption>
+          <ul class="legend">
+            <li><span class="sw sw-data"></span>request to PDGA</li>
+            <li><span class="sw sw-usb"></span>board or simulator checking in with your server</li>
+          </ul>
+        </figcaption>
+      </figure>
+      <p class="note">That day adds up to about 1,200 PDGA requests, almost all during the round. After an event's last day the live-score row goes silent; only the every-3-hours player lookups continue. The board's check-ins never reach PDGA.</p>
+    </section>
+
+    <section class="hardware" aria-labelledby="hw-title">
+      <h2 id="hw-title">Hardware map</h2>
+      <p class="lead">How the parts of the two-panel board connect, seen from the back. This is the plan, not yet tested on real hardware, so check <a href="https://learn.adafruit.com/adafruit-matrixportal-s3/overview">Adafruit's MatrixPortal S3 guide</a> before plugging anything in.</p>
+
+      <figure class="map">
+        <div class="map-scroll" tabindex="0" role="group" aria-label="Wiring diagram. Scrolls sideways on small screens.">
+          <svg viewBox="0 0 1000 560" role="img" aria-labelledby="map-title map-desc">
+            <title id="map-title">Wiring diagram for the two-panel scoreboard</title>
+            <desc id="map-desc">The Matrix Portal S3 plugs onto the IN connector of panel A. A ribbon cable runs from the OUT connector of panel A to the IN connector of panel B. A 5 volt power supply plugs into the wall and goes through a barrel jack to screw terminal adapter into lever connectors. From there, a red and a black wire go to the power socket of each panel, and to a USB socket breakout soldered to a red and a black wire. A USB cable runs from that socket to the S3's USB-C port.</desc>
+
+            <!-- Panels -->
+            <g class="panel">
+              <rect x="60" y="40" width="280" height="280" rx="4"/>
+              <rect x="360" y="40" width="280" height="280" rx="4"/>
+            </g>
+            <text class="t-head" x="200" y="66" text-anchor="middle">PANEL A (first)</text>
+            <text class="t-head" x="500" y="66" text-anchor="middle">PANEL B (second)</text>
+
+            <!-- Data direction hint -->
+            <g class="flow">
+              <line x1="420" y1="110" x2="560" y2="110"/>
+              <path d="M560 104 L572 110 L560 116 Z"/>
+            </g>
+            <text class="t-small" x="496" y="98" text-anchor="middle">printed arrows: IN to OUT</text>
+
+            <!-- HUB75 headers -->
+            <g class="header">
+              <rect x="284" y="150" width="26" height="70" rx="2"/>
+              <rect x="390" y="150" width="26" height="70" rx="2"/>
+              <rect x="584" y="150" width="26" height="70" rx="2"/>
+            </g>
+            <text class="t-small" x="297" y="240" text-anchor="middle">OUT</text>
+            <text class="t-small" x="403" y="240" text-anchor="middle">IN</text>
+            <text class="t-small" x="597" y="240" text-anchor="middle">OUT</text>
+
+            <!-- Power sockets -->
+            <g class="socket">
+              <rect x="185" y="255" width="30" height="24" rx="2"/>
+              <rect x="485" y="255" width="30" height="24" rx="2"/>
+            </g>
+            <text class="t-small" x="200" y="247" text-anchor="middle">power socket</text>
+            <text class="t-small" x="500" y="247" text-anchor="middle">power socket</text>
+
+            <!-- Ribbon cable -->
+            <path class="w-data" d="M310 200 C 330 262, 370 262, 390 200"/>
+            <text class="t-label halo" x="350" y="276" text-anchor="middle">ribbon cable</text>
+
+            <!-- Matrix Portal S3 on panel A IN -->
+            <rect class="s3" x="78" y="130" width="112" height="100" rx="4"/>
+            <text class="t-label" x="134" y="168" text-anchor="middle">MATRIX</text>
+            <text class="t-label" x="134" y="186" text-anchor="middle">PORTAL S3</text>
+            <text class="t-small" x="134" y="206" text-anchor="middle">on panel A's IN</text>
+            <rect class="port" x="90" y="230" width="24" height="9" rx="2"/>
+
+            <!-- USB cable from the socket adapter to the S3 -->
+            <path class="w-usb" d="M135 400 V300 H102 V239"/>
+            <text class="t-label halo" x="127" y="378" text-anchor="end">USB cable</text>
+
+            <!-- 5 V and GND from the lever connectors to the USB socket adapter -->
+            <path class="w-5v" d="M330 422 H210"/>
+            <path class="w-gnd" d="M330 438 H210"/>
+
+            <!-- Panel power: red +5V and black GND to each socket -->
+            <path class="w-5v" d="M360 400 V355 H193 V279"/>
+            <path class="w-gnd" d="M375 400 V345 H207 V279"/>
+            <path class="w-5v" d="M450 400 V355 H507 V279"/>
+            <path class="w-gnd" d="M435 400 V345 H493 V279"/>
+
+            <!-- Supply chain -->
+            <path class="w-5v" d="M710 422 H670"/>
+            <path class="w-gnd" d="M710 438 H670"/>
+            <path class="w-5v" d="M520 422 H480"/>
+            <path class="w-gnd" d="M520 438 H480"/>
+
+            <!-- Mains -->
+            <path class="w-mains" d="M840 430 H870"/>
+            <text class="t-small" x="520" y="500" text-anchor="middle">One wall plug powers everything. To load new code, move the S3's USB cable to your laptop.</text>
+
+            <!-- Bottom row boxes -->
+            <g class="box">
+              <rect x="60" y="400" width="150" height="60" rx="4"/>
+              <rect x="330" y="400" width="150" height="60" rx="4"/>
+              <rect x="520" y="400" width="150" height="60" rx="4"/>
+              <rect x="710" y="400" width="130" height="60" rx="4"/>
+              <rect x="870" y="400" width="110" height="60" rx="4"/>
+            </g>
+            <text class="t-label" x="135" y="426" text-anchor="middle">USB socket breakout</text>
+            <text class="t-small" x="135" y="444" text-anchor="middle">wires soldered on</text>
+            <text class="t-label" x="405" y="426" text-anchor="middle">Lever connectors</text>
+            <text class="t-small" x="405" y="444" text-anchor="middle">split 5 V three ways</text>
+            <text class="t-label" x="595" y="426" text-anchor="middle">Jack adapter</text>
+            <text class="t-small" x="595" y="444" text-anchor="middle">barrel plug to wires</text>
+            <text class="t-label" x="775" y="426" text-anchor="middle">5 V supply</text>
+            <text class="t-small" x="775" y="444" text-anchor="middle">4 A</text>
+            <text class="t-label" x="925" y="435" text-anchor="middle">Wall outlet</text>
+
+
+            <!-- Step markers -->
+            <g class="step">
+              <circle cx="190" cy="130" r="13"/><text x="190" y="135" text-anchor="middle">1</text>
+              <circle cx="350" cy="225" r="13"/><text x="350" y="230" text-anchor="middle">2</text>
+              <circle cx="330" cy="400" r="13"/><text x="330" y="405" text-anchor="middle">3</text>
+              <circle cx="60" cy="400" r="13"/><text x="60" y="405" text-anchor="middle">4</text>
+              <circle cx="980" cy="400" r="13"/><text x="980" y="405" text-anchor="middle">5</text>
+            </g>
+          </svg>
+        </div>
+        <figcaption>
+          <ul class="legend">
+            <li><span class="sw sw-5v"></span>+5 V (red wire)</li>
+            <li><span class="sw sw-gnd"></span>Ground, GND (black wire)</li>
+            <li><span class="sw sw-data"></span>Data (ribbon cable)</li>
+            <li><span class="sw sw-usb"></span>USB cable powering the S3</li>
+            <li><span class="sw sw-mains"></span>Wall power</li>
+          </ul>
+        </figcaption>
+      </figure>
+
+      <h3>Build steps</h3>
+      <p>Numbers match the circles in the diagram. Keep the 5 V supply unplugged from the wall until step 5.</p>
+      <ol class="steps">
+        <li>
+          <strong>Get the Matrix Portal S3 ready.</strong> 64 x 64 panels use an extra signal line called "address E". The S3 has a small jumper for it, and you may need to set it by melting a blob of solder across two pads. Adafruit's guide shows how. If you skip this, usually only half of each panel lights up.
+          Then plug the S3 straight onto panel A's <strong>IN</strong> connector. The printed arrows on the back of the panel point from IN toward OUT.
+        </li>
+        <li>
+          <strong>Chain the panels with the ribbon cable.</strong> One end goes into panel A's <strong>OUT</strong>, the other into panel B's <strong>IN</strong>. The plugs have a notch so they only fit one way; don't force them.
+        </li>
+        <li>
+          <strong>Wire the 5 V power.</strong> Connect the 5 V supply's plug to the jack adapter. Run a red wire from the adapter's + terminal and a black wire from its - terminal to two lever connectors (one for red, one for black). Then add three things to those connectors, red to red and black to black:
+          <ul>
+            <li>panel A's power cable (its other end plugs into panel A's power socket)</li>
+            <li>panel B's power cable (same for panel B)</li>
+            <li>the red and black wires from the USB socket breakout (see the soldering note below)</li>
+          </ul>
+          <strong>Soldering the USB socket breakout:</strong> the SparkFun board has a row of small pads instead of screw terminals. Solder about 15 cm of red 22 AWG wire to the pad marked VCC and black to the pad marked GND, and leave D+ and D- empty. Do this before anything is powered.
+          The S3 also has two screw posts marked +5V and GND. Adafruit says those connect straight to the USB port's power and are meant as outputs, and it strongly advises against feeding power in through them. Leave them empty: the S3 gets its power through its USB port instead.
+        </li>
+        <li>
+          <strong>Connect the S3's USB cable.</strong> A short USB-A to USB-C cable runs from the USB socket breakout to the S3. To load new code, unplug that cable from the S3 and plug the S3 into your laptop instead. The S3 has only one USB port, so it can never be connected to both at once, which keeps your laptop safe. The ribbon cable already shares ground between the S3 and the panels, so no extra wire is needed.
+        </li>
+        <li>
+          <strong>Plug in the 5 V supply last.</strong> Before you do, double-check red goes to red and black to black all the way through, including at the USB socket breakout. Use the multimeter: with the supply plugged in but nothing else connected yet, the lever connectors should read about 5 V with red as +. Mixing them up can damage a panel or the S3.
+        </li>
+        <li>
+          <strong>First test.</strong> Start with a simple test pattern at low brightness. If only half of each panel lights up, check the address E jumper. If the two halves of the picture are swapped, either swap which panel is on the left or flip the order in code.
+        </li>
+      </ol>
+
+      <h3>Parts</h3>
+      <p class="parts-summary"><span class="badge ordered">Ordered</span> 6 parts &nbsp; <span class="badge incl">Comes with panels</span> 2 &nbsp; <span class="badge owned">You have</span> 1 &nbsp; <span class="badge krish">From Krish</span> 6 &nbsp; <span class="badge todo">Still to get</span> 1</p>
+
+      <h4>Ordered (Dec 10)</h4>
+      <ul class="parts">
+        <li><span class="badge ordered">Ordered: Adafruit</span><strong>2 x 64x64 LED panels, 2.5 mm</strong><a href="https://adafruit.com/product/3649">#3649</a>. The screen. Each has an IN and an OUT data connector and a power socket on the back.</li>
+        <li><span class="badge ordered">Ordered: Adafruit</span><strong>Adafruit Matrix Portal S3</strong><a href="https://www.adafruit.com/products/5778">#5778</a>. The small computer that runs the scoreboard code, connects to Wi-Fi and sends the picture to the panels.</li>
+        <li><span class="badge ordered">Ordered: SparkFun</span><strong>Power supply, 5 V 4 A</strong><a href="https://www.sparkfun.com/power-supply-5v-4a.html">TOL-15352</a>. Powers the panels and the S3. Center-positive 5.5 x 2.1 mm barrel plug.</li>
+        <li><span class="badge ordered">Ordered: SparkFun</span><strong>DC barrel jack adapter, female</strong><a href="https://www.sparkfun.com/products/10288">PRT-10288</a>. Turns the supply's round plug into + and - screw terminals.</li>
+        <li><span class="badge ordered">Ordered: SparkFun</span><strong>USB Type A Female Breakout</strong><a href="https://www.sparkfun.com/sparkfun-usb-type-a-female-breakout.html">BOB-12700</a>. The USB socket that powers the S3. Solder wires to VCC and GND only.</li>
+        <li><span class="badge ordered">Ordered: SparkFun</span><strong>USB A to C cable, 0.3 m</strong><a href="https://www.sparkfun.com/reversible-usb-a-to-c-cable-0-3m.html">CAB-15426</a>. From the USB socket to the S3.</li>
+      </ul>
+
+      <h4>Comes with the panels</h4>
+      <ul class="parts">
+        <li><span class="badge incl">Comes with each panel</span><strong>Ribbon cable</strong>A flat gray data cable, about 20 cm. You need one to link the panels; the second is a spare.</li>
+        <li><span class="badge incl">Comes with each panel</span><strong>Panel power cable</strong>Plugs into the panel's power socket. Its red and black ends go into the lever connectors. If they end in U-shaped metal forks, cut the forks off and strip the wires.</li>
+      </ul>
+
+      <h4>You have</h4>
+      <ul class="parts">
+        <li><span class="badge owned">You have</span><strong>USB-C data cable</strong>For plugging the S3 into your laptop to load code.</li>
+      </ul>
+
+      <h4>From Krish</h4>
+      <ul class="parts">
+        <li><span class="badge krish">From Krish</span><strong>Soldering iron</strong>For the USB socket breakout's two wires, and the S3's address E jumper if it needs a solder blob.</li>
+        <li><span class="badge krish">From Krish</span><strong>Solder</strong>A little is plenty: two wires and maybe one jumper.</li>
+        <li><span class="badge krish">From Krish</span><strong>Stranded wire, red and black</strong>About 30 cm of each. Thicker (18 AWG) for the jack adapter to the lever connectors; thinner (22 AWG) is fine for the USB socket. If there's none, a hardware store sells it next to the lever connectors.</li>
+        <li><span class="badge krish">From Krish</span><strong>Wire cutters and strippers</strong>To cut wire to length and strip about 11 mm off the ends for the lever connectors.</li>
+        <li><span class="badge krish">From Krish</span><strong>Multimeter</strong>Checks for about 5 V, and that red really is +, before anything gets plugged into the panels or the S3.</li>
+        <li><span class="badge krish">From Krish</span><strong>Small flathead screwdriver</strong>For the barrel jack adapter's screw terminals.</li>
+      </ul>
+
+      <h4>Still to get</h4>
+      <ul class="parts">
+        <li><span class="badge todo">Still to get</span><strong>2 x WAGO 221-415 lever connectors</strong><a href="https://homedepot.com/p/WAGO-221-415-996-010-5-Wire-Lever-Nuts-Conductor-Compact-Splicing-Connectors-12-24-AWG-10-Pack-60343607/318073858">Home Depot 10-pack</a>, about $9, or Lowe's. Each joins up to 5 wires (you need 4: supply, two panels, USB socket). One for red, one for black.</li>
+        <li class="later"><span class="badge maybe">Later</span><strong>Something to hold the panels together</strong>A backing board or brackets so the two panels sit side by side as one screen. Not needed for testing.</li>
+      </ul>
+
+      <h3>Words you'll see</h3>
+      <dl class="glossary">
+        <dt>HUB75</dt><dd>The standard connector and signal format these LED panels use for data. It's the 16-pin connector the ribbon cable plugs into.</dd>
+        <dt>5 V (volts)</dt><dd>How hard the electricity "pushes". The panels and the S3 both run on 5 V, the same as USB.</dd>
+        <dt>A (amps)</dt><dd>How much current flows. The supply's amp rating is the most it can give; the panels only take what they need, so a bigger number is safe.</dd>
+        <dt>GND (ground)</dt><dd>The return path for the current, usually the black wire. Every part has to share the same ground.</dd>
+        <dt>Chain</dt><dd>Linking panels one after another with ribbon cables so the controller drives them as one wide screen.</dd>
+        <dt>Pitch</dt><dd>The spacing between LEDs. At 2.5 mm, a 64 x 64 panel is 160 mm square.</dd>
+        <dt>CircuitPython</dt><dd>The beginner-friendly language the S3 will run. You copy files onto it like a USB stick.</dd>
+      </dl>
+    </section>
   </main>
 
   <script src="js/font.js"></script>
   <script src="js/display.js"></script>
   <script src="js/data-source.js"></script>
+  <script src="js/server-source.js"></script>
   <script src="js/screens.js"></script>
   <script src="js/app.js"></script>
 </body>

@@ -1,11 +1,28 @@
-/* Simulator loop: fetch scores, build pages, cycle them, draw the board. */
+/*
+ * Simulator loop: fetch scores, build pages, cycle them, draw the board.
+ * Data comes from the built-in sample (ScoreSource) or, in "Local server" mode, from the
+ * server (ServerSource), in which case the server's display settings are followed too.
+ */
 (function () {
-  var PAGE_MS = 8000;
+  var SAMPLE_PAGE_MS = 8000;
+  var PAGE_MS = SAMPLE_PAGE_MS;
 
-  var fb = new Framebuffer(128, 64, FONT_3X5);
-  var canvas = document.getElementById("board");
-  var led = new LedRenderer(canvas, fb);
+  /*
+   * Power estimate, a rough guide for picking a 5 V supply. LED current is taken as
+   * proportional to how bright each color channel is, so all LEDs at full white on one
+   * panel draw FULL_WHITE_AMPS (the panel makers' 5 V / 4 A rating). DARK_AMPS is an
+   * assumed draw for the panel's driver chips with nothing lit. Not measured.
+   */
+  var FULL_WHITE_AMPS = 4;
+  var DARK_AMPS = 0.2;
+  var VOLTS = 5;
+
   var $ = function (id) { return document.getElementById(id); };
+  var canvas = $("board");
+  var fb = new Framebuffer(128, 64, FONT_3X5);
+  fb.brightness = Number($("brightness").value) / 100;
+  var led = new LedRenderer(canvas, fb);
+  if ($("look").value !== led.look) led.setLook($("look").value);
 
   var state = {
     snapshot: null,
@@ -16,20 +33,88 @@
     frame: 0,
     pollMs: Number($("speed").value),
     pollTimer: null,
-    error: null
+    error: null,
+    peakAmps: 0,
+    powerText: "",
+    mode: "sample",
+    display: null,
+    requestId: 0
   };
 
+  function source() {
+    return state.mode === "server" ? ServerSource : ScoreSource;
+  }
+
+  /* In server mode, follow what the phone settings say; in sample mode, the page controls. */
+  function applyDisplay() {
+    var reply = state.mode === "server" ? ServerSource.lastReply() : null;
+    state.display = reply ? reply.display : null;
+    if (state.display) {
+      fb.brightness = state.display.brightness;
+      PAGE_MS = state.display.pageSeconds * 1000;
+    } else {
+      fb.brightness = Number($("brightness").value) / 100;
+      PAGE_MS = SAMPLE_PAGE_MS;
+    }
+  }
+
+  function estimateAmps() {
+    var px = fb.pixels, sum = 0;
+    for (var i = 0; i < px.length; i++) sum += px[i];
+    var panels = fb.width * fb.height / 4096;
+    var lit = sum / (255 * px.length);
+    return panels * (DARK_AMPS + FULL_WHITE_AMPS * lit);
+  }
+
+  function setStat(id, amps) {
+    $(id).textContent = amps.toFixed(1) + " A";
+    $(id + "-w").textContent = Math.round(amps * VOLTS) + " W";
+  }
+
+  function resetPeak() {
+    state.peakAmps = 0;
+  }
+
+  /* Text changes at most once a second so the numbers are readable. */
+  function updatePower() {
+    var amps = estimateAmps();
+    state.peakAmps = Math.max(state.peakAmps, amps);
+    if (state.frame % 10 !== 0 && state.powerText) return;
+    var panels = fb.width * fb.height / 4096;
+    state.powerText = "shown";
+    setStat("power-now", amps);
+    setStat("power-peak", state.peakAmps);
+    setStat("power-max", panels * (DARK_AMPS + FULL_WHITE_AMPS));
+  }
+
+  /* Board layout: from the phone settings in server mode, else the page's Layout menu. */
+  function layout() {
+    return state.display && state.display.layout ? state.display.layout : $("layout").value;
+  }
+
+  function rebuildPages() {
+    if (!state.snapshot) return;
+    state.pages = Screens.buildPages(state.snapshot, Screens.rowsPerPage(fb.height), layout());
+    state.pageIndex = 0;
+    state.pageStarted = Date.now();
+    updateStatus();
+  }
+
   function refresh() {
-    return ScoreSource.fetchSnapshot().then(function (snap) {
+    var id = ++state.requestId;
+    return source().fetchSnapshot().then(function (snap) {
+      if (id !== state.requestId) return;
       var current = state.pages[state.pageIndex];
       state.snapshot = snap;
       state.error = null;
-      state.pages = Screens.buildPages(snap);
+      applyDisplay();
+      state.pages = Screens.buildPages(snap, Screens.rowsPerPage(fb.height), layout());
       var keep = current ? state.pages.map(function (p) { return p.key; }).indexOf(current.key) : -1;
       if (keep === -1) { state.pageIndex = 0; state.pageStarted = Date.now(); }
       else state.pageIndex = keep;
       updateStatus();
     }).catch(function (err) {
+      if (id !== state.requestId) return;
       state.error = err;
       updateStatus();
     });
@@ -50,10 +135,12 @@
 
   function render() {
     fb.clear();
-    if (!state.snapshot) Screens.drawLoading(fb);
+    if (state.display && !state.display.on) { /* quiet hours, turned off: leave the board dark */ }
+    else if (!state.snapshot) Screens.drawLoading(fb);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
-    else Screens.drawLeaderboard(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
+    else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     led.draw();
+    updatePower();
   }
 
   function tick() {
@@ -64,19 +151,36 @@
 
   function updateStatus() {
     var text;
+    var server = state.mode === "server";
     if (state.error) {
-      text = "Could not load scores: " + state.error.message;
+      text = (server ? "Local server: " : "") + "Could not load scores. " + state.error.message;
     } else if (!state.snapshot) {
-      text = "Loading sample scores.";
+      text = server ? "Connecting to the local server." : "Loading sample scores.";
+    } else if (state.display && !state.display.on) {
+      text = "Board off for quiet hours (set on the phone settings page).";
     } else if (!state.pages.length) {
       text = "Idle screen: no followed players at a live event.";
     } else {
       var page = state.pages[state.pageIndex];
-      var events = page.events.map(function (ev) {
-        return Screens.eventCode(ev) + " = " + ev.name + " (round " + ev.round + ")";
-      }).join(", ");
+      var labels = { SF: "semifinals", F: "finals", PO: "playoff" };
+      var roundOf = function (ev) { return ev.roundLabel ? (labels[ev.roundLabel] || ev.roundLabel) : "round " + ev.round; };
+      var events;
+      if (page.kind === "event") {
+        events = page.event.name + (page.division ? " " + page.division : "") + " (" + roundOf(page.event) + ")" +
+          (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
+          (page.leader ? ". Leader: " + page.leader.name + (page.leaderIsFavorite ? " (a favorite)" : "") : ". Leader not known") +
+          ". Columns: place, name, total, this round, holes";
+      } else {
+        events = page.events.map(function (ev) {
+          return Screens.eventCode(ev) + " = " + ev.name + " (" + roundOf(ev) + ")";
+        }).join(", ");
+      }
       text = "Page " + (state.pageIndex + 1) + " of " + state.pages.length + ". " + events +
-        ". Sample data updated " + new Date(state.snapshot.updatedAt).toLocaleTimeString() + ".";
+        ". " + (server ? "Server" : "Sample") + " data updated " + new Date(state.snapshot.updatedAt).toLocaleTimeString() + ".";
+    }
+    if (server && state.display && !state.error) {
+      text += " From the phone settings: brightness " + Math.round(state.display.brightness * 100) + "%, " +
+        state.display.pageSeconds + " s per page" + (state.display.quiet ? ", quiet hours" : "") + ".";
     }
     $("status").textContent = text;
     var hasPages = state.pages.length > 1;
@@ -94,7 +198,13 @@
       $("scenario").appendChild(opt);
     });
     $("scenario").addEventListener("change", function () {
-      ScoreSource.setScenario(this.value);
+      var id = this.value;
+      resetPeak();
+      if (state.mode === "server") {
+        ServerSource.setScenario(id).then(refresh, function (err) { state.error = err; updateStatus(); });
+        return;
+      }
+      ScoreSource.setScenario(id);
       state.pages = [];
       refresh();
     });
@@ -115,6 +225,42 @@
     startPolling();
   });
   $("look").addEventListener("change", function () { led.setLook(this.value); });
+  function setMode(mode) {
+    state.mode = mode;
+    state.snapshot = null;
+    state.pages = [];
+    state.error = null;
+    state.display = null;
+    state.requestId++;
+    applyDisplay();
+    resetPeak();
+    state.powerText = "";
+    var server = mode === "server";
+    $("server-panel").hidden = !server;
+    $("brightness").disabled = server;
+    $("layout").disabled = server;
+    updateStatus();
+    refresh();
+  }
+
+  var cfg = ServerSource.config();
+  $("server-url").value = cfg.url;
+  $("server-token").value = cfg.token;
+  $("server-tick").checked = cfg.tick;
+  $("source").addEventListener("change", function () { setMode(this.value); });
+  $("server-connect").addEventListener("click", function () {
+    ServerSource.configure({ url: $("server-url").value, token: $("server-token").value, tick: $("server-tick").checked });
+    setMode("server");
+  });
+  $("server-tick").addEventListener("change", function () { ServerSource.configure({ tick: this.checked }); });
+
+  $("layout").addEventListener("change", rebuildPages);
+  $("brightness").addEventListener("change", function () {
+    fb.brightness = Number(this.value) / 100;
+    resetPeak();
+    state.powerText = "";
+    render();
+  });
   $("font").addEventListener("click", function () {
     var blob = new Blob([fontToBDF(FONT_3X5)], { type: "text/plain" });
     var a = document.createElement("a");

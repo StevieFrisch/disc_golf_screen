@@ -1,0 +1,26 @@
+# Cloudflare Worker for the disc golf scoreboard.
+# Local: npm run db:init (once), then npm run dev.
+name = "disc-golf-scoreboard"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# Every minute: refresh scores. With PDGA data this must only poll during live rounds.
+[triggers]
+crons = ["* * * * *"]
+
+# database_id is a placeholder for local runs. Replace it with the real id from
+# `wrangler d1 create scoreboard` when publishing.
+[[d1_databases]]
+binding = "DB"
+database_name = "scoreboard"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[vars]
+# "sample" = made-up data (no outside calls). "pdga" = PDGA APIs (not built yet).
+DATA_SOURCE = "sample"
+
+# Lets src/index.js import settings.html as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.html"]
+fallthrough = true
