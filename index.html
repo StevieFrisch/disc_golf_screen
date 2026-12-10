@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Disc golf LED scoreboard simulator</title>
+  <link rel="stylesheet" href="css/sim.css">
+</head>
+<body>
+  <main>
+    <h1>Disc golf LED scoreboard simulator</h1>
+    <p class="note">128 x 64 pixels (two chained 64 x 64 HUB75 panels). Made-up sample data only.</p>
+
+    <div class="bezel">
+      <canvas id="board" role="img" aria-label="Simulated 128 by 64 LED scoreboard"></canvas>
+    </div>
+
+    <p id="status" class="status"></p>
+
+    <div class="controls">
+      <div class="group">
+        <button id="prev" type="button">Previous page</button>
+        <button id="pause" type="button" aria-pressed="false">Pause cycling</button>
+        <button id="next" type="button">Next page</button>
+      </div>
+      <div class="group">
+        <label id="scenario-field">Sample data
+          <select id="scenario"></select>
+        </label>
+        <label>Score updates
+          <select id="speed">
+            <option value="10000">Slow (10 s)</option>
+            <option value="4000" selected>Normal (4 s)</option>
+            <option value="1000">Fast (1 s)</option>
+          </select>
+        </label>
+        <label>Pixels
+          <select id="look">
+            <option value="led">LED</option>
+            <option value="flat">Flat</option>
+          </select>
+        </label>
+        <button id="font" type="button">Download font (BDF)</button>
+      </div>
+    </div>
+
+    <p class="note">Columns: place in the field, player, total score to par, holes completed this round (F = finished).</p>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/data-source.js"></script>
+  <script src="js/screens.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,82 @@
+:root {
+  --bg: #1b1d21;
+  --panel: #26292e;
+  --text: #e9e9e9;
+  --muted: #a3a8b0;
+  --focus: #ffb000;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+
+h1 { font-size: 1.4rem; margin: 0 0 4px; }
+
+.note { color: var(--muted); margin: 0 0 16px; font-size: 0.9rem; }
+
+.bezel {
+  background: #0b0b0b;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 12px;
+}
+
+#board {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  image-rendering: pixelated;
+}
+
+.status { min-height: 1.5em; margin: 12px 0; color: var(--muted); }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+button, select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #454a52;
+  border-radius: 4px;
+  padding: 6px 10px;
+}
+
+button:hover:not(:disabled) { border-color: #6b717b; }
+button:disabled { opacity: 0.45; }
+button[aria-pressed="true"] { border-color: var(--focus); }
+
+button:focus-visible, select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
