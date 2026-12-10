@@ -47,4 +47,4 @@ Screens were rendered to PNG in Node and inspected, the page script was run agai
 - At 3x5, the letter O and the digit 0 look alike ("CRO" can read as "CR0"). Options: different event codes or a tweak to the font.
 - Idle screen content still to be decided.
 - No hardware port yet. Next big step: CircuitPython version of `screens.js` using the exported BDF font, with the data source swapped for an approved feed once PDGA permission is granted.
-- Not in git yet.
+- In git, pushed to GitHub: `git@github.com:StevieFrisch/disc_golf_screen.git` (branch `main`).
