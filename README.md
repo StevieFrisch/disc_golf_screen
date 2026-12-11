@@ -8,7 +8,8 @@ All events and players are made up. Nothing here contacts pdga.com or any other 
 - `js/data-source.js`: sample data and the snapshot shape. Replace this file with an approved feed later; nothing else needs to change.
 - `js/font.js`: 3x5 bitmap font (4 px advance, 32 characters per line) and a BDF exporter.
 - `js/display.js`: 128x64 framebuffer with pixel, rectangle, text and bitmap drawing, plus the LED-look canvas renderer.
-- `js/screens.js`: board layouts: event pages (default; one page per event and division with its leader on top) and one mixed list, plus the idle screen. Pixel maps in the comments.
+- `js/screens.js`: board layouts: Scores (event pages, default; one page per event and division with its leader on top), Highlights (split panels: one featured player, the rest listed, with last-hole results) and one mixed list, plus the idle screen. Pixel maps in the comments. The phone settings page picks the layout and which saved players are "On board".
+- `board.html`: the running board on its own, with a debug panel of what it received. Uses the local server if the simulator has a board token saved, else the sample data.
 - `js/server-source.js`: "Local server" mode. The simulator checks in with `server/` exactly like the board will, and follows the brightness, seconds per page and quiet hours set on the phone settings page. Pick "Local server" in the Data menu, enter the board token (`BOARD_TOKEN` in `server/.dev.vars`) and press Connect. The built-in sample mode makes no network calls and still works from `file://`.
 - `js/app.js`: fetch, page cycling and controls.
 

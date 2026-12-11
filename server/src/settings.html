@@ -64,6 +64,10 @@
     .players .who strong { display: block; overflow-wrap: anywhere; }
     .players .who span { color: var(--muted); font-size: 0.85rem; }
     .empty { color: var(--muted); padding: 4px 0 12px; }
+    .count { font-size: 0.92rem; margin: 0 0 10px; }
+    .players li.off .who strong { color: var(--muted); }
+    .onboard { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--text); font-size: 0.92rem; white-space: nowrap; }
+    .onboard input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 
     label { display: block; font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; }
     .field { margin-bottom: 14px; }
@@ -126,7 +130,9 @@
     <p class="banner" id="sample-banner" hidden>Showing made-up sample players until the PDGA connection is set up.</p>
 
     <section aria-labelledby="fav-title">
-      <h2 id="fav-title">Favorite players</h2>
+      <h2 id="fav-title">Players</h2>
+      <p class="muted">Your saved players. Turn on <strong>On board</strong> for the ones the board should show right now; the rest stay saved for later.</p>
+      <p class="count" id="active-count" aria-live="polite"></p>
       <ul class="players" id="favorites"></ul>
       <form id="add-form" novalidate>
         <div id="add-sample" hidden>
@@ -272,14 +278,33 @@
         var list = $("favorites");
         list.textContent = "";
         var favs = data.settings.favorites;
+        var active = favs.filter(function (f) { return f.active !== false; }).length;
+        $("active-count").textContent = favs.length ? active + " of " + favs.length + " saved players on the board" : "";
         if (!favs.length) {
           var li = document.createElement("li");
           li.className = "empty";
-          li.textContent = "No favorites yet. Add a player below.";
+          li.textContent = "No saved players yet. Add a player below.";
           list.appendChild(li);
         }
         favs.forEach(function (f) {
           var li = document.createElement("li");
+          if (f.active === false) li.className = "off";
+          var on = document.createElement("label");
+          on.className = "onboard";
+          var box = document.createElement("input");
+          box.type = "checkbox";
+          box.checked = f.active !== false;
+          box.setAttribute("data-id", f.id);
+          box.setAttribute("aria-label", "Show " + (f.name || f.id) + " on the board");
+          box.addEventListener("change", function () {
+            var id = f.id, checked = this.checked;
+            save({ favorites: favs.map(function (x) { return x.id === id ? Object.assign({}, x, { active: checked }) : x; }) }).then(function () {
+              var again = document.querySelector('#favorites input[data-id="' + id + '"]');
+              if (again) again.focus();
+            });
+          });
+          on.appendChild(box);
+          on.appendChild(document.createTextNode("On board"));
           var who = document.createElement("div");
           who.className = "who";
           var name = document.createElement("strong");
@@ -300,6 +325,7 @@
             });
           });
           li.appendChild(who);
+          li.appendChild(on);
           li.appendChild(btn);
           list.appendChild(li);
         });
@@ -343,7 +369,7 @@
           });
         }
         ps.value = s.pageSeconds;
-        var lay = $("layout"), names = { events: "Event pages (leader on top)", list: "One list of all favorites" };
+        var lay = $("layout"), names = { events: "Scores: event pages with the leader on top", highlights: "Highlights: one player at a time, the rest listed", list: "One list of all players" };
         if (!lay.options.length) {
           data.options.layouts.forEach(function (id) {
             var o = document.createElement("option");
@@ -392,7 +418,7 @@
           var id = $("sample-pick").value;
           var p = (data.roster || []).filter(function (r) { return r.id === id; })[0];
           if (!p) return;
-          favs.push({ id: p.id, name: p.name });
+          favs.push({ id: p.id, name: p.name, active: true });
           save({ favorites: favs }).then(function () {
             if (!$("sample-pick").disabled) { $("sample-pick").focus(); return; }
             $("fav-title").setAttribute("tabindex", "-1");
@@ -408,10 +434,10 @@
           return;
         }
         if (favs.some(function (f) { return f.id === num; })) {
-          $("add-error").textContent = "That player is already a favorite.";
+          $("add-error").textContent = "That player is already saved.";
           return;
         }
-        favs.push({ id: num, name: name });
+        favs.push({ id: num, name: name, active: true });
         save({ favorites: favs }).then(function () {
           $("pdga-number").value = "";
           $("pdga-name").value = "";

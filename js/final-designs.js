@@ -15,9 +15,24 @@
     { id: "thaw", name: "Thaw Out Throwdown", shortName: "THAW OUT THROWDOWN", status: "upcoming", startDate: "2027-02-20", color: [200, 120, 255] }
   ];
 
+  var PARS = [3, 4, 3, 3, 5, 3, 4, 3, 3, 4, 3, 3, 5, 3, 4, 3, 3, 4];
+  /* Last-hole result per player (strokes minus par), so the cases show a birdie, bogey and so on. */
+  var LAST = { p3: -1, p1: -1, p4: 0, p8: 1, p2: 2, p6: 0, p5: 0, p7: 1, p13: -2, p10: -1, p12: 0 };
+
+  /* Invented hole-by-hole strokes that add up to the round score, ending with LAST[id]. */
+  function holesFor(id, roundToPar, thru) {
+    var diffs = [];
+    for (var i = 0; i < thru; i++) diffs.push(0);
+    if (thru) diffs[thru - 1] = LAST[id] || 0;
+    var rest = roundToPar - (LAST[id] || 0), sign = rest < 0 ? -1 : 1;
+    for (var k = 0; k < Math.abs(rest) && k * 2 < thru - 1; k++) diffs[k * 2] += sign;
+    return PARS.map(function (par, h) { return h < thru ? par + diffs[h] : null; });
+  }
+
   function pl(id, name, ev, div, place, tied, toPar, roundToPar, thru, status) {
     return { id: id, name: name, eventId: ev, division: div, place: place, tied: tied, toPar: toPar,
-      roundToPar: roundToPar, thru: thru, status: status || "playing" };
+      roundToPar: roundToPar, thru: thru, status: status || "playing",
+      holes: holesFor(id, roundToPar, thru), pars: PARS.slice(), lastHole: thru || null };
   }
 
   /* Cedar Ridge MPO: a leader nobody follows, and five favorites (one more than fits). */
@@ -57,6 +72,17 @@
   };
   var IDLE = { events: UPCOMING, players: [] };
 
+  /* Highlights: a small group of active players. */
+  var SMALL = {
+    events: FULL.events,
+    players: FULL.players.filter(function (p) { return ["p3", "p1", "p8", "p2", "p13", "p10"].indexOf(p.id) !== -1; })
+  };
+  function highlightOf(id) {
+    var pages = Screens.buildPages(SMALL, 6, "highlights");
+    for (var i = 0; i < pages.length; i++) if (pages[i].featured.id === id) return { pages: pages, i: i };
+    return { pages: pages, i: 0 };
+  }
+
   function only(snapshot, eventId, division) {
     return {
       events: snapshot.events,
@@ -71,7 +97,11 @@
     fieldLeads: function () { return { pages: Screens.buildPages(only(FULL, "cedar", "MPO"), 6, "events"), i: 0 }; },
     overflow: function () { return { pages: Screens.buildPages(only(FULL, "cedar", "MPO"), 6, "events"), i: 1 }; },
     finished: function () { return { pages: Screens.buildPages(only(FULL, "granite", "FPO"), 6, "events"), i: 0 }; },
-    idle: function () { return { idle: true }; }
+    idle: function () { return { idle: true }; },
+    hlCycle: function (t) { var pages = Screens.buildPages(SMALL, 6, "highlights"); return { pages: pages, i: Math.floor(t / 4) % pages.length }; },
+    hlBirdie: function () { return highlightOf("p1"); },
+    hlBogey: function () { return highlightOf("p2"); },
+    hlFinished: function () { return highlightOf("p13"); }
   };
 
   var boards = [];

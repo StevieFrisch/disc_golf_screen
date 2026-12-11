@@ -60,9 +60,9 @@ async function refresh(env) {
   return snapshot;
 }
 
-/* Only the players on the friend's favorites list go to the board. */
+/* Only the friend's active players go to the board (saved but inactive ones stay off it). */
 function forBoard(snapshot, settings) {
-  const ids = new Set(settings.favorites.map((f) => f.id));
+  const ids = new Set(settings.favorites.filter((f) => f.active !== false).map((f) => f.id));
   return {
     updatedAt: snapshot.updatedAt,
     events: snapshot.events,

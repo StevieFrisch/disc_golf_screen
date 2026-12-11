@@ -49,8 +49,35 @@
       </figure>
     </div>
 
-    <h2 class="round-title">Highlights layout <span class="tag">not decided yet</span></h2>
-    <p>For a smaller group of active players, built on split panels: one of "Split with last hole" (6) or "Split with list" (7) on the <a href="design-ideas.html#c6">design ideas page</a>. It moves here once chosen.</p>
+    <h2 class="round-title">Highlights layout: split panels <span class="tag">decided, built</span></h2>
+    <p>For a smaller group of active players. Each page features one player on the left panel; the right panel lists the others. Chosen from "Split with list" (7) on the <a href="design-ideas.html#c7">design ideas page</a>.</p>
+
+    <section class="concept" aria-labelledby="f2">
+      <h3 id="f2" class="final-title">Cycling through the active players</h3>
+      <div class="bezel"><canvas data-view="hlCycle" role="img" aria-label="Highlights layout cycling: one featured player on the left, the other players listed on the right"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Left panel</dt><dd>Event code, division and round. Last name large, total to par very large, this round to par, place, holes played.</dd></div>
+        <div><dt>Last hole</dt><dd>The hole just played and how it went (birdie, par, bogey...), then one cell per hole: blue eagle, green birdie, gray par, red bogey, dark not played.</dd></div>
+        <div><dt>Right panel</dt><dd>Up to six other players, best placed first: event color, last name, total, and a square for their last hole.</dd></div>
+        <div><dt>Order</dt><dd>Featured players go best placed first. One page dot per player.</dd></div>
+      </dl>
+    </section>
+
+    <h3 class="group-title">Every case</h3>
+    <div class="final-grid">
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="hlBirdie" role="img" aria-label="Featured player who birdied their last hole"></canvas></div>
+        <figcaption><strong>Birdie on the last hole.</strong> Green result and a green cell.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="hlBogey" role="img" aria-label="Featured player with a double bogey on their last hole"></canvas></div>
+        <figcaption><strong>A rough hole.</strong> Double bogey in dark red.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="hlFinished" role="img" aria-label="Featured player who finished the round"></canvas></div>
+        <figcaption><strong>Round finished.</strong> FINISHED instead of holes, the whole round in cells.</figcaption>
+      </figure>
+    </div>
 
     <h2 class="round-title">Stats layout <span class="tag">on hold</span></h2>
     <p>Set aside for now. The sketches stay on the <a href="design-ideas.html#c8">design ideas page</a>.</p>

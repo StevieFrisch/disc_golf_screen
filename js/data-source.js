@@ -31,6 +31,9 @@
  *     place: 4, tied: true,           // place in the division
  *     toPar: -7,                      // total score to par for the event so far
  *     roundToPar: -3,                 // this round's score to par (null before the player starts)
+ *     holes: [3, 2, 4, null, ...],    // optional: strokes per hole this round, null = not played yet
+ *     pars: [3, 3, 4, 3, ...],        // optional: par per hole (same length as holes)
+ *     lastHole: 3,                    // optional: number of the hole most recently scored
  *     thru: 12,                       // holes completed in the current round
  *     status: "playing" | "finished" | "notStarted" | "dnf"   // for the current round
  *   }]
@@ -68,6 +71,9 @@ var ScoreSource = (function () {
     ["p12", "Sam Kettering", "lake", "MPO"],
     ["p13", "Lena Strand", "granite", "FPO"], ["p14", "Otis Fairweather", "granite", "MPO"]
   ];
+
+  /* Invented course pars, the same for every sample event (par 61 over 18 holes). */
+  var PARS = [3, 4, 3, 3, 5, 3, 4, 3, 3, 4, 3, 3, 5, 3, 4, 3, 3, 4];
 
   /* Invented names for the rest of each field (only shown when one of them leads). */
   var FIELD_FIRST = ["Bram", "Ada", "Corin", "Dana", "Elias", "Faye", "Gus", "Hollis", "Ines", "Jett",
@@ -130,8 +136,10 @@ var ScoreSource = (function () {
       followed.forEach(function (f, i) {
         var finished = ev.id === "granite" && i === 1;
         var thru = finished ? HOLES : 2 + Math.floor(rand() * 13);
-        var today = startingScore(rand, 1, thru);
-        entrants.push({ id: f[0], name: f[1], eventId: ev.id, division: f[3], followed: true, thru: thru,
+        var holes = [];
+        for (var h = 0; h < thru; h++) holes.push(PARS[h] + holeScore(rand));
+        var today = holes.reduce(function (s, v, k) { return s + v - PARS[k]; }, 0);
+        entrants.push({ id: f[0], name: f[1], eventId: ev.id, division: f[3], followed: true, thru: thru, holes: holes,
           today: today, toPar: startingScore(rand, ev.round, 0) + today, status: finished ? "finished" : "playing" });
       });
       for (var n = followed.length; n < ev.fieldSize; n++) {
@@ -159,6 +167,7 @@ var ScoreSource = (function () {
       if (e.status !== "playing") return;
       if (rand() > (e.followed ? 0.4 : 0.3)) return;
       var hs = holeScore(rand);
+      if (e.holes) e.holes.push(PARS[e.thru] + hs);
       e.toPar += hs;
       e.today = (e.today || 0) + hs;
       e.thru += 1;
@@ -175,7 +184,7 @@ var ScoreSource = (function () {
       ev.breakSteps = 0;
       if (ev.round < ev.totalRounds) {
         ev.round += 1;
-        field.forEach(function (e) { e.thru = 0; e.today = 0; e.status = "notStarted"; });
+        field.forEach(function (e) { e.thru = 0; e.today = 0; if (e.holes) e.holes = []; e.status = "notStarted"; });
       } else {
         ev.status = "complete";
       }
@@ -222,8 +231,10 @@ var ScoreSource = (function () {
       }),
       players: world.entrants.filter(function (e) { return e.followed; }).map(function (e) {
         var p = placeOf(e);
+        var holes = PARS.map(function (par, k) { return e.holes && k < e.holes.length ? e.holes[k] : null; });
         return { id: e.id, name: e.name, eventId: e.eventId, division: e.division, place: p.place, tied: p.tied,
-          toPar: e.toPar, roundToPar: e.status === "notStarted" ? null : e.today, thru: e.thru, status: e.status };
+          toPar: e.toPar, roundToPar: e.status === "notStarted" ? null : e.today, thru: e.thru, status: e.status,
+          holes: holes, pars: PARS.slice(), lastHole: e.holes && e.holes.length ? e.holes.length : null };
       })
     };
   }
@@ -244,8 +255,8 @@ var ScoreSource = (function () {
   }
 
   function importState(state) {
-    /* State saved before divisions were added cannot be continued: start fresh. */
-    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division; })) {
+    /* State saved before divisions and hole scores were added cannot be continued: start fresh. */
+    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division && (!e.followed || e.holes); })) {
       world = buildWorld(SCENARIOS[0].id);
       return;
     }

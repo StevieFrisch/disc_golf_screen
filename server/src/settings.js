@@ -4,14 +4,19 @@
  */
 
 export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
-/* "events": one page per event and division with its leader (default). "list": one mixed list of all favorites. */
-export const LAYOUTS = ["events", "list"];
+/*
+ * "events": scores, one page per event and division with its leader (default).
+ * "highlights": split panels, one featured player at a time with the rest listed.
+ * "list": one mixed list of all active players.
+ */
+export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
 const DIM_BRIGHTNESS = 10;
 
 export function defaultSettings(roster) {
   return {
-    favorites: (roster || []).map((p) => ({ id: p.id, name: p.name })),
+    /* Saved players; "active" ones are the ones the board shows (and the server looks up). */
+    favorites: (roster || []).map((p) => ({ id: p.id, name: p.name, active: true })),
     brightness: 70,
     pageSeconds: 8,
     layout: "events",
@@ -51,7 +56,7 @@ export function cleanSettings(input, current) {
   if (Array.isArray(input.favorites)) {
     const seen = new Set();
     out.favorites = input.favorites
-      .map((f) => ({ id: cleanText(f && f.id, 12), name: cleanText(f && f.name, 40) }))
+      .map((f) => ({ id: cleanText(f && f.id, 12), name: cleanText(f && f.name, 40), active: !(f && f.active === false) }))
       .filter((f) => /^[A-Za-z0-9]{1,12}$/.test(f.id) && !seen.has(f.id) && seen.add(f.id))
       .slice(0, MAX_FAVORITES);
   }

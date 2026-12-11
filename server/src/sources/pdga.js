@@ -122,12 +122,37 @@ export function roundDisplay(rounds, n) {
 
 /* Fields kept for each favorite (and merged with deltas). */
 const ROW_FIELDS = ["ResultID", "PDGANum", "Name", "ShortName", "Division", "Round", "RunningPlace", "Tied",
-  "ToPar", "RoundtoPar", "Played", "Completed", "RoundStarted", "RoundScore", "UpdateDate"];
+  "ToPar", "RoundtoPar", "Played", "Completed", "RoundStarted", "RoundScore", "UpdateDate", "Scores", "Pars"];
 
 export function keepRow(r) {
   const out = {};
   ROW_FIELDS.forEach((k) => { if (k in r) out[k] = r[k]; });
+  /* HoleScores is trimmed to the layout length; Scores and Pars are padded to 36 slots. */
+  if (Array.isArray(r.HoleScores) && r.HoleScores.length) out.HoleCount = r.HoleScores.length;
   return out;
+}
+
+/* "3,4,,," -> [3, 4, null, null], cut to n holes. */
+export function parseSlots(str, n) {
+  const parts = typeof str === "string" ? str.split(",") : [];
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(num(parts[i] === undefined ? null : parts[i].trim()));
+  return out;
+}
+
+/*
+ * Which hole was scored most recently: the one that went from empty to filled between two
+ * looks at the same player in the same round. If several filled at once (a missed minute),
+ * the highest one. Keeps the old answer when nothing new was filled.
+ */
+export function noteLastHole(before, after) {
+  const n = after.HoleCount || before.HoleCount || 18;
+  const was = parseSlots(before.Scores, n), now = parseSlots(after.Scores, n);
+  let last = null;
+  now.forEach((v, i) => { if (v != null && was[i] == null) last = i + 1; });
+  after.LastHole = last || before.LastHole || null;
+  if (!after.HoleCount && before.HoleCount) after.HoleCount = before.HoleCount;
+  return after;
 }
 
 /* One stored score row -> one snapshot player. */
@@ -138,9 +163,16 @@ export function mapRow(r, tournId) {
   if (dnf) status = "dnf";
   else if (num(r.Completed) === 1) status = "finished";
   else if (num(r.RoundStarted) === 1 || played > 0) status = "playing";
+  const holeCount = r.HoleCount || 18;
+  const holes = typeof r.Scores === "string" ? parseSlots(r.Scores, holeCount) : null;
+  let lastHole = r.LastHole || null;
+  if (holes && !lastHole) holes.forEach((v, i) => { if (v != null) lastHole = i + 1; });
   return {
     id: String(r.PDGANum),
     name: r.Name || "",
+    holes: holes || undefined,
+    pars: holes && typeof r.Pars === "string" ? parseSlots(r.Pars, holeCount) : undefined,
+    lastHole: lastHole || undefined,
     boardName: r.ShortName || undefined,
     eventId: String(tournId),
     division: r.Division || undefined,
@@ -177,6 +209,9 @@ function doneWithRound(r) {
   return !started && !assigned ? 1 : 0;
 }
 
+/* Bump when the saved division shape changes, so older saved data is reloaded once. 2: leader + hole scores. */
+const DIVISION_VERSION = 2;
+
 /* Full standings for one division -> what we keep: favorites' rows, the leader, and who has finished. */
 export function divisionFromFull(rows, favoriteIds) {
   const done = {};
@@ -192,6 +227,7 @@ export function divisionFromFull(rows, favoriteIds) {
     if (place && (!leader || place < num(leader.RunningPlace))) leader = r;
   });
   return {
+    v: DIVISION_VERSION,
     round,
     done,
     favorites,
@@ -214,7 +250,9 @@ export function applyDelta(div, rows) {
     if ("Played" in r && (num(r.Played) || 0) > 0) div.started = true;
     [div.favorites[r.ResultID], div.leader && div.leader.ResultID === r.ResultID ? div.leader : null].forEach((kept) => {
       if (!kept) return;
+      const before = { Scores: kept.Scores, LastHole: kept.LastHole, HoleCount: kept.HoleCount };
       ROW_FIELDS.forEach((k) => { if (k in r) kept[k] = r[k]; });
+      if ("Scores" in r) noteLastHole(before, kept);
       if ((num(kept.Played) || 0) > 0) kept.RoundStarted = 1;
     });
   });
@@ -311,7 +349,7 @@ async function refreshStandings(env, state, tournId, divisions, info, favoriteId
     const div = state.divisions[key(d)];
     const wantRound = info.divisionRounds[d] || info.latestRound;
     if (!div || (wantRound && div.round !== wantRound) || div.favoritesKey !== [...favoriteIds].sort().join(",") ||
-        div.leaderStale || !("leader" in div)) {
+        div.leaderStale || div.v !== DIVISION_VERSION) {  /* saved by older code: reload once */
       needFull.push(d);
       onlyQuietChecks = false;
       return;
@@ -340,6 +378,11 @@ async function refreshStandings(env, state, tournId, divisions, info, favoriteId
           const block = data && !Array.isArray(data) ? data[d] : null;
           if (!block) return;
           const div = divisionFromFull(blockRows(block), favoriteIds);
+          /* Keep track of each favorite's last hole across full reloads within a round. */
+          const old = state.divisions[key(d)];
+          if (old && old.round === div.round) {
+            Object.keys(div.favorites).forEach((id) => { if (old.favorites[id]) noteLastHole(old.favorites[id], div.favorites[id]); });
+          }
           div.loadedAt = now;
           div.polledAt = now;
           div.favoritesKey = [...favoriteIds].sort().join(",");
@@ -379,7 +422,8 @@ export async function refresh(env, settings) {
   ["players", "events", "divisions", "fullEtags"].forEach((k) => { if (!state[k]) state[k] = {}; });
   const log = [];
   requestsThisRun = 0;
-  const favorites = (settings && settings.favorites) || [];
+  /* Only active players are looked up and polled; saved-but-inactive ones cost no requests. */
+  const favorites = ((settings && settings.favorites) || []).filter((f) => f.active !== false);
   const favoriteIds = new Set(favorites.map((f) => f.id));
 
   const testEvent = env.DEV === "1" && /^\d+$/.test(env.PDGA_TEST_EVENT || "") ? env.PDGA_TEST_EVENT : null;

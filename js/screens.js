@@ -1,7 +1,7 @@
 /*
  * Screen layouts for the 128x64 board (two 64x64 panels side by side).
- * Two layouts: "events" (default, see drawEventPage for its pixel map) and "list", one
- * mixed list of every favorite. Pixel map of the "list" layout:
+ * Layouts: "events" (scores, the default; see drawEventPage), "highlights" (split panels;
+ * see drawHighlightPage) and "list", one mixed list of every player. Pixel map of "list":
  *
  *   y 0-8    header: one event on the page -> event name (left) and round (right);
  *            several events -> a legend of event codes with their rounds
@@ -117,6 +117,7 @@ var Screens = (function () {
    * feed marks it complete.
    */
   function buildPages(snapshot, perPage, layout) {
+    if (layout === "highlights") return buildHighlightPages(snapshot);
     if (layout !== "list") return buildEventPages(snapshot);
     perPage = perPage || rowsPerPage(64);
     if (!snapshot) return [];
@@ -191,12 +192,15 @@ var Screens = (function () {
     return pages;
   }
 
+  /* Page dots on the bottom row; narrower dots when there are many pages, none if they cannot fit. */
   function drawPageDots(fb, index, count) {
     if (count < 2) return;
-    var total = count * 5 - 2;
+    var step = count * 5 - 2 <= fb.width - 4 ? 5 : 3;
+    var total = count * step - 2;
+    if (total > fb.width - 4) return;
     var x = Math.floor((fb.width - total) / 2);
     for (var i = 0; i < count; i++) {
-      fb.fillRect(x + i * 5, fb.height - 1, 3, 1, i === index ? COLOR.text : COLOR.dotOff);
+      fb.fillRect(x + i * step, fb.height - 1, step - 2, 1, i === index ? COLOR.text : COLOR.dotOff);
     }
   }
 
@@ -259,9 +263,143 @@ var Screens = (function () {
     drawPageDots(fb, pageIndex, pageCount);
   }
 
-  /* Draws one page of either layout. */
+  /* ---------- Highlights layout (split panels) ---------- */
+
+  var RESULT = {
+    eagle: [80, 170, 255], par: [95, 95, 95], parText: [150, 150, 150], double: [150, 30, 30], unplayed: [25, 25, 25]
+  };
+  var HIGHLIGHT_LIST_ROWS = 6;
+
+  /* Color for a hole result (strokes minus par): blue eagle or better, green birdie, gray par, red bogey, dark red worse. */
+  function resultColor(diff) {
+    return diff <= -2 ? RESULT.eagle : diff === -1 ? COLOR.under : diff === 0 ? RESULT.par : diff === 1 ? COLOR.over : RESULT.double;
+  }
+
+  function resultName(strokes, par) {
+    var d = strokes - par;
+    if (strokes === 1) return "ACE";
+    if (d <= -3) return "ALBATROSS";
+    return d === -2 ? "EAGLE" : d === -1 ? "BIRDIE" : d === 0 ? "PAR" : d === 1 ? "BOGEY" : d === 2 ? "DOUBLE" : d === 3 ? "TRIPLE" : "+" + d;
+  }
+
+  /* The player's most recent hole as { n, strokes, par }, or null. */
+  function lastHoleOf(p) {
+    if (!p.lastHole || !p.holes || !p.pars) return null;
+    var strokes = p.holes[p.lastHole - 1], par = p.pars[p.lastHole - 1];
+    return strokes == null || par == null ? null : { n: p.lastHole, strokes: strokes, par: par };
+  }
+
+  function lastName(p) {
+    var b = boardName(p), dot = b.indexOf(". ");
+    return dot !== -1 ? b.slice(dot + 2) : b.split(" ").pop();
+  }
+
+  /* Text drawn s times bigger (each font pixel becomes an s x s block). CircuitPython: Label scale=s. */
+  function scaledWidth(fb, text, s) { var n = String(text).length; return n ? (n * fb.font.advance - 1) * s : 0; }
+  function drawScaled(fb, text, x, y, c, s) {
+    var f = fb.font, t = String(text).toUpperCase();
+    for (var i = 0; i < t.length; i++) {
+      var g = f.glyphs[t[i]] || f.glyphs[" "];
+      for (var r = 0; r < f.height; r++) {
+        for (var k = 0; k < f.width; k++) {
+          if (g[r][k] === "#") fb.fillRect(x + (i * f.advance + k) * s, y + r * s, s, s, c);
+        }
+      }
+    }
+  }
+
+  /*
+   * One page per active player at a live event, best placed first. The featured player
+   * fills the left panel; the right panel lists the others (best placed first, up to 6).
+   */
+  function buildHighlightPages(snapshot) {
+    if (!snapshot) return [];
+    var events = {};
+    snapshot.events.forEach(function (ev) { if (ev.status === "live") events[ev.id] = ev; });
+    var players = snapshot.players.filter(function (p) { return events[p.eventId]; });
+    players.sort(function (a, b) {
+      var pa = a.place == null ? 9999 : a.place, pb = b.place == null ? 9999 : b.place;
+      return (pa - pb) || ((a.toPar == null ? 999 : a.toPar) - (b.toPar == null ? 999 : b.toPar)) || boardName(a).localeCompare(boardName(b));
+    });
+    return players.map(function (p) {
+      return {
+        kind: "highlight", key: "hl:" + p.eventId + ":" + p.id, featured: p, event: events[p.eventId], events: [events[p.eventId]],
+        others: players.filter(function (q) { return q !== p; }).slice(0, HIGHLIGHT_LIST_ROWS).map(function (q) {
+          return { player: q, event: events[q.eventId] };
+        })
+      };
+    });
+  }
+
+  /*
+   * Highlights pixel map (128 x 64, split at the seam between the two panels):
+   *   left panel  x 0-63:  y 0-8 header band in the event color (code, division, round)
+   *                        y 12 last name at 2x (1x if too long), y 25 total to par at 3x,
+   *                        "TODAY" + this round (right), y 43 place + holes, y 50 last hole
+   *                        and its result, y 57 one cell per hole colored by result
+   *   divider     x 64
+   *   right panel x 65-127: y 0-8 header "PLAYERS ... LAST", rows of 9 px from y 11:
+   *                        event color bar x 66, last name x 70, total right edge x 115,
+   *                        last-hole square x 120-124
+   *   y 63        page dots (one per player)
+   */
+  function drawHighlightPage(fb, page, pageIndex, pageCount) {
+    var W = fb.width, p = page.featured, ev = page.event;
+    var LEFT = 64, R = LEFT - 3;
+
+    fb.fillRect(0, 0, LEFT, HEADER_H, scale(ev.color, 0.3));
+    var round = formatRound(ev) + (!ev.roundLabel && ev.round && ev.totalRounds ? "/" + ev.totalRounds : "");
+    fb.drawText(fb.fit(eventCode(ev) + (p.division ? " " + p.division : "") + " " + round, LEFT - 4), 2, 2, COLOR.text);
+
+    var ln = lastName(p);
+    if (scaledWidth(fb, ln, 2) <= LEFT - 4) drawScaled(fb, ln, 2, 12, COLOR.text, 2);
+    else fb.drawText(fb.fit(ln, LEFT - 4), 2, 15, COLOR.text);
+
+    if (p.toPar != null) drawScaled(fb, formatToPar(p.toPar), 2, 25, parColor(p.toPar), 3);
+    if (p.roundToPar != null && p.status !== "notStarted") {
+      fb.drawTextRight("TODAY", R, 26, COLOR.dim);
+      fb.drawTextRight(formatToPar(p.roundToPar), R, 33, scale(parColor(p.roundToPar), 0.8));
+    }
+
+    fb.drawText(formatPlace(p), 2, 43, COLOR.text);
+    var holesText = p.status === "finished" ? "FINISHED" : p.status === "dnf" ? "DNF" : p.status === "notStarted" ? "NOT STARTED" : "THRU " + p.thru;
+    fb.drawTextRight(holesText, R, 43, COLOR.dim);
+
+    var lh = lastHoleOf(p);
+    if (lh) {
+      fb.drawText("H" + lh.n, 2, 50, COLOR.dim);
+      var d = lh.strokes - lh.par;
+      fb.drawTextRight(resultName(lh.strokes, lh.par), R, 50, d === 0 ? RESULT.parText : resultColor(d));
+    }
+    if (p.holes && p.pars) {
+      var n = p.holes.length, step = n <= 18 ? 3 : 2;
+      var x0 = Math.floor((LEFT - (n * step - 1)) / 2);
+      for (var i = 0; i < n; i++) {
+        var st = p.holes[i], par = p.pars[i];
+        fb.fillRect(x0 + i * step, 57, step - 1, 2, st != null && par != null ? resultColor(st - par) : RESULT.unplayed);
+      }
+    }
+
+    fb.fillRect(LEFT, 0, 1, fb.height - 1, COLOR.dotOff);
+    fb.fillRect(LEFT + 1, 0, W - LEFT - 1, HEADER_H, COLOR.header);
+    fb.drawText("PLAYERS", LEFT + 3, 2, COLOR.dim);
+    fb.drawTextRight("LAST", W - 2, 2, COLOR.dim);
+    page.others.forEach(function (row, r) {
+      var q = row.player, y = 11 + r * ROW_H;
+      fb.fillRect(LEFT + 2, y, 2, 5, row.event.color);
+      fb.drawText(fb.fit(lastName(q), 28), LEFT + 6, y, COLOR.text);
+      if (q.toPar != null) fb.drawTextRight(formatToPar(q.toPar), 115, y, parColor(q.toPar));
+      var qh = lastHoleOf(q);
+      if (qh) fb.fillRect(120, y, 5, 5, resultColor(qh.strokes - qh.par));
+    });
+
+    drawPageDots(fb, pageIndex, pageCount);
+  }
+
+  /* Draws one page of any layout. */
   function drawPage(fb, page, pageIndex, pageCount) {
     if (page.kind === "event") drawEventPage(fb, page, pageIndex, pageCount);
+    else if (page.kind === "highlight") drawHighlightPage(fb, page, pageIndex, pageCount);
     else drawLeaderboard(fb, page, pageIndex, pageCount);
   }
 

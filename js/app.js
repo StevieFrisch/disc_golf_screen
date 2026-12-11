@@ -165,7 +165,12 @@
       var labels = { SF: "semifinals", F: "finals", PO: "playoff" };
       var roundOf = function (ev) { return ev.roundLabel ? (labels[ev.roundLabel] || ev.roundLabel) : "round " + ev.round; };
       var events;
-      if (page.kind === "event") {
+      if (page.kind === "highlight") {
+        var f = page.featured;
+        events = "Highlights: " + f.name + " at " + page.event.name + (f.division ? " " + f.division : "") +
+          " (" + roundOf(page.event) + ")" + (f.lastHole ? ", last hole " + f.lastHole : "") +
+          ". Right side: other players, square = their last hole";
+      } else if (page.kind === "event") {
         events = page.event.name + (page.division ? " " + page.division : "") + " (" + roundOf(page.event) + ")" +
           (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
           (page.leader ? ". Leader: " + page.leader.name + (page.leaderIsFavorite ? " (a favorite)" : "") : ". Leader not known") +
