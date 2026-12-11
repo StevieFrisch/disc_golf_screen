@@ -1,0 +1,95 @@
+"""
+Pixel-by-pixel test: board/lib/screens.py must draw exactly what js/screens.js draws for the
+Scores layout (event pages), the idle screen (every animation frame) and the loading screen.
+
+Snapshots come from js_screens.js: hand-made edge cases (real-style event names, ties past 100,
+DNF, not started, finals label, no leader, accented names) and the built-in sample data at
+every 25th check-in through whole tournaments. Each is drawn by the browser code (in Node) and
+by the Python port; page order, page keys and every pixel must match.
+
+Run from the repo root (needs Node and Python 3):  python3 board/tests/test_screens.py
+"""
+import json
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
+
+import pixels  # noqa: E402
+import screens  # noqa: E402
+
+
+def fresh():
+    return pixels.Framebuffer(128, 64)
+
+
+def hexof(fb):
+    return bytes(fb.canvas.pixels).hex()
+
+
+def draw_all(snapshot):
+    pages = screens.build_pages(snapshot, "events")
+    out = []
+    if not pages:
+        for frame in range(80):
+            fb = fresh()
+            screens.draw_idle(fb, snapshot, frame)
+            out.append({"key": "idle:" + str(frame), "pixels": hexof(fb)})
+    for i, p in enumerate(pages):
+        fb = fresh()
+        screens.draw_page(fb, p, i, len(pages))
+        out.append({"key": p["key"], "pixels": hexof(fb)})
+    return out
+
+
+def first_diff(a, b):
+    for i in range(0, min(len(a), len(b)), 6):
+        if a[i:i + 6] != b[i:i + 6]:
+            p = i // 6
+            return "x=%d y=%d: browser #%s, Python #%s" % (p % 128, p // 128, a[i:i + 6], b[i:i + 6])
+    return ""
+
+
+def main():
+    js = json.loads(subprocess.check_output(["node", os.path.join(HERE, "js_screens.js")], cwd=ROOT))
+    failures = 0
+    screens_checked = 0
+
+    for name, want in js["names"]:
+        got = screens.short_event_name(name)
+        if got != want:
+            failures += 1
+            print("FAIL  short name %r: browser %r, Python %r" % (name, want, got))
+
+    fb = fresh()
+    screens.draw_loading(fb)
+    if hexof(fb) != js["loading"]:
+        failures += 1
+        print("FAIL  loading screen: " + first_diff(js["loading"], hexof(fb)))
+
+    for case in js["cases"]:
+        want = case["screens"]
+        got = draw_all(case["snapshot"])
+        screens_checked += len(want)
+        problems = []
+        if [s["key"] for s in want] != [s["key"] for s in got]:
+            problems.append("pages differ: browser %s, Python %s" % ([s["key"] for s in want], [s["key"] for s in got]))
+        else:
+            for w, g in zip(want, got):
+                if w["pixels"] != g["pixels"]:
+                    problems.append("%s at %s" % (w["key"], first_diff(w["pixels"], g["pixels"])))
+        kinds = "idle" if want and want[0]["key"].startswith("idle") else "%d pages" % len(want)
+        print("%s  %-36s %s%s" % ("FAIL" if problems else "PASS", case["name"], kinds,
+                                  "" if not problems else "\n      " + "\n      ".join(problems[:3])))
+        failures += 1 if problems else 0
+
+    print("%d screens, %d event names, loading screen: %s" % (
+        screens_checked, len(js["names"]), "all passed" if not failures else "%d FAILED" % failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

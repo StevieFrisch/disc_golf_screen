@@ -44,13 +44,15 @@ var ServerSource = (function () {
     }, function () { throw reachError(); });
   }
 
-  function fetchSnapshot() {
+  /* opts.fw: what to report as the firmware (default "simulator"); the board page sends its version. */
+  function fetchSnapshot(opts) {
+    var fw = opts && opts.fw ? String(opts.fw) : "simulator";
     if (!config.token) {
       return Promise.reject(new Error("Enter the board token (BOARD_TOKEN in server/.dev.vars)."));
     }
     var before = config.tick ? post("/dev/tick").catch(function () {}) : Promise.resolve();
     return before.then(function () {
-      return fetch(base() + "/api/board?fw=simulator", {
+      return fetch(base() + "/api/board?fw=" + encodeURIComponent(fw), {
         headers: { Authorization: "Bearer " + config.token },
         cache: "no-store"
       }).catch(function () { throw reachError(); });

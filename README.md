@@ -9,7 +9,8 @@ All events and players are made up. Nothing here contacts pdga.com or any other 
 - `js/font.js`: 3x5 bitmap font (4 px advance, 32 characters per line) and a BDF exporter.
 - `js/display.js`: 128x64 framebuffer with pixel, rectangle, text and bitmap drawing, plus the LED-look canvas renderer.
 - `js/screens.js`: board layouts: Scores (event pages, default; one page per event and division with its leader on top), Highlights (split panels: one featured player, the rest listed, with last-hole results) and one mixed list, plus the idle screen. Pixel maps in the comments. The phone settings page picks the layout and which saved players are "On board".
-- `board.html`: the running board on its own, with a debug panel of what it received. Uses the local server if the simulator has a board token saved, else the sample data.
+- `board.html`: the board's software (version 1) running in the browser, with a debug panel of what it received and decided. The CircuitPython code in `board/` must match it.
+- `board/`: the board's CircuitPython code for the Matrix Portal S3 (in progress; see `board/README.md`). Uses the local server if the simulator has a board token saved, else the sample data.
 - `js/server-source.js`: "Local server" mode. The simulator checks in with `server/` exactly like the board will, and follows the brightness, seconds per page and quiet hours set on the phone settings page. Pick "Local server" in the Data menu, enter the board token (`BOARD_TOKEN` in `server/.dev.vars`) and press Connect. The built-in sample mode makes no network calls and still works from `file://`.
 - `js/app.js`: fetch, page cycling and controls.
 
@@ -22,7 +23,7 @@ All events and players are made up. Nothing here contacts pdga.com or any other 
 - A live event stays on the board between rounds, showing final round results (F in the holes column). The idle screen shows when no followed player is at a live event.
 
 ## Server (`server/`)
-A Cloudflare Worker that the board and the phone settings page talk to. Only the server will ever talk to PDGA. Until the PDGA connection is built it serves the same made-up sample data as the simulator, and makes no outside calls.
+A Cloudflare Worker that the board and the phone settings page talk to. Only the server talks to PDGA. Production (Cloudflare) uses real PDGA scores; local runs use the same made-up sample data as the simulator and make no outside calls (`DATA_SOURCE=sample` in `.dev.vars`).
 
 Run it locally (needs Node; wrangler is installed only inside `server/`):
 
@@ -31,6 +32,16 @@ Run it locally (needs Node; wrangler is installed only inside `server/`):
 3. Copy `.dev.vars.example` to `.dev.vars` and fill in two long random strings. Never commit `.dev.vars`.
 4. `npm run db:init` (first time only; creates the local database table)
 5. `npm run dev`, then open `http://127.0.0.1:8787/s/<SETTINGS_TOKEN>` for the settings page.
+
+Production (deployed 2026-12-11): https://disc-golf-scoreboard.disc-golf-scoreboard-server.workers.dev
+on the free Workers plan, with the D1 database `scoreboard`. The settings link and the board token
+are in `server/PRODUCTION-SECRETS.local.md` (git-ignored; never share or commit it).
+
+- Publish a change: `cd server && npx wrangler deploy` (needs `npx wrangler login` once on the laptop).
+- Production secrets (`SETTINGS_TOKEN`, `BOARD_TOKEN`, `PDGA_PLAYER_EVENTS_URL`) are Cloudflare secrets:
+  `npx wrangler secret put <NAME>`. `DEV` is never set there, so the `/dev/` test routes do not exist.
+- Look at the production data: `npx wrangler d1 execute scoreboard --remote --command "SELECT key, updated_at FROM kv"`.
+- Live logs: `npx wrangler tail`.
 
 ### Implementation
 - `src/index.js`: routes and the every-minute scheduled job.

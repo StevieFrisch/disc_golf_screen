@@ -1,69 +1,145 @@
 /*
- * Board-only page (board.html): the scoreboard running on its own, nothing else on screen.
+ * Board page (board.html): the board's software, version 1, running in the browser.
  *
- * It behaves like the real board:
- * - If the simulator's "Local server" mode has a board token saved in this browser, it checks
- *   in with that server every 60 s (like the board) and follows the phone settings: layout,
- *   brightness, seconds per page, quiet hours and which players are on the board.
- * - Otherwise it runs on the built-in sample data (no network), Scores layout, full brightness.
- * Optional address extras, for the owner only: ?source=sample or ?source=server, and
- * ?layout=events|highlights|list for sample mode.
+ * This is the reference for the CircuitPython code in board/: the same loop, timings and
+ * rules, so the page is a working board before the hardware arrives. Version 1 shows the
+ * Scores layout (event pages), the idle screen and the loading screen.
  *
- * Under the board, an always-open debug panel shows what the board received: connection and
- * check-in times, the display settings, the page on screen, events, players and the raw
- * reply. The board token is never shown.
+ * What it does, like the real board will:
+ * - Checks in every 60 s: GET /api/board with the board token (saved in this browser by the
+ *   simulator's "Local server" mode), reporting its firmware version. With no token saved
+ *   it runs on the built-in sample data instead (no network).
+ * - Follows the phone settings: brightness, seconds per page, quiet hours, active players.
+ *   A layout this version does not have yet (Highlights, One list) falls back to Scores.
+ * - A failed check-in keeps the last scores on screen. After RESTART_AFTER_FAILURES failures
+ *   in a row it restarts (like the controller's watchdog would): scores are dropped and
+ *   the loading screen shows until a check-in works.
+ * - Shows colors as the panels will: brightness scales colors, then each color channel is cut
+ *   to the panel's color depth (BIT_DEPTH bits; red and blue have at most 5, green 6), so
+ *   very dim pixels can go black, as on the real LEDs.
+ *
+ * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate).
+ *
+ * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
+ * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
+ * for every new frame whether the browser code draws exactly the same for the same data.
+ * The debug panel under the board shows everything it received and decided. Never the token.
  */
 (function () {
+  /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
+  var FIRMWARE = "web-v1";
+  var LAYOUTS_SUPPORTED = ["events"];
+  var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
+  var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
+  var DEFAULT_PAGE_MS = 8000;        /* until the first check-in says otherwise */
+  var FRAME_MS = 100;                /* 10 frames a second, for the idle animation */
+  var RESTART_AFTER_FAILURES = 5;
+  var CHANNEL_BITS = [5, 6, 5];      /* RGB565: what the panel driver gets from the display */
+
   var params = new URLSearchParams(location.search);
   var serverCfg = ServerSource.config();
-  var mode = params.get("source") === "sample" ? "sample"
+  var mode = params.get("source") === "python" ? "python"
+    : params.get("source") === "sample" ? "sample"
     : params.get("source") === "server" || serverCfg.token ? "server" : "sample";
-  var sampleLayout = ["events", "highlights", "list"].indexOf(params.get("layout")) !== -1 ? params.get("layout") : "events";
+  var PY_URL = (params.get("board") || "http://127.0.0.1:8770").replace(/\/+$/, "");
+  var BIT_DEPTH = Math.min(6, Math.max(1, parseInt(params.get("bits"), 10) || 5));
 
-  var POLL_MS = mode === "server" ? 60000 : 4000;  /* the real board checks in about once a minute */
-  var SAMPLE_PAGE_MS = 8000;
-
+  var POLL_MS = mode === "server" ? CHECKIN_MS : SAMPLE_CHECKIN_MS;
   var canvas = document.getElementById("board");
   var fb = new Framebuffer(128, 64, FONT_3X5);
   var led = new LedRenderer(canvas, fb);
-  var source = mode === "server" ? ServerSource : ScoreSource;
 
-  var state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0, layout: null };
-  var dbg = { checkIns: 0, failures: 0, lastTry: null, lastOk: null, lastError: null, nextAt: Date.now(), raw: null };
+  var state, dbg = {
+    checkIns: 0, failures: 0, failuresInRow: 0, restarts: 0, lastOk: null, lastError: null,
+    lastMs: null, nextAt: Date.now(), raw: null, lost: 0, lit: 0, askedLayout: null, bootedAt: new Date()
+  };
 
-  function pageMs() { return state.display ? state.display.pageSeconds * 1000 : SAMPLE_PAGE_MS; }
-  function layout() { return state.display && state.display.layout ? state.display.layout : sampleLayout; }
+  function boot() {
+    state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0 };
+    fb.brightness = 1;
+  }
 
-  function refresh() {
-    dbg.lastTry = new Date();
-    dbg.nextAt = Date.now() + POLL_MS;
-    source.fetchSnapshot().then(function (snap) {
+  function pageMs() { return state.display ? state.display.pageSeconds * 1000 : DEFAULT_PAGE_MS; }
+
+  /* The layout to draw: what the phone asked for, if this version has it, else Scores. */
+  function layout() {
+    var asked = state.display && state.display.layout;
+    return asked && LAYOUTS_SUPPORTED.indexOf(asked) !== -1 ? asked : "events";
+  }
+
+  function checkIn() {
+    var started = Date.now();
+    dbg.nextAt = started + POLL_MS;
+    var fetching = mode === "server" ? ServerSource.fetchSnapshot({ fw: FIRMWARE }) : ScoreSource.fetchSnapshot();
+    fetching.then(function (snap) {
+      dbg.lastMs = Date.now() - started;
       dbg.checkIns++;
+      dbg.failuresInRow = 0;
       dbg.lastOk = new Date();
       dbg.lastError = null;
       var current = state.pages[state.pageIndex];
       state.snapshot = snap;
       var reply = mode === "server" ? ServerSource.lastReply() : null;
       state.display = reply ? reply.display : null;
+      dbg.askedLayout = state.display ? state.display.layout : null;
       fb.brightness = state.display ? state.display.brightness : 1;
       state.pages = Screens.buildPages(snap, Screens.rowsPerPage(fb.height), layout());
       var keep = current ? state.pages.map(function (p) { return p.key; }).indexOf(current.key) : -1;
       if (keep === -1) { state.pageIndex = 0; state.pageStarted = Date.now(); }
       else state.pageIndex = keep;
-      dbg.raw = mode === "server" ? ServerSource.lastReply() : { source: "built-in sample", snapshot: snap };
+      dbg.raw = mode === "server" ? reply : { source: "built-in sample", snapshot: snap };
       renderData();
     }, function (err) {
-      /* Like the board: keep showing the last scores and try again at the next check-in. */
+      dbg.lastMs = Date.now() - started;
       dbg.failures++;
+      dbg.failuresInRow++;
       dbg.lastError = err && err.message ? err.message : String(err);
+      if (dbg.failuresInRow >= RESTART_AFTER_FAILURES) {
+        dbg.restarts++;
+        dbg.failuresInRow = 0;
+        dbg.raw = null;
+        boot();
+        renderData();
+      }
       renderStatus();
     });
+  }
+
+  /* Cuts each channel to the panel's color depth; counts lit pixels that end up black. */
+  function toPanelColors() {
+    var px = fb.pixels, lost = 0, lit = 0;
+    for (var i = 0; i < px.length; i += 3) {
+      var was = px[i] || px[i + 1] || px[i + 2], now = 0;
+      for (var c = 0; c < 3; c++) {
+        var b = Math.min(BIT_DEPTH, CHANNEL_BITS[c]);
+        var level = px[i + c] >> (8 - b);
+        px[i + c] = Math.round(level * 255 / ((1 << b) - 1));
+        if (level) now = 1;
+      }
+      if (was) { lit++; if (!now) lost++; }
+    }
+    dbg.lost = lost;
+    dbg.lit = lit;
+  }
+
+  function tick() {
+    state.frame++;
+    if (state.pages.length > 1 && Date.now() - state.pageStarted >= pageMs()) {
+      state.pageIndex = (state.pageIndex + 1) % state.pages.length;
+      state.pageStarted = Date.now();
+    }
+    fb.clear();
+    if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
+    else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
+    else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
+    toPanelColors();
+    led.draw();
   }
 
   /* ---------- debug panel ---------- */
 
   var $ = function (id) { return document.getElementById(id); };
-
   function time(d) { return d ? d.toLocaleTimeString() : "never"; }
   function par(n) { return n == null ? "" : n < 0 ? String(n) : n === 0 ? "E" : "+" + n; }
 
@@ -118,20 +194,105 @@
     return { node: span };
   }
 
-  /* Every second: connection timing and what is on screen. */
+  /* Every second: board, connection timing and what is on screen. */
+  function ago(ms) { return ms == null ? "never" : Math.round(ms / 1000) + " s ago"; }
+  function secs(ms) { return ms == null ? "-" : Math.round(ms / 1000) + " s"; }
+  function duration(s) { return s < 120 ? s + " s" : Math.round(s / 60) + " min"; }
+
+  function renderPythonStatus() {
+    var st = py.status && py.status.status;
+    if (!st) {
+      fillKv("dbg-board", [["Python board", py.error || "connecting to " + PY_URL, py.error ? "bad" : "warn"]]);
+      fillKv("dbg-connection", []);
+      fillKv("dbg-page", []);
+      return;
+    }
+    var fellBack = st.askedLayout && LAYOUTS_SUPPORTED.indexOf(st.askedLayout) === -1;
+    fillKv("dbg-board", [
+      ["Software", st.firmware + " (the board's Python code, running on the laptop)"],
+      ["Reachable", py.error || "yes, " + PY_URL, py.error ? "bad" : "ok"],
+      ["Same as browser", py.compared ? py.matched + " of " + py.compared + " frames identical" + (py.lastDiff ? "; last difference: " + py.lastDiff : "")
+        : "waiting for a frame", py.compared && py.matched === py.compared ? "ok" : py.compared ? "bad" : "warn"],
+      ["Layout asked for", st.askedLayout ? st.askedLayout + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
+      ["Running for", duration(Math.round(st.uptimeMs / 1000))],
+      ["Restarts", st.restarts + " (after " + st.restartAfter + " failed check-ins in a row)", st.restarts ? "warn" : ""],
+      ["Last drawing took", st.lastDrawMs == null ? "-" : st.lastDrawMs + " ms on the laptop (the S3 will be slower)"],
+      ["Color depth", BIT_DEPTH + " bits"],
+      ["Dim pixels lost", dbg.lit ? dbg.lost + " of " + dbg.lit + " lit pixels go black at this brightness" : "none lit", dbg.lost ? "warn" : "ok"]
+    ]);
+    fillKv("dbg-connection", [
+      ["Source", "Python board on the laptop" + (py.status.networkDown ? " (network cut for testing)" : ""), py.status.networkDown ? "bad" : ""],
+      ["Server", py.status.server + (py.status.tick ? " (moving sample rounds)" : "")],
+      ["Check-in every", secs(st.checkinEveryMs)],
+      ["Last check-in", ago(st.lastOkAgoMs), st.lastOkAgoMs == null ? "warn" : "ok"],
+      ["Took", st.lastCheckinMs == null ? "-" : st.lastCheckinMs + " ms"],
+      ["Next check-in", "in " + secs(st.nextCheckinInMs)],
+      ["Successful", String(st.checkIns)],
+      ["Failed", st.failures + " (" + st.failuresInRow + " in a row)", st.failures ? "bad" : ""],
+      ["Last problem", st.lastError || "none", st.lastError ? "bad" : ""],
+      ["Data updated", state.snapshot && state.snapshot.updatedAt ? new Date(state.snapshot.updatedAt).toLocaleTimeString() : "not yet"]
+    ]);
+    var page = null;
+    if (st.pageKey && state.snapshot) {
+      Screens.buildPages(state.snapshot, Screens.rowsPerPage(fb.height), "events").forEach(function (p) { if (p.key === st.pageKey) page = p; });
+    }
+    var what = st.screen === "loading" ? "loading screen" : st.screen === "off" ? "nothing (board off)"
+      : st.screen === "idle" ? "idle screen (nobody followed is at a live event)"
+      : page ? page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
+        (page.leader ? ", leader " + page.leader.name : "") : st.pageKey;
+    fillKv("dbg-page", [
+      ["Layout", st.layout],
+      ["Page", st.pageCount ? (st.pageIndex + 1) + " of " + st.pageCount : "none"],
+      ["Showing", what],
+      ["Next page in", st.nextPageInMs == null ? "stays" : secs(st.nextPageInMs)]
+    ]);
+  }
+
   function renderStatus() {
+    if (mode === "python") { renderPythonStatus(); renderDisplay(); return; }
+    var up = Math.round((Date.now() - dbg.bootedAt) / 1000);
+    var asked = dbg.askedLayout;
+    var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
+    fillKv("dbg-board", [
+      ["Software", FIRMWARE + " (browser version of the S3 code)"],
+      ["Layouts it has", "Scores (event pages), idle, loading"],
+      ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
+      ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],
+      ["Restarts", dbg.restarts + " (after " + RESTART_AFTER_FAILURES + " failed check-ins in a row)", dbg.restarts ? "warn" : ""],
+      ["Color depth", BIT_DEPTH + " bits (" + (1 << Math.min(BIT_DEPTH, 5)) + " red/blue levels, " + (1 << BIT_DEPTH) + " green)"],
+      ["Dim pixels lost", dbg.lit ? dbg.lost + " of " + dbg.lit + " lit pixels go black at this brightness" : "none lit", dbg.lost ? "warn" : "ok"]
+    ]);
     var secs = Math.max(0, Math.round((dbg.nextAt - Date.now()) / 1000));
     fillKv("dbg-connection", [
-      ["Source", mode === "server" ? "Server (like the real board)" : "Built-in sample data (no server token saved)"],
+      ["Source", mode === "server" ? "Server (like the real board)" : "Built-in sample data" + (params.get("source") === "sample" ? " (?source=sample)" : " (no server token saved)")],
       ["Server", mode === "server" ? ServerSource.config().url : "none"],
       ["Check-in every", POLL_MS / 1000 + " s"],
       ["Last check-in", time(dbg.lastOk), dbg.lastOk ? "ok" : "warn"],
+      ["Took", dbg.lastMs == null ? "-" : dbg.lastMs + " ms"],
       ["Next check-in", "in " + secs + " s"],
       ["Successful", String(dbg.checkIns)],
-      ["Failed", String(dbg.failures), dbg.failures ? "bad" : ""],
+      ["Failed", dbg.failures + " (" + dbg.failuresInRow + " in a row)", dbg.failures ? "bad" : ""],
       ["Last problem", dbg.lastError || "none", dbg.lastError ? "bad" : ""],
       ["Data updated", state.snapshot && state.snapshot.updatedAt ? new Date(state.snapshot.updatedAt).toLocaleTimeString() : "not yet"]
     ]);
+    renderDisplay();
+    var page = state.pages[state.pageIndex];
+    var what = !state.snapshot ? "loading screen"
+      : state.display && !state.display.on ? "nothing (board off)"
+      : !page ? "idle screen (nobody followed is at a live event)"
+      : page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
+        (page.leader ? ", leader " + page.leader.name : "");
+    var left = page ? Math.max(0, Math.round((pageMs() - (Date.now() - state.pageStarted)) / 1000)) : 0;
+    fillKv("dbg-page", [
+      ["Layout", layout()],
+      ["Page", state.pages.length ? (state.pageIndex + 1) + " of " + state.pages.length : "none"],
+      ["Showing", what],
+      ["Next page in", state.pages.length > 1 ? left + " s" : "stays"]
+    ]);
+  }
+
+  /* Display settings from the phone, as last received. */
+  function renderDisplay() {
     var d = state.display;
     fillKv("dbg-display", d ? [
       ["Board", d.on ? "on" : "off (quiet hours)", d.on ? "ok" : "warn"],
@@ -140,23 +301,81 @@
       ["Layout", d.layout],
       ["Quiet hours now", d.quiet ? "yes" : "no"]
     ] : [
-      ["Board", "on"], ["Brightness", "100% (sample default)"], ["Seconds per page", SAMPLE_PAGE_MS / 1000 + " s"],
-      ["Layout", sampleLayout + " (sample default or ?layout=)"]
+      ["Board", "on"], ["Brightness", "100% (default)"], ["Seconds per page", DEFAULT_PAGE_MS / 1000 + " s (default)"]
     ]);
-    var page = state.pages[state.pageIndex];
-    var what = !state.snapshot ? "loading screen"
-      : state.display && !state.display.on ? "nothing (board off)"
-      : !page ? "idle screen (nobody followed is at a live event)"
-      : page.kind === "event" ? page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "")
-      : page.kind === "highlight" ? "featuring " + page.featured.name
-      : "list page";
-    var left = page ? Math.max(0, Math.round((pageMs() - (Date.now() - state.pageStarted)) / 1000)) : 0;
-    fillKv("dbg-page", [
-      ["Layout", layout()],
-      ["Page", state.pages.length ? (state.pageIndex + 1) + " of " + state.pages.length : "none"],
-      ["Showing", what],
-      ["Next page in", state.pages.length > 1 ? left + " s" : "stays"]
-    ]);
+  }
+
+  /* ---------- ?source=python: the board's Python code, running on the laptop ---------- */
+
+  var py = { status: null, version: null, seq: -1, compared: 0, matched: 0, lastDiff: null, error: null, busy: false };
+  var ref = new Framebuffer(128, 64, FONT_3X5);
+
+  function pyGet(path) {
+    return fetch(PY_URL + path, { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function unreachable() {
+    py.error = "cannot reach " + PY_URL + ". Start it: python3 board/tools/run_on_laptop.py";
+  }
+
+  /* Draws the same screen with the browser code and compares it with the Python board's pixels. */
+  function compareFrame(f, got) {
+    if (f.screen !== "loading" && f.screen !== "off" && f.dataVersion !== py.version) return; /* data not here yet */
+    ref.brightness = f.brightness;
+    ref.clear();
+    var snap = state.snapshot;
+    if (f.screen === "loading") Screens.drawLoading(ref);
+    else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
+    else if (f.screen === "page") {
+      var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), "events");
+      var p = pages[f.pageIndex];
+      if (!p || p.key !== f.pageKey || pages.length !== f.pageCount) {
+        py.compared++;
+        py.lastDiff = "different pages (Python " + f.pageKey + ", browser " + (p ? p.key : "none") + ")";
+        return;
+      }
+      Screens.drawPage(ref, p, f.pageIndex, pages.length);
+    }
+    var diff = 0, first = -1;
+    for (var i = 0; i < got.length; i++) if (got[i] !== ref.pixels[i]) { diff++; if (first < 0) first = i; }
+    py.compared++;
+    if (!diff) py.matched++;
+    else {
+      var px = Math.floor(first / 3);
+      py.lastDiff = diff + " values differ on the " + f.screen + " screen, first at x=" + (px % 128) + " y=" + Math.floor(px / 128);
+    }
+  }
+
+  function pollFrame() {
+    if (py.busy) return;
+    py.busy = true;
+    pyGet("/frame").then(function (f) {
+      py.busy = false;
+      py.error = null;
+      var got = new Uint8ClampedArray(fb.pixels.length);
+      for (var i = 0; i < got.length; i++) got[i] = parseInt(f.pixels.substr(i * 2, 2), 16);
+      if (f.seq !== py.seq) { py.seq = f.seq; compareFrame(f, got); }
+      fb.pixels.set(got);
+      toPanelColors();
+      led.draw();
+    }, function () { py.busy = false; unreachable(); });
+  }
+
+  function pollStatus() {
+    pyGet("/status").then(function (s) {
+      py.error = null;
+      py.status = s;
+      if (s.dataVersion !== py.version || !s.reply !== !dbg.raw) {
+        py.version = s.dataVersion;
+        state.snapshot = s.reply ? s.reply.snapshot : null;
+        state.display = s.reply ? s.reply.display : null;
+        dbg.raw = s.reply;
+        renderData();
+      } else renderStatus();
+    }, function () { unreachable(); renderStatus(); });
   }
 
   /* After each check-in: events, players and the raw reply. */
@@ -184,27 +403,21 @@
           (p.tied && p.place < 100 ? "T" : "") + (p.place == null ? "" : p.place), par(p.toPar), par(p.roundToPar), p.thru,
           p.status, lh, { node: document.createTextNode(holes), className: "holes" }];
       }));
-    $("dbg-raw").textContent = JSON.stringify(dbg.raw, null, 2);
+    $("dbg-raw").textContent = dbg.raw ? JSON.stringify(dbg.raw, null, 2) : "Nothing received since the last restart.";
     renderStatus();
   }
 
-  function tick() {
-    state.frame++;
-    if (state.pages.length > 1 && Date.now() - state.pageStarted >= pageMs()) {
-      state.pageIndex = (state.pageIndex + 1) % state.pages.length;
-      state.pageStarted = Date.now();
-    }
-    fb.clear();
-    if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
-    else if (!state.snapshot) Screens.drawLoading(fb);
-    else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
-    else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
-    led.draw();
+  boot();
+  if (mode === "python") {
+    renderStatus();
+    pollStatus();
+    setInterval(pollFrame, FRAME_MS);
+    setInterval(pollStatus, 1000);
+  } else {
+    renderStatus();
+    checkIn();
+    setInterval(checkIn, POLL_MS);
+    setInterval(tick, FRAME_MS);
+    setInterval(renderStatus, 1000);
   }
-
-  renderStatus();
-  refresh();
-  setInterval(refresh, POLL_MS);
-  setInterval(tick, 100);
-  setInterval(renderStatus, 1000);
 })();

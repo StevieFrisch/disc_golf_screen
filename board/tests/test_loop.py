@@ -1,0 +1,263 @@
+"""
+Tests the board's main loop (board/lib/board_app.py) and check-in (board/lib/checkin.py)
+with a fake clock and a fake server, so minutes of board time run in a moment.
+Each test is one rule from board.html. Run from the repo root:  python3 board/tests/test_loop.py
+"""
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
+
+import board_app  # noqa: E402
+import checkin  # noqa: E402
+import pixels  # noqa: E402
+import screens  # noqa: E402
+
+LIVE = {"id": "e", "name": "Cedar Ridge Open", "status": "live", "round": 2, "totalRounds": 3, "color": [60, 200, 90]}
+
+
+def player(i, place, eventId="e", division="MPO"):
+    return {"id": i, "name": "Player Number%d" % i, "eventId": eventId, "division": division, "place": place,
+            "tied": False, "toPar": place - 10, "roundToPar": 0, "thru": 9, "status": "playing"}
+
+
+def reply(players, events=None, **display):
+    d = {"on": True, "brightness": 1, "pageSeconds": 8, "layout": "events", "quiet": False}
+    d.update(display)
+    return {"v": 1, "display": d, "snapshot": {"events": events if events is not None else [LIVE], "players": players}}
+
+
+class FakeResponse:
+    def __init__(self, status, body):
+        self.status_code = status
+        self.body = body
+        self.closed = False
+
+    def json(self):
+        return json.loads(self.body)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeServer:
+    """A session: answers from a queue; None in the queue means the network is down."""
+
+    def __init__(self):
+        self.answer = (200, reply([player(1, 1)]))
+        self.down = False
+        self.requests = []
+        self.responses = []
+
+    def get(self, url, headers=None, timeout=None):
+        self.requests.append((url, headers, timeout))
+        if self.down:
+            raise OSError("network down")
+        status, body = self.answer
+        r = FakeResponse(status, body if isinstance(body, str) else json.dumps(body))
+        self.responses.append(r)
+        return r
+
+
+def make(server=None, restart=None):
+    server = server or FakeServer()
+    fb = pixels.Framebuffer(128, 64)
+    b = board_app.Board(fb, checkin.Checkin(server, "http://server.test/", "secret-token", board_app.FIRMWARE),
+                        restart=restart, rssi=lambda: -61)
+    return b, server
+
+
+def run(b, start, end):
+    """Steps every 100 ms from start up to (not including) end; returns the times it redrew."""
+    drew = []
+    t = start
+    while t < end:
+        if b.step(t):
+            drew.append(t)
+        t += board_app.FRAME_MS
+    return drew
+
+
+TESTS = []
+
+
+def test(fn):
+    TESTS.append(fn)
+    return fn
+
+
+@test
+def checks_in_at_start_then_every_60_seconds():
+    b, s = make()
+    run(b, 0, 180001)
+    assert len(s.requests) == 4, len(s.requests)  # 0, 60, 120, 180 s
+    url, headers, timeout = s.requests[0]
+    assert url == "http://server.test/api/board?fw=py-v1&rssi=-61", url
+    assert headers == {"Authorization": "Bearer secret-token"}
+    assert timeout == checkin.TIMEOUT_S
+    assert all(r.closed for r in s.responses), "responses must be closed (sockets are scarce on the S3)"
+
+
+@test
+def shows_loading_until_first_good_checkin():
+    s = FakeServer()
+    s.down = True
+    b, _ = make(s)
+    run(b, 0, 1000)
+    assert b.screen() == ("loading",)
+    s.down = False
+    run(b, 60000, 60100)
+    assert b.screen()[0] == "page"
+
+
+@test
+def failed_checkin_keeps_last_scores():
+    b, s = make()
+    run(b, 0, 1000)
+    before = b.snapshot
+    s.down = True
+    run(b, 1000, 60000 * 3 + 1)
+    assert b.snapshot is before and b.screen()[0] == "page"
+    assert b.failures == 3 and b.failures_in_row == 3
+    assert "Could not reach the server" in b.last_error
+
+
+@test
+def restarts_after_five_failures_in_a_row():
+    restarted = []
+    b, s = make(restart=lambda: restarted.append(1))
+    run(b, 0, 1000)
+    s.down = True
+    run(b, 1000, 60000 * 4 + 1)
+    assert not restarted and b.snapshot
+    run(b, 60000 * 4 + 1, 60000 * 5 + 101)  # steps land at ...01, so the 300 s check-in runs at 300001
+    assert restarted == [1] and b.restarts == 1
+    assert b.snapshot is None and b.screen() == ("loading",)
+    s.down = False
+    run(b, 60000 * 5 + 101, 60000 * 6 + 201)
+    assert b.screen()[0] == "page" and b.failures_in_row == 0
+
+
+@test
+def a_success_resets_the_failure_count():
+    b, s = make()
+    for minute in range(12):
+        s.down = minute % 3 != 0  # fail, fail, ok, ...
+        run(b, minute * 60000, (minute + 1) * 60000)
+    assert b.restarts == 0, b.restarts
+
+
+@test
+def server_errors_and_bad_replies_count_as_failures():
+    for answer, words in (((401, {}), "did not accept the board token"), ((500, {}), "error (500)"),
+                          ((200, "not json"), "not JSON"), ((200, {"display": {}}), "expected shape")):
+        b, s = make()
+        s.answer = answer
+        run(b, 0, 100)
+        assert b.failures == 1 and words in b.last_error, (answer, b.last_error)
+
+
+@test
+def pages_change_every_page_seconds():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1), player(2, 2, division="FPO")], pageSeconds=5))
+    run(b, 0, 100)
+    assert len(b.pages) == 2 and b.page_index == 0
+    run(b, 100, 5000)
+    assert b.page_index == 0
+    run(b, 5000, 5100)
+    assert b.page_index == 1
+    run(b, 5100, 10100)
+    assert b.page_index == 0
+
+
+@test
+def page_on_screen_stays_after_checkin():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1), player(2, 2, division="FPO"), player(3, 3, division="MA1")], pageSeconds=50))
+    run(b, 0, 50100)
+    assert b.page_index == 1
+    key = b.pages[1]["key"]
+    # A new leader in another division changes the order; the same page must stay on screen.
+    s.answer = (200, reply([player(3, 1, division="MA1"), player(1, 2), player(2, 3, division="FPO")], pageSeconds=50))
+    run(b, 50100, 60100)
+    assert b.pages[b.page_index]["key"] == key
+
+
+@test
+def follows_brightness_and_quiet_hours():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1)], brightness=0.4))
+    run(b, 0, 100)
+    assert b.fb.brightness == 0.4
+    lit = [v for v in b.fb.canvas.pixels if v]
+    assert max(lit) <= round(255 * 0.4) + 1
+    s.answer = (200, reply([player(1, 1)], on=False))
+    run(b, 100, 60100)
+    assert b.screen() == ("off",) and not any(b.fb.canvas.pixels)
+
+
+@test
+def unknown_layout_falls_back_to_scores():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1)], layout="highlights"))
+    run(b, 0, 100)
+    assert b.asked_layout == "highlights" and b.layout() == "events"
+    assert b.pages[0]["kind"] == "event"
+
+
+@test
+def idle_animates_and_pages_do_not_redraw():
+    b, s = make()
+    s.answer = (200, reply([], events=[{"id": "u", "name": "Winter Chill Cup", "status": "upcoming", "startDate": "2027-01-09", "color": [1, 2, 3]}]))
+    drew = run(b, 0, 2000)
+    assert len(drew) == 20, len(drew)  # idle: every frame
+    s.answer = (200, reply([player(1, 1)]))
+    drew = run(b, 60000, 62000)
+    assert drew == [60000], drew  # a single page: drawn once
+
+
+@test
+def screen_matches_screens_module():
+    b, s = make()
+    s.answer = (200, reply([player(i, i) for i in range(1, 7)]))
+    run(b, 0, 100)
+    fb = pixels.Framebuffer(128, 64)
+    pages = screens.build_pages(b.snapshot)
+    screens.draw_page(fb, pages[0], 0, len(pages))
+    assert fb.canvas.pixels == b.fb.canvas.pixels
+
+
+@test
+def missing_token_fails_without_a_request():
+    s = FakeServer()
+    b = board_app.Board(pixels.Framebuffer(128, 64), checkin.Checkin(s, "http://server.test", "", "py-v1"))
+    run(b, 0, 100)
+    assert not s.requests and "BOARD_TOKEN" in b.last_error
+
+
+@test
+def token_never_in_status():
+    b, s = make()
+    run(b, 0, 100)
+    assert "secret-token" not in json.dumps(b.status(100))
+
+
+def main():
+    failed = 0
+    for fn in TESTS:
+        try:
+            fn()
+            print("PASS  " + fn.__name__.replace("_", " "))
+        except AssertionError as err:
+            failed += 1
+            print("FAIL  " + fn.__name__.replace("_", " ") + ("  " + str(err) if str(err) else ""))
+    print("all passed" if not failed else "%d FAILED" % failed)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

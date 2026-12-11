@@ -1,0 +1,65 @@
+"""
+The board's check-in with the server: GET <server>/api/board?fw=<version>&rssi=<signal>
+with the header  Authorization: Bearer <BOARD_TOKEN>. Same request as js/server-source.js.
+
+`session` is anything with get(url, headers=..., timeout=...) returning a response with
+status_code, json() and close(): adafruit_requests.Session on the S3, a small urllib
+wrapper on the laptop (board/tools/run_on_laptop.py), a fake in the tests.
+
+Never print or log the token.
+"""
+
+TIMEOUT_S = 15
+
+
+class CheckinError(Exception):
+    pass
+
+
+def _quote(text):
+    """Minimal URL encoding for the query values (CircuitPython has no urllib)."""
+    out = ""
+    for ch in str(text):
+        if ch.isalpha() or ch.isdigit() or ch in "-._~":
+            out += ch
+        else:
+            for b in ch.encode("utf-8"):
+                out += "%%%02X" % b
+    return out
+
+
+class Checkin:
+    def __init__(self, session, server_url, token, firmware):
+        self.session = session
+        self.base = server_url.rstrip("/")
+        self.token = token
+        self.firmware = firmware
+
+    def __call__(self, rssi=None):
+        """Returns the server's reply (a dict with display and snapshot) or raises CheckinError."""
+        if not self.token:
+            raise CheckinError("No BOARD_TOKEN in settings.toml")
+        url = self.base + "/api/board?fw=" + _quote(self.firmware)
+        if rssi is not None:
+            url += "&rssi=" + _quote(rssi)
+        try:
+            res = self.session.get(url, headers={"Authorization": "Bearer " + self.token}, timeout=TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001 - any network problem counts as a failed check-in
+            raise CheckinError("Could not reach the server: " + (str(err) or type(err).__name__))
+        try:
+            if res.status_code == 401:
+                raise CheckinError("The server did not accept the board token")
+            if res.status_code != 200:
+                raise CheckinError("The server returned an error (%d)" % res.status_code)
+            try:
+                reply = res.json()
+            except Exception:  # noqa: BLE001
+                raise CheckinError("The server's reply was not JSON")
+        finally:
+            try:
+                res.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if not isinstance(reply, dict) or not isinstance(reply.get("snapshot"), dict) or not isinstance(reply.get("display"), dict):
+            raise CheckinError("The server's reply was not in the expected shape")
+        return reply

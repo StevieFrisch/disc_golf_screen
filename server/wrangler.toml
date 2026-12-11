@@ -8,16 +8,17 @@ compatibility_date = "2025-06-01"
 [triggers]
 crons = ["* * * * *"]
 
-# database_id is a placeholder for local runs. Replace it with the real id from
-# `wrangler d1 create scoreboard` when publishing.
+# database_id is the production database on Cloudflare (created 2026-12-11). Local runs
+# (npm run dev) keep their own copy in .wrangler/ and never touch it.
 [[d1_databases]]
 binding = "DB"
 database_name = "scoreboard"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "bec1c967-cf31-45c1-b70c-d3639ea6c5b1"
 
 [vars]
-# "sample" = made-up data (no outside calls). "pdga" = PDGA APIs (not built yet).
-DATA_SOURCE = "sample"
+# "pdga" = real PDGA scores (production). "sample" = made-up data, no outside calls.
+# Local runs use sample data: DATA_SOURCE=sample in .dev.vars overrides this.
+DATA_SOURCE = "pdga"
 
 # Lets src/index.js import settings.html as text.
 [[rules]]

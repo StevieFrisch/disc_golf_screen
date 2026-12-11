@@ -1,0 +1,74 @@
+# Board software (CircuitPython, Matrix Portal S3)
+
+The code that will run on the board. `board.html` in the repo root is the same software
+running in a browser ("web-v1"); this code must behave and draw exactly like it.
+
+Being built in steps:
+
+1. Font and pixel drawing (done): `lib/font3x5.py`, `lib/pixels.py`, with a pixel-by-pixel test.
+2. Screens (done): event pages, idle screen, loading screen: `lib/screens.py`, with a pixel-by-pixel test.
+3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
+4. Setup guide and a test pattern for when the hardware arrives.
+
+## Files
+
+- `lib/font3x5.py`: the 3x5 font. Generated from `js/font.js`; do not edit. After changing the
+  font, run `node board/tools/make_font.js` from the repo root.
+- `lib/pixels.py`: drawing (pixels, rectangles, text) in the same way as `js/display.js`.
+- `lib/screens.py`: the Scores layout (event pages), idle and loading screens, from `js/screens.js`.
+  A change to those screens in `js/screens.js` must be made here too.
+- `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
+  failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
+  tests run exactly what the board runs.
+- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v1&rssi=...` with the board token).
+- `code.py`: hardware setup (panels, Wi-Fi, watchdog) and the 10 frames a second loop.
+- `settings.toml.example`: copy to `settings.toml` on the board and fill in. Never commit it.
+- `tools/`, `tests/`: for the laptop only; they do not go on the board.
+
+## Run it on the laptop
+
+With the local server running (`cd server && npm run dev`):
+
+```
+python3 board/tools/run_on_laptop.py --checkin 10
+```
+
+Then open http://127.0.0.1:8766/board.html?source=python. The page shows the Python board's
+pixels, its debug information, and "Same as browser": how many of its frames are identical to
+what the browser code draws for the same data. `--checkin 10` checks in every 10 s instead of 60
+so changes show sooner. To watch failures and the restart after 5 in a row:
+
+```
+curl -X POST "http://127.0.0.1:8770/network?down=1"
+curl -X POST "http://127.0.0.1:8770/network?down=0"
+```
+
+## To check on hardware day
+
+Written before the hardware arrived; not yet run on a Matrix Portal S3.
+
+- Libraries on the board: `adafruit_requests` and `adafruit_connection_manager` in `lib/`, plus
+  `font3x5.py`, `pixels.py`, `screens.py`, `board_app.py`, `checkin.py`.
+- Pin names and the address E line for 64x64 panels; panel order (left/right) and colors (some
+  panels swap red, green, blue).
+- Drawing speed: the serial console prints "draw ms" once a minute. Event pages draw once, but the
+  idle animation redraws 10 times a second and may be too slow in pure Python.
+- Brightness: colors are scaled in software; very dim settings can go black (see board.html `?bits=`).
+- HTTPS to the Cloudflare server and the watchdog timeout.
+
+## Test
+
+From the repo root (needs Node and Python 3):
+
+```
+python3 board/tests/test_pixels.py
+python3 board/tests/test_screens.py
+```
+
+`test_pixels.py` draws the scenes in `tests/scenes.json` with the browser code and with `pixels.py`,
+both into plain RGB and into a displayio-style Bitmap + Palette, and fails on any differing pixel.
+
+`test_screens.py` builds snapshots in `tests/js_screens.js` (hand-made edge cases plus the sample
+data through whole tournaments), draws every page, all 80 idle animation frames and the loading
+screen with both `js/screens.js` and `screens.py`, and fails on any difference in page order or
+pixels. It also checks event name trimming on a list of real-style names.

@@ -1,0 +1,92 @@
+/*
+ * Builds test snapshots and draws them with the browser's own code (js/screens.js), for
+ * test_screens.py. Prints JSON: a list of cases, each with its snapshot and, per screen,
+ * the page key and RGB pixels (hex). Also short event names for a list of real-style names.
+ * Run from the repo root:  node board/tests/js_screens.js
+ */
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const root = path.join(__dirname, "..", "..");
+const ctx = { console };
+ctx.globalThis = ctx;
+vm.createContext(ctx);
+for (const f of ["font.js", "display.js", "data-source.js", "screens.js"]) {
+  vm.runInContext(fs.readFileSync(path.join(root, "js", f), "utf8"), ctx);
+}
+const { Framebuffer, FONT_3X5, Screens, ScoreSource } = vm.runInContext("({ Framebuffer, FONT_3X5, Screens, ScoreSource })", ctx);
+const hex = (fb) => Buffer.from(fb.pixels).toString("hex");
+const fresh = () => new Framebuffer(128, 64, FONT_3X5);
+
+function drawAll(snapshot) {
+  const pages = Screens.buildPages(snapshot, Screens.rowsPerPage(64), "events");
+  const screens = [];
+  if (!pages.length) {
+    for (let frame = 0; frame < 80; frame++) {
+      const fb = fresh();
+      Screens.drawIdle(fb, snapshot, frame);
+      screens.push({ key: "idle:" + frame, pixels: hex(fb) });
+    }
+  }
+  pages.forEach((p, i) => {
+    const fb = fresh();
+    Screens.drawPage(fb, p, i, pages.length);
+    screens.push({ key: p.key, pixels: hex(fb) });
+  });
+  return screens;
+}
+
+const ev = (o) => Object.assign({ status: "live", round: 2, totalRounds: 3, color: [60, 200, 90] }, o);
+const pl = (o) => Object.assign({ division: "MPO", place: 5, tied: false, toPar: -3, roundToPar: -1, thru: 9, status: "playing" }, o);
+const handmade = {
+  "real-style names and leader": {
+    events: [ev({ id: 96414, name: "DGPT+ Ledgestone Open presented by Discraft", round: 4, totalRounds: 4,
+      leaders: { MPO: { id: 1, name: "Gannon Buhr", place: 1, toPar: -28, roundToPar: -9, thru: 18, status: "finished" },
+                 FPO: { id: 50, name: "Kristin Tattar", place: 1, toPar: -21, roundToPar: -5, thru: 14, status: "playing" } } })],
+    players: [
+      pl({ id: 2, name: "Calvin Heimburg", eventId: "96414", place: 2, toPar: -25 }),
+      pl({ id: 3, name: "Very Longlastnamewithoutend", eventId: 96414, place: 111, tied: true, toPar: 12, roundToPar: 7, thru: 0, status: "notStarted" }),
+      pl({ id: 4, name: "Paul McBeth", eventId: 96414, place: 12, tied: true, toPar: 0, roundToPar: 0, status: "finished", thru: 18 }),
+      pl({ id: 5, name: "Ricky Wysocki", eventId: 96414, place: null, toPar: null, roundToPar: null, status: "dnf" }),
+      pl({ id: 6, name: "Eagle McMahon", eventId: 96414, place: 7, toPar: -10 }),
+      pl({ id: 7, name: "Simon Lizotte", eventId: 96414, place: 7, toPar: -10, boardName: "S. LIZ" }),
+      pl({ id: 50, name: "Kristin Tattar", eventId: 96414, division: "FPO", place: 1, toPar: -21 }),
+      pl({ id: 51, name: "Ohn Scoggins", eventId: 96414, division: "FPO", place: 3, tied: true, toPar: -15 })
+    ]
+  },
+  "finals label, no leader, odd names": {
+    events: [ev({ id: "e1", name: "2026 PDGA Pro World Championships - Powered by Innova", roundLabel: "F", round: 12, color: [255, 120, 40] }),
+             ev({ id: "e2", name: "Elite Series: Green Mountain Championship 2026", color: [80, 130, 255], round: 1, totalRounds: null })],
+    players: [pl({ id: 9, name: "Pärnänen Äijö", eventId: "e1", division: "", place: 1 }),
+              pl({ id: 10, name: "Cher", eventId: "e2", division: "MA40", place: 3 })]
+  },
+  "idle with upcoming": {
+    events: [ev({ id: "x", name: "Done Event", status: "complete" }),
+             ev({ id: "u2", name: "Thaw Out Throwdown", status: "upcoming", startDate: "2027-02-20" }),
+             ev({ id: "u1", name: "DGPT Winter Chill Cup presented by Nobody At All Really", status: "upcoming", startDate: "2027-01-09" })],
+    players: [pl({ id: 1, name: "A B", eventId: "x" })]
+  },
+  "idle without upcoming": { events: [], players: [] }
+};
+
+const cases = [];
+for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot: snap });
+
+(async () => {
+  /* The sample rounds move forward on each fetch: sample whole tournaments, every 25th fetch. */
+  for (const scenario of ["multi", "single", "idle"]) {
+    ScoreSource.setScenario(scenario);
+    for (let n = 0; n < 400; n++) {
+      const snap = await ScoreSource.fetchSnapshot();
+      if (n % 25 === 0) cases.push({ name: scenario + " sample, fetch " + n, snapshot: JSON.parse(JSON.stringify(snap)) });
+    }
+  }
+  for (const c of cases) c.screens = drawAll(c.snapshot);
+  const loading = fresh();
+  Screens.drawLoading(loading);
+  const names = ["DGPT+ Ledgestone Open", "DGPT - Ledgestone Open", "PDGA Champions Cup 2026", "2026 European Open presented by Discmania",
+    "Elite Series: Jonesboro Open", "Disc Golf Pro Tour Championship - Powered by Prodigy", "The Open at Austin pres. by X",
+    "Waco Annual Charity Open p/b Dynamic", "PDGA", "  Spaced   Out  Open  ", "Open 12024", "DGPT+Ledgestone", "Pro Tour: PDGA: 2025 Something",
+    "sponsored by everyone", "Cedar Ridge Open", ""];
+  process.stdout.write(JSON.stringify({ cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+})();
