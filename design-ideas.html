@@ -9,7 +9,7 @@
 <body>
   <main class="ideas">
     <h1>Board design ideas</h1>
-    <p class="lead">Five different directions for the 128 x 64 board, drawn on the real pixel grid with the real 3 x 5 font, so what you see is what the panels can show. Rough sketches for picking a direction, not finished designs. All players and events are invented. <a href="index.html">Back to the simulator</a></p>
+    <p class="lead">Five different directions for the 128 x 64 board, drawn on the real pixel grid with the real 3 x 5 font, so what you see is what the panels can show. Rough sketches for picking a direction, not finished designs. All players and events are invented. Decided designs are on the <a href="final-designs.html">final designs page</a>. <a href="index.html">Back to the simulator</a></p>
     <p class="note">Size check: on 2.5 mm panels the board is about 32 x 16 cm. Normal text is about 1.3 cm tall (readable from a few meters); 2x text is 2.5 cm and 3x text about 3.8 cm (readable across a room).</p>
 
     <section class="concept" aria-labelledby="c1">
@@ -59,6 +59,89 @@
         <div><dt>Idea</dt><dd>Three players as tiles with 2x scores, plus a scrolling news line: birdies, bogeys, places gained, winners.</dd></div>
         <div><dt>Good for</dt><dd>Feeling the round happen. Movement catches the eye when something changes.</dd></div>
         <div><dt>Trade-off</dt><dd>News needs the server to compare check-ins (it can tell a stroke gained, not always which hole). Scrolling text is the hardest part to port to the board.</dd></div>
+      </dl>
+    </section>
+
+
+    <h2 class="round-title">Round 2: highlights and stats</h2>
+    <p class="lead">Ideas for the two new layouts: a highlights layout for a smaller group of active players (built on split panels), and a stats layout. Each one cycles through invented players.</p>
+    <div class="data-note">
+      <h3>What the PDGA data can and cannot do</h3>
+      <ul>
+        <li><strong>Hole by hole scores:</strong> always available for every player, plus each hole's par and length. No extra requests.</li>
+        <li><strong>Throw by throw:</strong> PDGA only reports where a player's current throw landed (fairway, circle 2, circle 1, OB, distance to the basket), and only when a scorekeeper is tracking that card, which is mostly the lead cards at bigger events. The server would collect it each minute, so a quick throw can be missed. Untested until a live round.</li>
+        <li><strong>Round stats</strong> (fairway hits, C1 and C2 in regulation, parked, C1X putting, OB): from PDGA's separate stats service, one request per division about every 5 minutes. Not shot by shot.</li>
+        <li><strong>Field average per hole:</strong> from the same stats service, once per round per division.</li>
+      </ul>
+    </div>
+
+    <h3 class="group-title">Highlights layout (split panels)</h3>
+
+    <section class="concept" aria-labelledby="c6">
+      <h2 id="c6">6. Split with last hole <span class="tag">few players</span></h2>
+      <div class="bezel"><canvas data-concept="splitHole" role="img" aria-label="Concept 6: left half shows the featured player; right half shows their last hole: number, par, length, strokes, result, field average, and each tracked throw"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>Left: the featured player, with a hole-by-hole result bar. Right: their last hole, with strokes, result, the field's average on it, and each throw when tracked.</dd></div>
+        <div><dt>Good for</dt><dd>2 to 5 active players. Every player gets a full moment.</dd></div>
+        <div><dt>Trade-off</dt><dd>Others are not on screen while one is featured. Throw list is blank on untracked cards.</dd></div>
+        <div><dt>Data</dt><dd>Hole scores (always), field average (stats service), throws (tracked cards only).</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="c7">
+      <h2 id="c7">7. Split with list <span class="tag">more players</span></h2>
+      <div class="bezel"><canvas data-concept="splitMany" role="img" aria-label="Concept 7: left half shows the featured player with their last hole result; right half lists other favorites with a colored square for their last hole"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>Left: featured player and their last hole in one line. Right: everyone else, with a colored square for how their last hole went.</dd></div>
+        <div><dt>Good for</dt><dd>6 or more active players. You still see everyone.</dd></div>
+        <div><dt>Trade-off</dt><dd>Last names only on the right, cut at 7 letters. Less hole detail.</dd></div>
+        <div><dt>Data</dt><dd>Hole scores only. No extra requests.</dd></div>
+      </dl>
+    </section>
+
+    <h3 class="group-title">Stats layout (on hold for now)</h3>
+
+    <section class="concept" aria-labelledby="c8">
+      <h2 id="c8">8. Last hole replay <span class="tag">few players</span></h2>
+      <div class="bezel"><canvas data-concept="holeReplay" role="img" aria-label="Concept 8: one player per page; their last hole drawn as a line from tee to basket with a marker where each throw landed"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>One player's last hole drawn tee to basket, with a marker where each throw landed (green circle 1, blue circle 2, amber off fairway, red OB).</dd></div>
+        <div><dt>Good for</dt><dd>The throw-by-throw moment you asked about. Very visual.</dd></div>
+        <div><dt>Trade-off</dt><dd>Only works well for tracked cards; other players just show the hole result.</dd></div>
+        <div><dt>Data</dt><dd>Throws (tracked cards only), hole scores, field average.</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="c9">
+      <h2 id="c9">9. Scorecard grid <span class="tag">many players</span></h2>
+      <div class="bezel"><canvas data-concept="scorecard" role="img" aria-label="Concept 9: six players per page, each with 18 colored cells for the holes of this round and their round score"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>Six players per page, each hole of today's round as a colored cell: green birdie, gray par, red bogey, blue eagle, dark not played yet.</dd></div>
+        <div><dt>Good for</dt><dd>Many players at once. Shows how each round has gone, not just the total.</dd></div>
+        <div><dt>Trade-off</dt><dd>No exact numbers per hole; colors only.</dd></div>
+        <div><dt>Data</dt><dd>Hole scores only. No extra requests.</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="c10">
+      <h2 id="c10">10. Stat comparison <span class="tag">few players</span></h2>
+      <div class="bezel"><canvas data-concept="statCompare" role="img" aria-label="Concept 10: three players side by side on six round stats; the best in each row is green"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>Three players side by side on this round's stats; the best in each row is green.</dd></div>
+        <div><dt>Good for</dt><dd>Comparing a small group like a TV stats graphic.</dd></div>
+        <div><dt>Trade-off</dt><dd>Abbreviations (FWH, C1R, C1X) need knowing. Three players per page.</dd></div>
+        <div><dt>Data</dt><dd>Stats service, one request per division about every 5 minutes.</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="c11">
+      <h2 id="c11">11. Stat leaders <span class="tag">many players</span></h2>
+      <div class="bezel"><canvas data-concept="statLeaders" role="img" aria-label="Concept 11: one stat per page, active players ranked with bars"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Idea</dt><dd>One stat per page with every active player ranked and a bar.</dd></div>
+        <div><dt>Good for</dt><dd>Many players. Easy to read: who is putting best today.</dd></div>
+        <div><dt>Trade-off</dt><dd>One stat at a time, so a full cycle takes a while.</dd></div>
+        <div><dt>Data</dt><dd>Stats service, one request per division about every 5 minutes.</dd></div>
       </dl>
     </section>
 

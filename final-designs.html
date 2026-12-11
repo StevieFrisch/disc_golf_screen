@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Board final designs</title>
+  <link rel="stylesheet" href="css/sim.css">
+</head>
+<body>
+  <main class="ideas">
+    <h1>Board final designs</h1>
+    <p class="lead">The designs that are decided. Every board here is drawn by the same code the simulator runs and the board will use, with invented players. Explorations and ideas for later stay on the <a href="design-ideas.html">design ideas page</a>. <a href="index.html">Back to the simulator</a></p>
+
+    <h2 class="round-title">Scores layout: event pages <span class="tag">decided, built</span></h2>
+    <p>One page per event and division. The division's leader sits on top in amber, then up to four of the active players at that event. Pages cycle; the dots at the bottom show where you are.</p>
+
+    <section class="concept" aria-labelledby="f1">
+      <h3 id="f1" class="final-title">Cycling through a busy day</h3>
+      <div class="bezel"><canvas data-view="cycle" role="img" aria-label="Scores layout cycling through every event and division page"></canvas></div>
+      <dl class="facts facts-4">
+        <div><dt>Header</dt><dd>Event name (sponsor and tour words trimmed) plus division, on a dim band of the event's color. Round on the right: R2/3, or SF, F, PO.</dd></div>
+        <div><dt>Top row</dt><dd>The division leader in the whole field, place and name in amber.</dd></div>
+        <div><dt>Columns</dt><dd>Place, name, total to par, this round to par (dimmer), holes played (F finished).</dd></div>
+        <div><dt>Order</dt><dd>The page with your best-placed player comes first.</dd></div>
+      </dl>
+    </section>
+
+    <h3 class="group-title">Every case</h3>
+    <div class="final-grid">
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="favLeads" role="img" aria-label="A followed player leading: amber place, white name on the top row"></canvas></div>
+        <figcaption><strong>Your player is leading.</strong> They take the top row with a white name and are not repeated below.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="fieldLeads" role="img" aria-label="The leader is not followed: amber name on top, followed players below"></canvas></div>
+        <figcaption><strong>Someone else is leading.</strong> Their name is amber, for context only.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="overflow" role="img" aria-label="Second page of the same division: same header and leader, the fifth player"></canvas></div>
+        <figcaption><strong>More than four players.</strong> The rest continue on the next page, same header and leader.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="finished" role="img" aria-label="A finished round: F in the holes column"></canvas></div>
+        <figcaption><strong>Round finished.</strong> Final results stay up with F until the next round starts.</figcaption>
+      </figure>
+      <figure class="final-case">
+        <div class="bezel"><canvas data-view="idle" role="img" aria-label="Idle screen: basket with a disc flying in, no live rounds, next event and date"></canvas></div>
+        <figcaption><strong>Nobody playing.</strong> The idle screen with the next event. (Its content is still open for ideas.)</figcaption>
+      </figure>
+    </div>
+
+    <h2 class="round-title">Highlights layout <span class="tag">not decided yet</span></h2>
+    <p>For a smaller group of active players, built on split panels: one of "Split with last hole" (6) or "Split with list" (7) on the <a href="design-ideas.html#c6">design ideas page</a>. It moves here once chosen.</p>
+
+    <h2 class="round-title">Stats layout <span class="tag">on hold</span></h2>
+    <p>Set aside for now. The sketches stay on the <a href="design-ideas.html#c8">design ideas page</a>.</p>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/screens.js"></script>
+  <script src="js/final-designs.js"></script>
+</body>
+</html>
