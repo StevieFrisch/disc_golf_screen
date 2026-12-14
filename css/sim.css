@@ -336,6 +336,9 @@ button:focus-visible, select:focus-visible {
 .data-note ul { margin: 0; padding-left: 1.2em; }
 .data-note li { margin: 4px 0; font-size: 0.92rem; }
 .facts.facts-4 { grid-template-columns: repeat(4, 1fr); }
+.facts.facts-2 { grid-template-columns: repeat(2, 1fr); max-width: 900px; }
+.ideas pre { background: var(--panel); border: 1px solid #353940; border-radius: 4px; padding: 8px 12px; margin: 8px 0 4px; overflow-x: auto; }
+.ideas code { font-size: 0.9em; }
 
 /* Final designs page */
 .final-title { font-size: 1.05rem; margin: 0 0 10px; }

@@ -6,6 +6,9 @@ with the header  Authorization: Bearer <BOARD_TOKEN>. Same request as js/server-
 status_code, json() and close(): adafruit_requests.Session on the S3, a small urllib
 wrapper on the laptop (board/tools/run_on_laptop.py), a fake in the tests.
 
+It always sends its own User-Agent: Cloudflare refuses some library defaults (Python's
+urllib gets "403, error code 1010"), so the board never depends on what its library sends.
+
 Never print or log the token.
 """
 
@@ -43,7 +46,8 @@ class Checkin:
         if rssi is not None:
             url += "&rssi=" + _quote(rssi)
         try:
-            res = self.session.get(url, headers={"Authorization": "Bearer " + self.token}, timeout=TIMEOUT_S)
+            res = self.session.get(url, headers={"Authorization": "Bearer " + self.token,
+                                                 "User-Agent": "disc-golf-scoreboard/" + self.firmware}, timeout=TIMEOUT_S)
         except Exception as err:  # noqa: BLE001 - any network problem counts as a failed check-in
             raise CheckinError("Could not reach the server: " + (str(err) or type(err).__name__))
         try:

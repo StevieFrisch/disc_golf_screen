@@ -8,7 +8,7 @@ Being built in steps:
 1. Font and pixel drawing (done): `lib/font3x5.py`, `lib/pixels.py`, with a pixel-by-pixel test.
 2. Screens (done): event pages, idle screen, loading screen: `lib/screens.py`, with a pixel-by-pixel test.
 3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
-4. Setup guide and a test pattern for when the hardware arrives.
+4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
 
 ## Files
 
@@ -23,6 +23,11 @@ Being built in steps:
 - `lib/checkin.py`: the request to the server (`/api/board?fw=py-v1&rssi=...` with the board token).
 - `code.py`: hardware setup (panels, Wi-Fi, watchdog) and the 10 frames a second loop.
 - `settings.toml.example`: copy to `settings.toml` on the board and fill in. Never commit it.
+- `lib/test_pattern.py`: the hardware-day test screens (same pixels as `js/test-pattern.js`). With
+  `TEST_PATTERN = 1` in settings.toml, `code.py` shows them instead of the scoreboard.
+- `tools/copy_to_board.py`: `--make-settings` creates `board/settings.toml` (production address and
+  token; add the Wi-Fi), then a plain run copies everything to the CIRCUITPY drive;
+  `--test-pattern on|off` switches modes.
 - `tools/`, `tests/`: for the laptop only; they do not go on the board.
 
 ## Run it on the laptop
@@ -47,8 +52,10 @@ curl -X POST "http://127.0.0.1:8770/network?down=0"
 
 Written before the hardware arrived; not yet run on a Matrix Portal S3.
 
-- Libraries on the board: `adafruit_requests` and `adafruit_connection_manager` in `lib/`, plus
-  `font3x5.py`, `pixels.py`, `screens.py`, `board_app.py`, `checkin.py`.
+- Follow `hardware-day.html`: install CircuitPython, add the libraries, copy with
+  `copy_to_board.py --test-pattern on`, compare the six test screens with the page.
+- Libraries on the board (Libraries): `adafruit_requests` and `adafruit_connection_manager` from the
+  CircuitPython library bundle for the installed version, in `CIRCUITPY/lib`.
 - Pin names and the address E line for 64x64 panels; panel order (left/right) and colors (some
   panels swap red, green, blue).
 - Drawing speed: the serial console prints "draw ms" once a minute. Event pages draw once, but the
@@ -63,6 +70,8 @@ From the repo root (needs Node and Python 3):
 ```
 python3 board/tests/test_pixels.py
 python3 board/tests/test_screens.py
+python3 board/tests/test_loop.py
+python3 board/tests/test_patterns.py
 ```
 
 `test_pixels.py` draws the scenes in `tests/scenes.json` with the browser code and with `pixels.py`,

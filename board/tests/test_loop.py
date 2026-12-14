@@ -96,7 +96,7 @@ def checks_in_at_start_then_every_60_seconds():
     assert len(s.requests) == 4, len(s.requests)  # 0, 60, 120, 180 s
     url, headers, timeout = s.requests[0]
     assert url == "http://server.test/api/board?fw=py-v1&rssi=-61", url
-    assert headers == {"Authorization": "Bearer secret-token"}
+    assert headers == {"Authorization": "Bearer secret-token", "User-Agent": "disc-golf-scoreboard/py-v1"}, headers
     assert timeout == checkin.TIMEOUT_S
     assert all(r.closed for r in s.responses), "responses must be closed (sockets are scarce on the S3)"
 

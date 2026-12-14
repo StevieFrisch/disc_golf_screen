@@ -10,8 +10,8 @@ matches what the browser code draws for the same data.
 Run from the repo root:
     python3 board/tools/run_on_laptop.py [--server URL] [--port 8770] [--checkin 60] [--no-tick]
 
-The board token comes from BOARD_TOKEN in the environment, board/settings.toml or
-server/.dev.vars, in that order. It is never printed or served.
+The board token comes from BOARD_TOKEN in the environment, else server/.dev.vars for a local
+server or board/settings.toml for the real one. It is never printed or served.
 
 Laptop-only extras (never on the board):
 - Against a local server it asks the server to move its sample rounds forward (POST /dev/tick)
@@ -39,10 +39,12 @@ import checkin  # noqa: E402
 import pixels  # noqa: E402
 
 
-def read_token():
+def read_token(local):
+    """A local server uses the local token (.dev.vars); the real server the board's (settings.toml)."""
     if os.environ.get("BOARD_TOKEN"):
         return os.environ["BOARD_TOKEN"]
-    for path in (os.path.join(ROOT, "board", "settings.toml"), os.path.join(ROOT, "server", ".dev.vars")):
+    files = [os.path.join(ROOT, "board", "settings.toml"), os.path.join(ROOT, "server", ".dev.vars")]
+    for path in (files[::-1] if local else files):
         try:
             with open(path) as f:
                 for line in f:
@@ -100,7 +102,7 @@ def main():
     local = "127.0.0.1" in args.server or "localhost" in args.server
     tick = local and not args.no_tick
     session = LaptopSession()
-    ask = checkin.Checkin(session, args.server, read_token(), board_app.FIRMWARE)
+    ask = checkin.Checkin(session, args.server, read_token(local), board_app.FIRMWARE)
 
     def do_checkin(rssi):
         if tick and not session.down:

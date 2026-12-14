@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hardware day</title>
+  <link rel="stylesheet" href="css/sim.css">
+</head>
+<body>
+  <main class="ideas">
+    <h1>Hardware day</h1>
+    <p class="lead">Everything for the day the panels and the Matrix Portal S3 arrive: what to do before, the steps in order, and the test pattern the board shows first, so a hardware problem is easy to tell apart from a software one. Wiring is on the simulator page's <a href="index.html#hw-title">hardware map</a>. <a href="index.html">Back to the simulator</a></p>
+
+    <h2 class="round-title">Before the hardware arrives</h2>
+    <ol class="steps">
+      <li><strong>Wi-Fi for the board.</strong> Open <code>board/settings.toml</code> (already made, with the server address and board token; never share or commit it) and type the Wi-Fi name and password where it says "friend's Wi-Fi". The board needs a 2.4 GHz network. For testing at home use your own Wi-Fi and change it before gifting.</li>
+      <li><strong>Download CircuitPython</strong> for "Adafruit Matrix Portal S3" from circuitpython.org (the latest stable version, a <code>.uf2</code> file).</li>
+      <li><strong>Download the library bundle</strong> for the same CircuitPython version from circuitpython.org/libraries. From it you need two items in its <code>lib</code> folder: <code>adafruit_requests</code> and <code>adafruit_connection_manager</code>.</li>
+      <li><strong>Still to get:</strong> 2 WAGO 221-415 lever connectors (see the parts list on the hardware map).</li>
+    </ol>
+
+    <h2 class="round-title">On the day, in order</h2>
+    <ol class="steps">
+      <li><strong>Install CircuitPython.</strong> Plug only the S3 into the laptop with the USB-C data cable. Press its reset button twice quickly; a drive whose name ends in BOOT appears. Drag the <code>.uf2</code> file onto it. The S3 restarts and a drive called <code>CIRCUITPY</code> appears.</li>
+      <li><strong>Add the two Adafruit libraries.</strong> Copy <code>adafruit_requests</code> and <code>adafruit_connection_manager</code> from the bundle's <code>lib</code> folder into <code>CIRCUITPY/lib</code>.</li>
+      <li><strong>Copy the scoreboard, with the test pattern on.</strong> In a terminal in the project folder:
+        <pre><code>python3 board/tools/copy_to_board.py --test-pattern on</code></pre>
+        It copies the code, our files and <code>settings.toml</code>, and says if anything is missing.</li>
+      <li><strong>Address E jumper.</strong> 64x64 panels need the S3's address E jumper set. Check it against Adafruit's Matrix Portal S3 guide before plugging the S3 into the panel. Screen 3 below shows whether it works.</li>
+      <li><strong>Unplug the S3 from the laptop</strong>, then wire everything as on the hardware map. The laptop and the 5 V supply must never be connected at the same time.</li>
+      <li><strong>Power on.</strong> The board shows the six test screens, 8 seconds each, over and over. Compare each with the previews below.</li>
+      <li><strong>Back to the scoreboard.</strong> Unplug the supply, plug the S3 into the laptop, and run:
+        <pre><code>python3 board/tools/copy_to_board.py --test-pattern off</code></pre>
+        Unplug from the laptop, back on the supply. The board shows "LOADING SCORES", then the scores (or the idle basket when nobody is playing).</li>
+      <li><strong>Brightness.</strong> On the phone settings page, set the brightness to the lowest level that was readable on screen 4.</li>
+    </ol>
+
+    <h2 class="round-title">The test pattern</h2>
+    <p>What the board should look like on each screen. Colors are cut to the panels' color depth, as on the real LEDs. Screens 5 and 6 show example numbers; the board shows its own.</p>
+    <div class="final-grid" id="screens"></div>
+
+    <h2 class="round-title">If something looks wrong</h2>
+    <dl class="facts facts-2">
+      <div><dt>Nothing lights up</dt><dd>Check the 5 V supply is on and both panel power cables are in. Plug the S3 into the laptop: if <code>CIRCUITPY</code> appears, the code is there; watch the serial console (below) for an error.</dd></div>
+      <div><dt>Panels swapped (B on the left)</dt><dd>Swap the panels' places, or move the ribbon so the S3 sits on the left panel's input.</dd></div>
+      <div><dt>Wrong colors on screen 2</dt><dd>The panel orders its colors differently. Note which band shows which color and tell Claude; it is a one-line setting.</dd></div>
+      <div><dt>Rows repeat on screen 3</dt><dd>If ROW 32 to 56 repeat the top rows, or bands 16 and 24 repeat 0 and 8, the address E jumper is not connected.</dd></div>
+      <div><dt>Idle frame red on screen 5</dt><dd>Drawing is too slow for the idle animation (over 100 ms). The scores still work; the animation needs speeding up.</dd></div>
+      <div><dt>Wi-Fi or server failed on screen 6</dt><dd>The PROBLEM line says why. Wrong Wi-Fi name or password: fix <code>board/settings.toml</code> and copy again. "Did not accept the board token": the token does not match the server.</dd></div>
+      <div><dt>MISSING LIBRARY on the board</dt><dd>The Adafruit libraries are not in <code>CIRCUITPY/lib</code>: step 2.</dd></div>
+      <div><dt>Flicker or random pixels</dt><dd>Usually power: check the supply wiring and that the ribbon cables are pushed in fully.</dd></div>
+    </dl>
+
+    <h2 class="round-title">Serial console</h2>
+    <p>With the S3 plugged into the laptop, the board prints what it is doing (test results, check-ins, problems). In a terminal: <code>screen /dev/tty.usbmodem* 115200</code>. To quit: Control-A, then K, then Y.</p>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/test-pattern.js"></script>
+  <script src="js/hardware-day.js"></script>
+</body>
+</html>
