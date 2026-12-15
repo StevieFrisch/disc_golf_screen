@@ -31,7 +31,8 @@ const LIVE_BASE = "https://www.pdga.com/apps/tournament/live-api";
 const DEFAULT_USER_AGENT = "disc-golf-scoreboard/0.1 (personal LED scoreboard; PDGA Developer Program)";
 
 const MINUTE = 60 * 1000;
-const PLAYER_EVENTS_EVERY = 180 * MINUTE;  // which events each favorite is in
+const PLAYER_EVENTS_EVERY = 180 * MINUTE;  // which events each player on the board is in
+const PLAYER_EVENTS_OFF_EVERY = 24 * 60 * MINUTE;  // saved players switched off the board: once a day
 const PLAYER_LOOKUPS_PER_RUN = 5;
 const EVENT_INFO_EVERY = 10 * MINUTE;      // event name, rounds, time zone
 const LIVE_EVERY = MINUTE - 5000;          // PDGA: at most every 60 s (a little slack for timer jitter)
@@ -90,6 +91,15 @@ export function parsePlayerEvents(list) {
       };
     })
     .filter((e) => /^\d+$/.test(e.tournId) && e.division && /^\d{4}-\d{2}-\d{2}$/.test(e.start));
+}
+
+/* The player's name and division from the same player events answer, or null if it lists no events. */
+export function parsePlayerInfo(list) {
+  const rows = (Array.isArray(list) ? list : []).map((x) => x && x.liveResult).filter(Boolean);
+  const r = rows.find((x) => x.firstName || x.lastName);
+  if (!r) return null;
+  const name = [r.firstName, r.lastName].map((s) => String(s || "").trim()).filter(Boolean).join(" ");
+  return name ? { name: name.slice(0, 40), division: r.division || null } : null;
 }
 
 /* Event details from /live_results_fetch_event. */
@@ -295,31 +305,65 @@ function live(path, params) {
   return LIVE_BASE + "/" + path + "?" + q.toString();
 }
 
-async function lookUpPlayers(env, state, favorites, now, log) {
+/* One player events request; returns the saved entry (events, name, division). Throws on failure. */
+async function fetchPlayer(env, id, entry, now) {
   const template = env.PDGA_PLAYER_EVENTS_URL;
-  if (!template || !template.includes("{pdga}")) {
-    log.push("PDGA_PLAYER_EVENTS_URL is not set");
-    return;
-  }
+  if (!template || !template.includes("{pdga}")) throw new Error("PDGA_PLAYER_EVENTS_URL is not set");
+  const res = await getJson(env, template.replace("{pdga}", encodeURIComponent(id)), entry && entry.etag, "player events");
+  if (res.notModified && entry) return { ...entry, checkedAt: now };
+  const info = parsePlayerInfo(res.body);
+  return {
+    checkedAt: now,
+    etag: res.etag || null,
+    events: parsePlayerEvents(res.body),
+    /* Keep a name seen before if this answer lists no events (and so no name). */
+    name: info ? info.name : (entry && entry.name) || null,
+    division: info ? info.division : (entry && entry.division) || null
+  };
+}
+
+/* Players on the board every 3 hours; saved players switched off the board once a day. */
+async function lookUpPlayers(env, state, favorites, now, log) {
   const due = favorites
     .filter((f) => /^\d+$/.test(f.id))
-    .map((f) => ({ id: f.id, entry: state.players[f.id] }))
-    .filter((x) => !x.entry || now - x.entry.checkedAt >= PLAYER_EVENTS_EVERY)
+    .map((f) => ({ id: f.id, entry: state.players[f.id], every: f.active === false ? PLAYER_EVENTS_OFF_EVERY : PLAYER_EVENTS_EVERY }))
+    .filter((x) => !x.entry || now - x.entry.checkedAt >= x.every)
     .sort((a, b) => (a.entry ? a.entry.checkedAt : 0) - (b.entry ? b.entry.checkedAt : 0))
     .slice(0, PLAYER_LOOKUPS_PER_RUN);
-  for (const { id, entry } of due) {
+  for (const { id, entry, every } of due) {
     try {
-      const res = await getJson(env, template.replace("{pdga}", encodeURIComponent(id)), entry && entry.etag, "player events");
-      state.players[id] = {
-        checkedAt: now,
-        etag: res.etag || null,
-        events: res.notModified ? entry.events : parsePlayerEvents(res.body)
-      };
+      state.players[id] = await fetchPlayer(env, id, entry, now);
     } catch (err) {
       log.push(err.message);
-      if (entry) entry.checkedAt = now - PLAYER_EVENTS_EVERY + 15 * MINUTE;  // retry in 15 minutes
+      if (entry) entry.checkedAt = now - every + 15 * MINUTE;  // retry in 15 minutes
+      if (/not set/.test(err.message)) return;
     }
   }
+}
+
+/*
+ * The phone's "Look up" for one PDGA number: one request, saved like a scheduled lookup so the
+ * every-minute job does not repeat it. Returns { found, name, division, events }.
+ */
+export async function lookUpOne(env, id) {
+  const now = Date.now();
+  const state = (await getValue(env, "pdga_state")) || emptyState();
+  if (!state.players) state.players = {};
+  requestsThisRun = 0;
+  const entry = await fetchPlayer(env, id, null, now);
+  state.players[id] = entry;
+  await putValue(env, "pdga_state", state);
+  return { found: Boolean(entry.name), name: entry.name, division: entry.division, events: entry.events };
+}
+
+/* What the phone shows about each saved player: PDGA's name and their events, from the lookups. */
+export async function playerInfo(env) {
+  const state = (await getValue(env, "pdga_state")) || emptyState();
+  const out = {};
+  Object.entries(state.players || {}).forEach(([id, p]) => {
+    out[id] = { name: p.name || null, division: p.division || null, events: p.events || [], checkedAt: p.checkedAt || null };
+  });
+  return out;
 }
 
 async function refreshEventInfo(env, state, tournId, now, log) {
@@ -422,12 +466,19 @@ export async function refresh(env, settings) {
   ["players", "events", "divisions", "fullEtags"].forEach((k) => { if (!state[k]) state[k] = {}; });
   const log = [];
   requestsThisRun = 0;
-  /* Only active players are looked up and polled; saved-but-inactive ones cost no requests. */
-  const favorites = ((settings && settings.favorites) || []).filter((f) => f.active !== false);
+  /* Only players on the board are polled for scores. Every saved player is looked up (to know
+     their name and events), the ones switched off only once a day. */
+  const saved = (settings && settings.favorites) || [];
+  const favorites = saved.filter((f) => f.active !== false);
   const favoriteIds = new Set(favorites.map((f) => f.id));
 
   const testEvent = env.DEV === "1" && /^\d+$/.test(env.PDGA_TEST_EVENT || "") ? env.PDGA_TEST_EVENT : null;
-  if (!testEvent) await lookUpPlayers(env, state, favorites, now, log);
+  if (!testEvent) await lookUpPlayers(env, state, saved, now, log);
+  /* Forget lookups for players he removed (a Look up not added yet is kept for an hour). */
+  const savedIds = new Set(saved.map((f) => f.id));
+  Object.keys(state.players).forEach((id) => {
+    if (!savedIds.has(id) && now - (state.players[id].checkedAt || 0) > 60 * MINUTE) delete state.players[id];
+  });
 
   /* Which events matter, and which divisions at each. */
   const byEvent = {};

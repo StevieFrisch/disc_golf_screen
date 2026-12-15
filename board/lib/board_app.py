@@ -1,17 +1,19 @@
 """
-The board's main loop, version 1: the same rules as board.html (js/board-page.js).
+The board's main loop, version 2: the same rules as board-sim.html (js/board-sim.js).
 
 No hardware here, so the same code runs on the Matrix Portal S3 (code.py), on the laptop
 (board/tools/run_on_laptop.py) and in the tests (board/tests/test_loop.py). Time is whole
 milliseconds from a monotonic clock: CircuitPython floats lose precision after days of uptime.
 
-Rules (same as board.html):
+Rules (same as board-sim.html):
 - Check in every CHECKIN_MS (60 s), the first one straight away.
-- Follow the reply's display settings: on/off (quiet hours), brightness, seconds per page.
-  A layout this version does not have falls back to Scores (event pages).
+- Follow the reply's display settings: on/off (quiet hours), brightness, seconds per page,
+  layout (Scores, Highlights, One list; anything unknown falls back to Scores).
+- Report the page on screen and how long it has been up with each check-in, so the phone's
+  live mirror can follow the board.
 - A failed check-in keeps the last scores. After RESTART_AFTER_FAILURES failures in a row,
   restart: on the S3 a full reset; by default (laptop, tests) scores are dropped and the
-  loading screen shows until a check-in works, like board.html.
+  loading screen shows until a check-in works, like board-sim.html.
 - Pages change every pageSeconds; after a check-in the page on screen stays if it still exists.
 - Screens: event pages, idle (no live rounds, animated at 10 frames a second), loading, dark.
 
@@ -21,8 +23,8 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 
 import screens
 
-FIRMWARE = "py-v1"
-LAYOUTS_SUPPORTED = ("events",)
+FIRMWARE = "py-v2"
+LAYOUTS_SUPPORTED = ("events", "highlights", "list")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
 FRAME_MS = 100
@@ -32,7 +34,8 @@ RESTART_AFTER_FAILURES = 5
 class Board:
     def __init__(self, fb, checkin, restart=None, checkin_ms=CHECKIN_MS, rssi=None):
         """
-        fb: pixels.Framebuffer. checkin: callable(rssi) returning the server's reply or raising.
+        fb: pixels.Framebuffer. checkin: callable(rssi, report) returning the server's reply or
+        raising; report is {"page": key, "age": ms} for the page on screen, or None.
         restart: called after too many failed check-ins (code.py passes a full reset).
         rssi: optional callable returning the Wi-Fi signal, sent with each check-in.
         """
@@ -85,8 +88,11 @@ class Board:
     def do_checkin(self, now, clock=None):
         """One check-in. clock (optional) is called again afterwards to time the request."""
         self.next_checkin_at = now + self.checkin_ms
+        report = None
+        if self.pages and self.page_started is not None:
+            report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
         try:
-            reply = self.checkin(self.rssi() if self.rssi else None)
+            reply = self.checkin(self.rssi() if self.rssi else None, report)
         except Exception as err:  # noqa: BLE001 - every failure counts the same
             self.last_checkin_ms = (clock() - now) if clock else None
             self.failures += 1
@@ -140,7 +146,11 @@ class Board:
         self.frame += 1
         if len(self.pages) > 1 and now - self.page_started >= self.page_ms():
             self.page_index = (self.page_index + 1) % len(self.pages)
-            self.page_started = now
+            # A fixed schedule: no drift, so the phone's mirror stays in step. After a long stall, start fresh.
+            if now - self.page_started >= 2 * self.page_ms():
+                self.page_started = now
+            else:
+                self.page_started += self.page_ms()
         return self.draw(clock)
 
     def screen(self):

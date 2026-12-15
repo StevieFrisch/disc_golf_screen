@@ -11,15 +11,26 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
+const MAX_TAGS = 12;
+
+/* His own tags for grouping players (one per player), in his order. These three to start. */
+export const DEFAULT_TAGS = [
+  { id: "close", name: "Close friends" },
+  { id: "friends", name: "Friends" },
+  { id: "pros", name: "Other pros" }
+];
 const DIM_BRIGHTNESS = 10;
 
 export function defaultSettings(roster) {
   return {
-    /* Saved players; "active" ones are the ones the board shows (and the server looks up). */
-    favorites: (roster || []).map((p) => ({ id: p.id, name: p.name, active: true })),
+    /* Saved players; "active" ones are the ones the board shows. "tag" is one of the tag ids. */
+    favorites: (roster || []).map((p) => ({ id: p.id, name: p.name, active: true, tag: DEFAULT_TAGS[0].id })),
+    tags: DEFAULT_TAGS.map((t) => ({ ...t })),
     brightness: 70,
     pageSeconds: 8,
     layout: "events",
+    /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
+    demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
     timeZone: "America/New_York"
   };
@@ -53,16 +64,29 @@ export function cleanSettings(input, current) {
   const out = JSON.parse(JSON.stringify(base));
   if (!input || typeof input !== "object") return out;
 
+  if (Array.isArray(input.tags)) {
+    const seen = new Set();
+    const tags = input.tags
+      .map((t) => ({ id: cleanText(t && t.id, 20), name: cleanText(t && t.name, 24) }))
+      .filter((t) => /^[a-z0-9-]{1,20}$/.test(t.id) && t.name && !seen.has(t.id) && seen.add(t.id))
+      .slice(0, MAX_TAGS);
+    if (tags.length) out.tags = tags;  // at least one tag always stays
+  }
   if (Array.isArray(input.favorites)) {
     const seen = new Set();
     out.favorites = input.favorites
-      .map((f) => ({ id: cleanText(f && f.id, 12), name: cleanText(f && f.name, 40), active: !(f && f.active === false) }))
+      .map((f) => ({ id: cleanText(f && f.id, 12), name: cleanText(f && f.name, 40), active: !(f && f.active === false), tag: cleanText(f && f.tag, 20) }))
       .filter((f) => /^[A-Za-z0-9]{1,12}$/.test(f.id) && !seen.has(f.id) && seen.add(f.id))
       .slice(0, MAX_FAVORITES);
   }
+  /* Every player has exactly one tag that exists; anyone else goes to the first tag. */
+  if (!Array.isArray(out.tags) || !out.tags.length) out.tags = DEFAULT_TAGS.map((t) => ({ ...t }));
+  const tagIds = new Set(out.tags.map((t) => t.id));
+  out.favorites = out.favorites.map((f) => ({ ...f, tag: tagIds.has(f.tag) ? f.tag : out.tags[0].id }));
   if ("brightness" in input) out.brightness = clampInt(input.brightness, 10, 100, base.brightness);
   if ("pageSeconds" in input && PAGE_SECONDS.includes(Number(input.pageSeconds))) out.pageSeconds = Number(input.pageSeconds);
   if ("layout" in input && LAYOUTS.includes(input.layout)) out.layout = input.layout;
+  if ("demo" in input) out.demo = input.demo === true;
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);

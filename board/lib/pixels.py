@@ -1,6 +1,6 @@
 """
 Pixel drawing for the board: a line-by-line port of js/display.js (Framebuffer), so the
-board draws exactly what the simulator and board.html draw. Runs on CircuitPython (the
+board draws exactly what the simulator and board-sim.html draw. Runs on CircuitPython (the
 Matrix Portal S3) and on normal Python (for the pixel-by-pixel tests in board/tests).
 
 Where the pixels go is a "canvas":

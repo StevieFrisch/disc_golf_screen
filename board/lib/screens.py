@@ -1,7 +1,7 @@
 """
-Board screens, version 1: the Scores layout (event pages), the idle screen and the loading
-screen. A line-by-line port of the matching parts of js/screens.js, so the board draws exactly
-what board.html draws (checked pixel by pixel by board/tests/test_screens.py).
+Board screens, version 2: every layout (Scores event pages, Highlights, One list), the idle
+screen and the loading screen. A line-by-line port of js/screens.js, so the board draws exactly
+what board-sim.html draws (checked pixel by pixel by board/tests/test_screens.py).
 
 A snapshot is the "snapshot" part of the server's /api/board reply, parsed from JSON into
 dicts and lists (shape documented at the top of js/data-source.js).
@@ -32,7 +32,17 @@ COLOR = {
     "amber": (255, 176, 0),
     "gray": (110, 110, 110),
     "disc": (255, 70, 170),
+    "stripe": (14, 14, 14),
 }
+
+RESULT = {
+    "eagle": (80, 170, 255),
+    "par": (95, 95, 95),
+    "parText": (150, 150, 150),
+    "double": (150, 30, 30),
+    "unplayed": (25, 25, 25),
+}
+HIGHLIGHT_LIST_ROWS = 6
 
 BASKET = [
     ".YYYYYYYYYYY.",
@@ -270,8 +280,58 @@ def build_event_pages(snapshot):
     return pages
 
 
+def _live_events(snapshot):
+    events = {}
+    for ev in snapshot.get("events", []):
+        if ev.get("status") == "live":
+            events[str(ev["id"])] = ev
+    return events
+
+
+def build_list_pages(snapshot, per_page=None):
+    """One mixed list of every player at a live event, best place first, per_page rows a page."""
+    per_page = per_page or rows_per_page(64)
+    if not snapshot:
+        return []
+    events = _live_events(snapshot)
+    players = [p for p in snapshot.get("players", []) if str(p.get("eventId")) in events]
+    if not players:
+        return []
+    players.sort(key=_place_key)
+    pages = []
+    count = (len(players) + per_page - 1) // per_page
+    for i in range(count):
+        rows = [{"player": p, "event": events[str(p["eventId"])]} for p in players[i * per_page:(i + 1) * per_page]]
+        page_events = []
+        for r in rows:
+            if not any(e is r["event"] for e in page_events):
+                page_events.append(r["event"])
+        pages.append({"kind": "mixed", "key": "page:" + str(i), "rows": rows, "events": page_events})
+    return pages
+
+
+def build_highlight_pages(snapshot):
+    """One page per player at a live event, best placed first; the others listed on the right."""
+    if not snapshot:
+        return []
+    events = _live_events(snapshot)
+    players = [p for p in snapshot.get("players", []) if str(p.get("eventId")) in events]
+    players.sort(key=_place_key)
+    pages = []
+    for p in players:
+        ev = events[str(p["eventId"])]
+        others = [{"player": q, "event": events[str(q["eventId"])]} for q in players if q is not p][:HIGHLIGHT_LIST_ROWS]
+        pages.append({"kind": "highlight", "key": "hl:" + str(p["eventId"]) + ":" + str(p.get("id")),
+                      "featured": p, "event": ev, "events": [ev], "others": others})
+    return pages
+
+
 def build_pages(snapshot, layout="events"):
-    """Version 1 of the board has only the Scores layout; any other layout gets event pages."""
+    """Pages for the layout the phone picked: "events" (Scores, also for anything unknown), "highlights", "list"."""
+    if layout == "highlights":
+        return build_highlight_pages(snapshot)
+    if layout == "list":
+        return build_list_pages(snapshot)
     return build_event_pages(snapshot)
 
 
@@ -320,8 +380,193 @@ def draw_event_page(fb, page, page_index, page_count):
     draw_page_dots(fb, page_index, page_count)
 
 
+# ---------- Highlights layout (split panels) ----------
+
+def result_color(diff):
+    """Blue eagle or better, green birdie, gray par, red bogey, dark red worse."""
+    if diff <= -2:
+        return RESULT["eagle"]
+    if diff == -1:
+        return COLOR["under"]
+    if diff == 0:
+        return RESULT["par"]
+    if diff == 1:
+        return COLOR["over"]
+    return RESULT["double"]
+
+
+def result_name(strokes, par):
+    d = strokes - par
+    if strokes == 1:
+        return "ACE"
+    if d <= -3:
+        return "ALBATROSS"
+    names = {-2: "EAGLE", -1: "BIRDIE", 0: "PAR", 1: "BOGEY", 2: "DOUBLE", 3: "TRIPLE"}
+    return names.get(d, "+" + str(d))
+
+
+def last_hole_of(p):
+    """The player's most recent hole as (number, strokes, par), or None."""
+    n = p.get("lastHole")
+    holes = p.get("holes")
+    pars = p.get("pars")
+    if not n or not holes or not pars:
+        return None
+    strokes = holes[n - 1] if 0 < n <= len(holes) else None
+    par = pars[n - 1] if 0 < n <= len(pars) else None
+    if strokes is None or par is None:
+        return None
+    return (n, strokes, par)
+
+
+def last_name(p):
+    b = board_name(p)
+    dot = b.find(". ")
+    return b[dot + 2:] if dot != -1 else b.split(" ")[-1]
+
+
+def scaled_width(fb, text, s):
+    n = len(str(text))
+    return (n * fb.font.ADVANCE - 1) * s if n else 0
+
+
+def draw_scaled(fb, text, x, y, c, s):
+    """Text s times bigger: each font pixel becomes an s x s block. Unknown characters are blank."""
+    f = fb.font
+    t = str(text).upper()
+    for i in range(len(t)):
+        g = f.GLYPHS.get(t[i])
+        if g is None:
+            continue
+        for r in range(f.HEIGHT):
+            for k in range(f.WIDTH):
+                if g[r] & (1 << (f.WIDTH - 1 - k)):
+                    fb.fill_rect(x + (i * f.ADVANCE + k) * s, y + r * s, s, s, c)
+
+
+def draw_highlight_page(fb, page, page_index, page_count):
+    """Pixel map: see drawHighlightPage in js/screens.js."""
+    w = fb.width
+    p = page["featured"]
+    ev = page["event"]
+    left = 64
+    right = left - 3
+
+    fb.fill_rect(0, 0, left, HEADER_H, scale(ev["color"], 0.3))
+    fb.draw_text(fb.fit(event_code(ev) + (" " + p["division"] if p.get("division") else "") + " " + round_text(ev), left - 4), 2, 2, COLOR["text"])
+
+    ln = last_name(p)
+    if scaled_width(fb, ln, 2) <= left - 4:
+        draw_scaled(fb, ln, 2, 12, COLOR["text"], 2)
+    else:
+        fb.draw_text(fb.fit(ln, left - 4), 2, 15, COLOR["text"])
+
+    if p.get("toPar") is not None:
+        draw_scaled(fb, format_to_par(p["toPar"]), 2, 25, par_color(p["toPar"]), 3)
+    if p.get("roundToPar") is not None and p.get("status") != "notStarted":
+        fb.draw_text_right("TODAY", right, 26, COLOR["dim"])
+        fb.draw_text_right(format_to_par(p["roundToPar"]), right, 33, scale(par_color(p["roundToPar"]), 0.8))
+
+    fb.draw_text(format_place(p), 2, 43, COLOR["text"])
+    status = p.get("status")
+    holes_text = ("FINISHED" if status == "finished" else "DNF" if status == "dnf"
+                  else "NOT STARTED" if status == "notStarted" else "THRU " + _js_str(p.get("thru")))
+    fb.draw_text_right(holes_text, right, 43, COLOR["dim"])
+
+    lh = last_hole_of(p)
+    if lh:
+        n, strokes, par = lh
+        fb.draw_text("H" + str(n), 2, 50, COLOR["dim"])
+        d = strokes - par
+        fb.draw_text_right(result_name(strokes, par), right, 50, RESULT["parText"] if d == 0 else result_color(d))
+    holes = p.get("holes")
+    pars = p.get("pars")
+    if holes and pars:
+        n = len(holes)
+        step = 3 if n <= 18 else 2
+        x0 = (left - (n * step - 1)) // 2
+        for i in range(n):
+            st = holes[i]
+            par = pars[i] if i < len(pars) else None
+            fb.fill_rect(x0 + i * step, 57, step - 1, 2, result_color(st - par) if st is not None and par is not None else RESULT["unplayed"])
+
+    fb.fill_rect(left, 0, 1, fb.height - 1, COLOR["dotOff"])
+    fb.fill_rect(left + 1, 0, w - left - 1, HEADER_H, COLOR["header"])
+    fb.draw_text("PLAYERS", left + 3, 2, COLOR["dim"])
+    fb.draw_text_right("LAST", w - 2, 2, COLOR["dim"])
+    for r, row in enumerate(page["others"]):
+        q = row["player"]
+        y = 11 + r * ROW_H
+        fb.fill_rect(left + 2, y, 2, 5, row["event"]["color"])
+        fb.draw_text(fb.fit(last_name(q), 28), left + 6, y, COLOR["text"])
+        if q.get("toPar") is not None:
+            fb.draw_text_right(format_to_par(q["toPar"]), 115, y, par_color(q["toPar"]))
+        qh = last_hole_of(q)
+        if qh:
+            fb.fill_rect(120, y, 5, 5, result_color(qh[1] - qh[2]))
+
+    draw_page_dots(fb, page_index, page_count)
+
+
+def _js_str(v):
+    """String() in JavaScript: None is 'null', whole floats lose '.0'."""
+    if v is None:
+        return "null"
+    if isinstance(v, float) and v == int(v):
+        return str(int(v))
+    return str(v)
+
+
+# ---------- One list layout ----------
+
+def draw_header(fb, events):
+    """One event: its name and round on its color. Several: a legend of codes and rounds in their colors."""
+    w = fb.width
+    if len(events) == 1:
+        ev = events[0]
+        fb.fill_rect(0, 0, w, HEADER_H, scale(ev["color"], 0.3))
+        rnd = round_text(ev)
+        fb.draw_text_right(rnd, w - 3, 2, COLOR["text"])
+        fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), w - 3 - fb.text_width(rnd) - 6 - 2), 2, 2, COLOR["text"])
+        return
+    fb.fill_rect(0, 0, w, HEADER_H, COLOR["header"])
+    x = 2
+    for ev in events:
+        label = event_code(ev) + " " + format_round(ev)
+        if x + fb.text_width(label) > w - 2:
+            continue
+        fb.draw_text(label, x, 2, ev["color"])
+        x += fb.text_width(label) + 9
+
+
+def draw_list_page(fb, page, page_index, page_count):
+    """Pixel map: see drawLeaderboard in js/screens.js."""
+    w = fb.width
+    draw_header(fb, page["events"])
+    for i, row in enumerate(page["rows"]):
+        p = row["player"]
+        y = HEADER_H + i * ROW_H
+        ty = y + 2
+        if i % 2 == 1:
+            fb.fill_rect(0, y, w, ROW_H, COLOR["stripe"])
+        fb.draw_text(event_code(row["event"]), 1, ty, row["event"]["color"])
+        fb.draw_text_right(format_place(p), 27, ty, COLOR["dim"])
+        fb.draw_text(fb.fit(board_name(p), 94 - 31), 31, ty, COLOR["text"])
+        if p.get("toPar") is not None:
+            fb.draw_text_right(format_to_par(p["toPar"]), 107, ty, par_color(p["toPar"]))
+        fb.draw_text_right(format_thru(p), 126, ty, COLOR["finished"] if p.get("status") == "finished" else COLOR["dim"])
+    draw_page_dots(fb, page_index, page_count)
+
+
 def draw_page(fb, page, page_index, page_count):
-    draw_event_page(fb, page, page_index, page_count)
+    """Draws one page of any layout."""
+    kind = page["kind"]
+    if kind == "event":
+        draw_event_page(fb, page, page_index, page_count)
+    elif kind == "highlight":
+        draw_highlight_page(fb, page, page_index, page_count)
+    else:
+        draw_list_page(fb, page, page_index, page_count)
 
 
 # ---------- idle and loading ----------

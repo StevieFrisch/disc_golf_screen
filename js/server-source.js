@@ -44,15 +44,20 @@ var ServerSource = (function () {
     }, function () { throw reachError(); });
   }
 
-  /* opts.fw: what to report as the firmware (default "simulator"); the board page sends its version. */
+  /* opts.fw: what to report as the firmware (default "simulator"); the board page sends its version.
+     opts.query: more check-in values, like the board's page and how long it has shown it. */
   function fetchSnapshot(opts) {
     var fw = opts && opts.fw ? String(opts.fw) : "simulator";
+    var extra = "";
+    if (opts && opts.query) Object.keys(opts.query).forEach(function (k) {
+      if (opts.query[k] != null) extra += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(opts.query[k]);
+    });
     if (!config.token) {
       return Promise.reject(new Error("Enter the board token (BOARD_TOKEN in server/.dev.vars)."));
     }
     var before = config.tick ? post("/dev/tick").catch(function () {}) : Promise.resolve();
     return before.then(function () {
-      return fetch(base() + "/api/board?fw=" + encodeURIComponent(fw), {
+      return fetch(base() + "/api/board?fw=" + encodeURIComponent(fw) + extra, {
         headers: { Authorization: "Bearer " + config.token },
         cache: "no-store"
       }).catch(function () { throw reachError(); });

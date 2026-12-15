@@ -9,7 +9,8 @@ All events and players are made up. Nothing here contacts pdga.com or any other 
 - `js/font.js`: 3x5 bitmap font (4 px advance, 32 characters per line) and a BDF exporter.
 - `js/display.js`: 128x64 framebuffer with pixel, rectangle, text and bitmap drawing, plus the LED-look canvas renderer.
 - `js/screens.js`: board layouts: Scores (event pages, default; one page per event and division with its leader on top), Highlights (split panels: one featured player, the rest listed, with last-hole results) and one mixed list, plus the idle screen. Pixel maps in the comments. The phone settings page picks the layout and which saved players are "On board".
-- `board.html`: the board's software (version 1) running in the browser, with a debug panel of what it received and decided. The CircuitPython code in `board/` must match it.
+- `board.html`: live mirror of the real board, over the cloud. Paste the phone settings link once; it shows the server's mirror page (`<settings link>/board`), which rebuilds the board's screen with the board's own drawing code and follows the page the board reports at each check-in, with a debug panel.
+- `board-sim.html`: the board's software (version 2) running in the browser, with a debug panel of what it received and decided. The CircuitPython code in `board/` must match it.
 - `board/`: the board's CircuitPython code for the Matrix Portal S3 (in progress; see `board/README.md`). Uses the local server if the simulator has a board token saved, else the sample data.
 - `js/server-source.js`: "Local server" mode. The simulator checks in with `server/` exactly like the board will, and follows the brightness, seconds per page and quiet hours set on the phone settings page. Pick "Local server" in the Data menu, enter the board token (`BOARD_TOKEN` in `server/.dev.vars`) and press Connect. The built-in sample mode makes no network calls and still works from `file://`.
 - `js/app.js`: fetch, page cycling and controls.
@@ -42,11 +43,12 @@ are in `server/PRODUCTION-SECRETS.local.md` (git-ignored; never share or commit 
   `npx wrangler secret put <NAME>`. `DEV` is never set there, so the `/dev/` test routes do not exist.
 - Look at the production data: `npx wrangler d1 execute scoreboard --remote --command "SELECT key, updated_at FROM kv"`.
 - Live logs: `npx wrangler tail`.
+- Phone page extras: "Board now" is a live copy of the board (drawn with the board's own code) and has the **Demo mode** switch, which shows made-up sample rounds instead of real scores.
 
 ### Implementation
 - `src/index.js`: routes and the every-minute scheduled job.
   - `GET /api/board` (header `Authorization: Bearer <BOARD_TOKEN>`): what the board should show right now: `{ v, serverTime, source, display: { on, brightness, pageSeconds, layout, quiet }, snapshot }`. The snapshot has the same shape as `js/data-source.js`, limited to the favorite players. Optional `fw` and `rssi` query values are saved for the board status.
-  - `GET /s/<SETTINGS_TOKEN>`: the phone settings page (the secret link). `GET`/`PUT .../api/settings` reads and saves settings.
+  - `GET /s/<SETTINGS_TOKEN>`: the phone settings page (the secret link). `GET`/`PUT .../api/settings` reads and saves settings (including tags and each player's now or next event). `GET .../api/lookup?pdga=<number>` looks up a player's name and events (at most 30 lookups an hour).
   - `POST /dev/tick` and `POST /dev/scenario?id=multi|single|idle`: local testing only, when `DEV=1`.
 - `src/settings.js`: the settings and their limits. Every save goes through `cleanSettings()`. Quiet hours are worked out on the server (`displayFor()`), so the board only follows `display.on` and `display.brightness`.
 - `src/settings.html`: the settings page. Plain HTML, CSS and JavaScript, built for a phone.

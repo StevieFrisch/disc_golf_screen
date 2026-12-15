@@ -126,9 +126,10 @@ var Screens = (function () {
     var players = snapshot.players.filter(function (p) { return events[p.eventId]; });
     if (!players.length) return [];
 
+    /* No score yet counts as far behind, as on the other layouts (the board's Python sorts the same way). */
     players.sort(function (a, b) {
       var pa = a.place == null ? 9999 : a.place, pb = b.place == null ? 9999 : b.place;
-      return (pa - pb) || (a.toPar - b.toPar) || boardName(a).localeCompare(boardName(b));
+      return (pa - pb) || ((a.toPar == null ? 999 : a.toPar) - (b.toPar == null ? 999 : b.toPar)) || boardName(a).localeCompare(boardName(b));
     });
 
     var pages = [];

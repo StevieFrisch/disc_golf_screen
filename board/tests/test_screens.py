@@ -1,6 +1,7 @@
 """
-Pixel-by-pixel test: board/lib/screens.py must draw exactly what js/screens.js draws for the
-Scores layout (event pages), the idle screen (every animation frame) and the loading screen.
+Pixel-by-pixel test: board/lib/screens.py must draw exactly what js/screens.js draws in every
+layout (Scores event pages, Highlights, One list), the idle screen (every animation frame) and
+the loading screen.
 
 Snapshots come from js_screens.js: hand-made edge cases (real-style event names, ties past 100,
 DNF, not started, finals label, no leader, accented names) and the built-in sample data at
@@ -30,10 +31,13 @@ def hexof(fb):
     return bytes(fb.canvas.pixels).hex()
 
 
-def draw_all(snapshot):
-    pages = screens.build_pages(snapshot, "events")
+LAYOUTS = ("events", "highlights", "list")
+
+
+def draw_all(snapshot, layout):
+    pages = screens.build_pages(snapshot, layout)
     out = []
-    if not pages:
+    if not pages and layout == "events":
         for frame in range(80):
             fb = fresh()
             screens.draw_idle(fb, snapshot, frame)
@@ -71,19 +75,21 @@ def main():
         print("FAIL  loading screen: " + first_diff(js["loading"], hexof(fb)))
 
     for case in js["cases"]:
-        want = case["screens"]
-        got = draw_all(case["snapshot"])
-        screens_checked += len(want)
         problems = []
-        if [s["key"] for s in want] != [s["key"] for s in got]:
-            problems.append("pages differ: browser %s, Python %s" % ([s["key"] for s in want], [s["key"] for s in got]))
-        else:
+        counts = []
+        for layout in LAYOUTS:
+            want = case["layouts"][layout]
+            got = draw_all(case["snapshot"], layout)
+            screens_checked += len(want)
+            counts.append("idle" if want and want[0]["key"].startswith("idle") else str(len(want)))
+            if [s["key"] for s in want] != [s["key"] for s in got]:
+                problems.append("%s: pages differ: browser %s, Python %s" % (layout, [s["key"] for s in want], [s["key"] for s in got]))
+                continue
             for w, g in zip(want, got):
                 if w["pixels"] != g["pixels"]:
-                    problems.append("%s at %s" % (w["key"], first_diff(w["pixels"], g["pixels"])))
-        kinds = "idle" if want and want[0]["key"].startswith("idle") else "%d pages" % len(want)
-        print("%s  %-36s %s%s" % ("FAIL" if problems else "PASS", case["name"], kinds,
-                                  "" if not problems else "\n      " + "\n      ".join(problems[:3])))
+                    problems.append("%s: %s at %s" % (layout, w["key"], first_diff(w["pixels"], g["pixels"])))
+        print("%s  %-36s pages (scores/highlights/list): %s%s" % ("FAIL" if problems else "PASS", case["name"], "/".join(counts),
+                                  "" if not problems else "\n      " + "\n      ".join(problems[:4])))
         failures += 1 if problems else 0
 
     print("%d screens, %d event names, loading screen: %s" % (

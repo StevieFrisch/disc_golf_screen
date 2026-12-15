@@ -164,12 +164,12 @@ watchdog.timeout = WATCHDOG_S
 watchdog.mode = WatchDogMode.RESET
 
 
-def checkin(signal):
+def checkin(signal, report=None):
     try:
         connect_wifi()
     except Exception as err:  # noqa: BLE001
         raise Exception("Wi-Fi: " + str(err))
-    return ask_server(signal)
+    return ask_server(signal, report)
 
 
 def restart():

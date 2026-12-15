@@ -3,7 +3,7 @@ Runs the board's Python code on the laptop, in real time, against a server: the 
 lib/board_app.py, lib/checkin.py, lib/screens.py and lib/pixels.py the S3 runs, with only the
 hardware swapped out (urllib instead of Wi-Fi, an RGB array instead of the LED panels).
 
-Watch it on the board page:  http://127.0.0.1:8766/board.html?source=python
+Watch it on the board page:  http://127.0.0.1:8766/board-sim.html?source=python
 The page shows the Python board's pixels, its debug information, and whether every frame
 matches what the browser code draws for the same data.
 
@@ -104,13 +104,13 @@ def main():
     session = LaptopSession()
     ask = checkin.Checkin(session, args.server, read_token(local), board_app.FIRMWARE)
 
-    def do_checkin(rssi):
+    def do_checkin(rssi, report=None):
         if tick and not session.down:
             try:
                 urllib.request.urlopen(urllib.request.Request(args.server.rstrip("/") + "/dev/tick", method="POST", data=b""), timeout=10).close()
             except Exception:  # noqa: BLE001 - the check-in itself will report problems
                 pass
-        return ask(rssi)
+        return ask(rssi, report)
 
     fb = pixels.Framebuffer(128, 64)
     app = board_app.Board(fb, do_checkin, checkin_ms=int(args.checkin * 1000))
@@ -164,7 +164,7 @@ def main():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print("Board %s running on the laptop. Server: %s (check-in every %g s%s)." % (
         board_app.FIRMWARE, args.server, args.checkin, ", moving sample rounds" if tick else ""))
-    print("Watch it: http://127.0.0.1:8766/board.html?source=python   (Ctrl+C to stop)")
+    print("Watch it: http://127.0.0.1:8766/board-sim.html?source=python   (Ctrl+C to stop)")
 
     last_report = 0
     try:

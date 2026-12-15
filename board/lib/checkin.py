@@ -38,13 +38,18 @@ class Checkin:
         self.token = token
         self.firmware = firmware
 
-    def __call__(self, rssi=None):
-        """Returns the server's reply (a dict with display and snapshot) or raises CheckinError."""
+    def __call__(self, rssi=None, report=None):
+        """
+        Returns the server's reply (a dict with display and snapshot) or raises CheckinError.
+        report: {"page": key, "age": ms} for the page on screen, for the phone's live mirror.
+        """
         if not self.token:
             raise CheckinError("No BOARD_TOKEN in settings.toml")
         url = self.base + "/api/board?fw=" + _quote(self.firmware)
         if rssi is not None:
             url += "&rssi=" + _quote(rssi)
+        if report:
+            url += "&page=" + _quote(report["page"]) + "&age=" + _quote(int(report["age"]))
         try:
             res = self.session.get(url, headers={"Authorization": "Bearer " + self.token,
                                                  "User-Agent": "disc-golf-scoreboard/" + self.firmware}, timeout=TIMEOUT_S)

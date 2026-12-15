@@ -18,10 +18,12 @@ const { Framebuffer, FONT_3X5, Screens, ScoreSource } = vm.runInContext("({ Fram
 const hex = (fb) => Buffer.from(fb.pixels).toString("hex");
 const fresh = () => new Framebuffer(128, 64, FONT_3X5);
 
-function drawAll(snapshot) {
-  const pages = Screens.buildPages(snapshot, Screens.rowsPerPage(64), "events");
+const LAYOUTS = ["events", "highlights", "list"];
+
+function drawAll(snapshot, layout) {
+  const pages = Screens.buildPages(snapshot, Screens.rowsPerPage(64), layout);
   const screens = [];
-  if (!pages.length) {
+  if (!pages.length && layout === "events") {
     for (let frame = 0; frame < 80; frame++) {
       const fb = fresh();
       Screens.drawIdle(fb, snapshot, frame);
@@ -66,7 +68,27 @@ const handmade = {
              ev({ id: "u1", name: "DGPT Winter Chill Cup presented by Nobody At All Really", status: "upcoming", startDate: "2027-01-09" })],
     players: [pl({ id: 1, name: "A B", eventId: "x" })]
   },
-  "idle without upcoming": { events: [], players: [] }
+  "idle without upcoming": { events: [], players: [] },
+  "hole by hole": {
+    events: [ev({ id: "h", name: "Hole Results Open", code: "HRO", round: 1, totalRounds: 2, color: [200, 120, 255] }),
+             ev({ id: "k", name: "Big Course 27", color: [255, 140, 30], round: 3, totalRounds: 4 })],
+    players: [
+      pl({ id: 21, name: "Ace Maker", eventId: "h", place: 1, toPar: -6, roundToPar: -6, thru: 5, lastHole: 5,
+           pars: [3, 4, 3, 5, 3, 3, 4, 3, 3, 4, 3, 3, 5, 3, 4, 3, 3, 4], holes: [2, 4, 3, 4, 1, null, null, null, null, null, null, null, null, null, null, null, null, null] }),
+      pl({ id: 22, name: "Albert Tross", eventId: "h", place: 2, toPar: -3, roundToPar: -3, thru: 4, lastHole: 4,
+           pars: [3, 4, 3, 5], holes: [3, 4, 3, 2] }),
+      pl({ id: 23, name: "Tripp Lebogey", eventId: "h", place: 40, tied: true, toPar: 4, roundToPar: 4, thru: 3, lastHole: 3,
+           pars: [3, 4, 3], holes: [4, 5, 6] }),
+      pl({ id: 24, name: "Quintuple Way", eventId: "h", place: 41, toPar: 5, roundToPar: 5, thru: 1, lastHole: 1, pars: [3], holes: [8] }),
+      pl({ id: 25, name: "Long Course", eventId: "k", division: "MA1", place: 3, toPar: -2, roundToPar: 1, thru: 27, status: "finished", lastHole: 27,
+           pars: Array(27).fill(3), holes: Array(27).fill(3).map((v, i) => i % 9 === 0 ? 2 : i % 7 === 0 ? 4 : 3) }),
+      pl({ id: 26, name: "Not Yet", eventId: "k", division: "MA1", place: null, toPar: null, roundToPar: null, thru: 0, status: "notStarted",
+           pars: Array(27).fill(3), holes: Array(27).fill(null) }),
+      pl({ id: 27, name: "Past The End", eventId: "k", division: "MA1", place: 9, toPar: 1, roundToPar: 1, thru: 2, lastHole: 30, pars: [3, 3], holes: [4, 3] }),
+      pl({ id: 28, name: "Bartholomew Wolfeschlegelstein", eventId: "h", place: 12, toPar: 0, roundToPar: 0, thru: 8 }),
+      pl({ id: 29, name: "Shorty", eventId: "h", place: 13, toPar: 1, roundToPar: 1, thru: 8, boardName: "J. Shorty" })
+    ]
+  }
 };
 
 const cases = [];
@@ -81,7 +103,10 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
       if (n % 25 === 0) cases.push({ name: scenario + " sample, fetch " + n, snapshot: JSON.parse(JSON.stringify(snap)) });
     }
   }
-  for (const c of cases) c.screens = drawAll(c.snapshot);
+  for (const c of cases) {
+    c.layouts = {};
+    for (const layout of LAYOUTS) c.layouts[layout] = drawAll(c.snapshot, layout);
+  }
   const loading = fresh();
   Screens.drawLoading(loading);
   const names = ["DGPT+ Ledgestone Open", "DGPT - Ledgestone Open", "PDGA Champions Cup 2026", "2026 European Open presented by Discmania",

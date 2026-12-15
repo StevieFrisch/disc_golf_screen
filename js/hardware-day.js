@@ -1,7 +1,7 @@
 /*
  * Hardware day page: draws each test pattern screen (js/test-pattern.js, the same screens the
  * board shows with TEST_PATTERN = 1) with what to look for. Colors are cut to 5 bits per
- * channel (red and blue 5, green 6 bits max), like board.html, so dim levels look as on the LEDs.
+ * channel (red and blue 5, green 6 bits max), like board-sim.html, so dim levels look as on the LEDs.
  * Nothing here fetches anything.
  */
 (function () {

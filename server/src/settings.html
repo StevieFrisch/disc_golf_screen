@@ -54,12 +54,29 @@
       border-radius: var(--radius); padding: 16px; margin-top: 16px;
     }
 
-    .players { list-style: none; margin: 0 0 14px; padding: 0; }
+    .group-title { font-size: 0.95rem; margin: 14px 0 4px; display: flex; gap: 8px; align-items: baseline; }
+    .group-title:first-child { margin-top: 0; }
+    .group-title span { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+    .sub { font-size: 0.95rem; margin: 18px 0 10px; }
+    .players { list-style: none; margin: 0 0 8px; padding: 0; }
     .players li {
-      display: flex; align-items: center; gap: 10px;
+      display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
       padding: 10px 0; border-bottom: 1px solid var(--line);
     }
-    .players li:first-child { padding-top: 0; }
+    .players .tools { display: flex; gap: 8px; width: 100%; }
+    .players .tools select { flex: 1; min-width: 0; }
+    .players .live { color: var(--ok); }
+    .found { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
+    .found-name { font-weight: 600; margin: 0 0 2px; overflow-wrap: anywhere; }
+    .found-name:focus { outline: none; }
+    .tags { list-style: none; margin: 0 0 12px; padding: 0; }
+    .tags li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .tags .tag-row { display: flex; gap: 8px; align-items: center; }
+    .tags .tag-row input { flex: 1; min-width: 0; }
+    .tags .tag-row button { padding: 6px 10px; }
+    .tags .tag-row button.arrow { width: 44px; padding: 0; font-size: 1.1rem; }
+    .tags .move { margin-top: 10px; }
+    .tags .count-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
     .players .who { flex: 1; min-width: 0; }
     .players .who strong { display: block; overflow-wrap: anywhere; }
     .players .who span { color: var(--muted); font-size: 0.85rem; }
@@ -119,6 +136,13 @@
     .saved:empty { visibility: hidden; }
     .saved.error { color: var(--bad); border-color: #6b3434; }
 
+    .mirror { background: #000; border: 1px solid #2c2f35; border-radius: 8px; padding: 6px; margin: 0 0 10px; }
+    .mirror canvas { display: block; width: 100%; height: auto; }
+    .now { font-size: 0.92rem; margin: 0 0 4px; overflow-wrap: anywhere; }
+    .badge { display: inline-block; font-size: 0.78rem; font-weight: 600; color: #1b1d21; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
+    .badge[hidden] { display: none; }
+    .switch-note { margin: -4px 0 0 32px; }
+
     a { color: #8fb6ff; }
     .attribution p { font-size: 0.92rem; }
   </style>
@@ -129,19 +153,27 @@
     <p class="status" id="board-status"><span class="dot" aria-hidden="true"></span><span>Loading...</span></p>
     <p class="banner" id="sample-banner" hidden>Showing made-up sample players until the PDGA connection is set up.</p>
 
+    <section aria-labelledby="now-title">
+      <h2 id="now-title">Board now <span class="badge" id="demo-badge" hidden>DEMO</span></h2>
+      <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
+      <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
+      <p class="muted" id="mirror-note"></p>
+      <p><a id="mirror-link" href="#">Full-size mirror with details</a></p>
+      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
+      <p class="muted switch-note">The board shows made-up rounds instead of real scores: for the off-season or to show it off. Your saved players are kept.</p>
+    </section>
+
     <section aria-labelledby="fav-title">
       <h2 id="fav-title">Players</h2>
-      <p class="muted">Your saved players. Turn on <strong>On board</strong> for the ones the board should show right now; the rest stay saved for later.</p>
+      <p class="muted">Your saved players, grouped by tag. Turn on <strong>On board</strong> for the ones the board should show right now; the rest stay saved for later.</p>
       <p class="count" id="active-count" aria-live="polite"></p>
-      <ul class="players" id="favorites"></ul>
+      <div id="favorites"></div>
       <form id="add-form" novalidate>
+        <h3 class="sub">Add a player</h3>
         <div id="add-sample" hidden>
-          <div class="row">
-            <div class="field">
-              <label for="sample-pick">Add a sample player</label>
-              <select id="sample-pick"></select>
-            </div>
-            <button type="submit">Add</button>
+          <div class="field">
+            <label for="sample-pick">Sample player</label>
+            <select id="sample-pick"></select>
           </div>
         </div>
         <div id="add-pdga" hidden>
@@ -150,15 +182,43 @@
               <label for="pdga-number">PDGA number</label>
               <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="9">
             </div>
+            <button type="button" id="lookup">Look up</button>
+          </div>
+        </div>
+        <div class="found" id="found" hidden>
+          <p class="found-name" id="found-name" tabindex="-1"></p>
+          <p class="muted" id="found-line"></p>
+          <div class="field" id="found-name-field" hidden>
+            <label for="pdga-name">Name to show</label>
+            <input type="text" id="pdga-name" autocomplete="off" maxlength="40">
+          </div>
+        </div>
+        <div id="add-finish" hidden>
+          <div class="row">
             <div class="field">
-              <label for="pdga-name">Name</label>
-              <input type="text" id="pdga-name" autocomplete="off" maxlength="40">
+              <label for="add-tag">Tag</label>
+              <select id="add-tag"></select>
             </div>
-            <button type="submit">Add</button>
+            <button type="submit" id="add-button">Add</button>
+            <button type="button" class="secondary" id="add-cancel">Cancel</button>
           </div>
         </div>
         <p class="muted" id="add-error" role="alert"></p>
       </form>
+    </section>
+
+    <section aria-labelledby="tags-title">
+      <h2 id="tags-title" tabindex="-1">Tags</h2>
+      <p class="muted">Group your players. Every player has one tag. Rename a tag by editing its name.</p>
+      <ul class="tags" id="tags"></ul>
+      <form id="tag-form" class="row" novalidate>
+        <div class="field">
+          <label for="new-tag">New tag</label>
+          <input type="text" id="new-tag" autocomplete="off" maxlength="24">
+        </div>
+        <button type="submit">Add tag</button>
+      </form>
+      <p class="muted" id="tag-error" role="alert"></p>
     </section>
 
     <section aria-labelledby="display-title">
@@ -241,12 +301,32 @@
         });
       }
 
+      /* A selector that finds the same control again after render() rebuilds the lists. */
+      function whereFocus() {
+        var a = document.activeElement;
+        if (!a || a === document.body) return null;
+        if (a.id) return "#" + a.id;
+        var attrs = ["data-id", "data-tag", "data-move", "data-tag-for", "aria-label"];
+        for (var i = 0; i < attrs.length; i++) {
+          var v = a.getAttribute(attrs[i]);
+          if (v) return a.tagName.toLowerCase() + "[" + attrs[i] + '="' + v.replace(/"/g, '\\"') + '"]';
+        }
+        return null;
+      }
+
       function save(partial) {
         say("Saving...");
+        var focus = whereFocus();
         return request("PUT", partial).then(function (next) {
           data = next;
+          focus = whereFocus() || focus;  // where focus is now (Tab may have moved it while saving)
           render();
+          if (focus && (!document.activeElement || document.activeElement === document.body)) {
+            var again = document.querySelector(focus);
+            if (again && !again.disabled) again.focus();
+          }
           say("Saved. The board picks this up within a minute.");
+          refreshView();
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
         });
@@ -274,85 +354,199 @@
           ", last check-in " + ago(st.secondsAgo);
       }
 
+      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      var ROUND_NAMES = { SF: "semifinals", F: "finals", PO: "playoff" };
+      var found = null;  // the last Look up answer, while the card is open
+
+      function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+      }
+
+      function shortDate(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+        return m ? MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) : iso;
+      }
+
+      /* "Playing now: Ledgestone Open, round 2", "Next: Ledgestone Open, Aug 7" or "No upcoming events". */
+      function eventLine(p, sample) {
+        if (p && p.now) {
+          var round = p.now.round ? (ROUND_NAMES[p.now.round] || p.now.round) : "";
+          return { text: "Playing now: " + p.now.event + (round ? ", " + round : ""), live: true };
+        }
+        if (p && p.next) return { text: "Next: " + p.next.event + ", " + shortDate(p.next.start) };
+        if (sample) return { text: "Sample player" };
+        if (p && !p.looked) return { text: "Looking up events (within a few minutes)" };
+        return { text: "No upcoming events" };
+      }
+
+      /* Playing now first, then by next event date, then players with nothing coming up. */
+      function rank(p) {
+        if (p && p.now) return "0";
+        if (p && p.next) return "1" + p.next.start;
+        return "2";
+      }
+
+      function playerFor(id) {
+        return (data.players || []).filter(function (p) { return p.id === id; })[0] || null;
+      }
+
+      function tagOptions(select, selected) {
+        select.textContent = "";
+        data.settings.tags.forEach(function (t) {
+          var o = el("option", null, t.name);
+          o.value = t.id;
+          select.appendChild(o);
+        });
+        select.value = selected;
+        if (select.value !== selected) select.value = data.settings.tags[0].id;
+      }
+
+      function lastTag() {
+        var t = null;
+        try { t = localStorage.getItem("scoreboard.lastTag"); } catch (e) {}
+        return data.settings.tags.some(function (x) { return x.id === t; }) ? t : data.settings.tags[0].id;
+      }
+
+      function focusLater(selector) {
+        var again = document.querySelector(selector);
+        if (again) again.focus();
+      }
+
+      function changePlayer(id, change) {
+        return save({ favorites: data.settings.favorites.map(function (x) { return x.id === id ? Object.assign({}, x, change) : x; }) });
+      }
+
       function renderFavorites() {
-        var list = $("favorites");
-        list.textContent = "";
+        var box = $("favorites");
+        box.textContent = "";
         var favs = data.settings.favorites;
+        var sample = data.source === "sample";
         var active = favs.filter(function (f) { return f.active !== false; }).length;
         $("active-count").textContent = favs.length ? active + " of " + favs.length + " saved players on the board" : "";
-        if (!favs.length) {
-          var li = document.createElement("li");
-          li.className = "empty";
-          li.textContent = "No saved players yet. Add a player below.";
-          list.appendChild(li);
-        }
-        favs.forEach(function (f) {
-          var li = document.createElement("li");
-          if (f.active === false) li.className = "off";
-          var on = document.createElement("label");
-          on.className = "onboard";
-          var box = document.createElement("input");
-          box.type = "checkbox";
-          box.checked = f.active !== false;
-          box.setAttribute("data-id", f.id);
-          box.setAttribute("aria-label", "Show " + (f.name || f.id) + " on the board");
-          box.addEventListener("change", function () {
-            var id = f.id, checked = this.checked;
-            save({ favorites: favs.map(function (x) { return x.id === id ? Object.assign({}, x, { active: checked }) : x; }) }).then(function () {
-              var again = document.querySelector('#favorites input[data-id="' + id + '"]');
-              if (again) again.focus();
-            });
-          });
-          on.appendChild(box);
-          on.appendChild(document.createTextNode("On board"));
-          var who = document.createElement("div");
-          who.className = "who";
-          var name = document.createElement("strong");
-          name.textContent = f.name || ("Player " + f.id);
-          var sub = document.createElement("span");
-          sub.textContent = data.source === "sample" ? "Sample player" : "PDGA #" + f.id;
-          who.appendChild(name);
-          who.appendChild(sub);
-          var btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "secondary";
-          btn.textContent = "Remove";
-          btn.setAttribute("aria-label", "Remove " + (f.name || f.id));
-          btn.addEventListener("click", function () {
-            save({ favorites: favs.filter(function (x) { return x.id !== f.id; }) }).then(function () {
-              $("fav-title").setAttribute("tabindex", "-1");
-              $("fav-title").focus();
-            });
-          });
-          li.appendChild(who);
-          li.appendChild(on);
-          li.appendChild(btn);
-          list.appendChild(li);
-        });
+        if (!favs.length) box.appendChild(el("p", "empty", "No saved players yet. Add a player below."));
 
+        data.settings.tags.forEach(function (tag) {
+          var inTag = favs.filter(function (f) { return f.tag === tag.id; });
+          if (!inTag.length) return;
+          var title = el("h3", "group-title", tag.name);
+          title.appendChild(el("span", null, inTag.length + (inTag.length === 1 ? " player" : " players")));
+          box.appendChild(title);
+          var list = el("ul", "players");
+          inTag.map(function (f) { return { f: f, p: playerFor(f.id) }; })
+            .sort(function (a, b) {
+              var ra = rank(a.p), rb = rank(b.p);
+              if (ra !== rb) return ra < rb ? -1 : 1;
+              return ((a.p && a.p.name) || a.f.name || "").localeCompare((b.p && b.p.name) || b.f.name || "");
+            })
+            .forEach(function (x) { list.appendChild(playerRow(x.f, x.p, sample)); });
+          box.appendChild(list);
+        });
+        renderAdd();
+      }
+
+      function playerRow(f, p, sample) {
+        var shown = (p && p.name) || f.name || "Player " + f.id;
+        var li = el("li", f.active === false ? "off" : null);
+        var who = el("div", "who");
+        who.appendChild(el("strong", null, shown));
+        var line = eventLine(p, sample);
+        who.appendChild(el("span", line.live ? "live" : null, line.text));
+
+        var on = el("label", "onboard");
+        var check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = f.active !== false;
+        check.setAttribute("data-id", f.id);
+        check.setAttribute("aria-label", "Show " + shown + " on the board");
+        check.addEventListener("change", function () {
+          var checked = this.checked;
+          changePlayer(f.id, { active: checked }).then(function () { focusLater('#favorites input[data-id="' + f.id + '"]'); });
+        });
+        on.appendChild(check);
+        on.appendChild(document.createTextNode("On board"));
+
+        var tools = el("div", "tools");
+        var move = document.createElement("select");
+        move.setAttribute("aria-label", "Tag for " + shown);
+        move.setAttribute("data-tag-for", f.id);
+        tagOptions(move, f.tag);
+        move.addEventListener("change", function () {
+          var to = this.value;
+          changePlayer(f.id, { tag: to }).then(function () { focusLater('#favorites select[data-tag-for="' + f.id + '"]'); });
+        });
+        var remove = el("button", "secondary", "Remove");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Remove " + shown);
+        remove.addEventListener("click", function () {
+          save({ favorites: data.settings.favorites.filter(function (x) { return x.id !== f.id; }) }).then(function () {
+            $("fav-title").setAttribute("tabindex", "-1");
+            $("fav-title").focus();
+          });
+        });
+        tools.appendChild(move);
+        tools.appendChild(remove);
+
+        li.appendChild(who);
+        li.appendChild(on);
+        li.appendChild(tools);
+        return li;
+      }
+
+      /* The add form: sample players from a menu; real players by PDGA number and Look up. */
+      function renderAdd() {
+        var favs = data.settings.favorites;
         var sample = data.source === "sample";
         $("add-sample").hidden = !sample;
         $("add-pdga").hidden = sample;
+        if (!sample && found && favs.some(function (f) { return f.id === found.id; })) found = null;
+        $("found").hidden = sample || !found;
+        $("add-finish").hidden = !sample && !found;
+        $("add-cancel").hidden = sample;
+        var keep = $("add-tag").value;
+        tagOptions($("add-tag"), keep && data.settings.tags.some(function (t) { return t.id === keep; }) ? keep : lastTag());
         if (sample) {
           var pick = $("sample-pick");
           var taken = {};
           favs.forEach(function (f) { taken[f.id] = true; });
           pick.textContent = "";
           (data.roster || []).filter(function (p) { return !taken[p.id]; }).forEach(function (p) {
-            var o = document.createElement("option");
+            var o = el("option", null, p.name);
             o.value = p.id;
-            o.textContent = p.name;
             pick.appendChild(o);
           });
           var none = !pick.options.length;
           pick.disabled = none;
-          $("add-sample").querySelector("button").disabled = none;
-          if (none) {
-            var o = document.createElement("option");
-            o.textContent = "All sample players added";
-            pick.appendChild(o);
-          }
+          $("add-button").disabled = none;
+          if (none) pick.appendChild(el("option", null, "All sample players added"));
+        } else {
+          $("add-button").disabled = false;
         }
+      }
+
+      function showFound(answer) {
+        found = answer;
+        if (answer.found) {
+          $("found-name").textContent = answer.name + (answer.division ? " (" + answer.division + ")" : "") + ", PDGA #" + answer.id;
+          var line = eventLine({ now: answer.now, next: answer.next, looked: true }, false);
+          $("found-line").textContent = line.text;
+          $("found-name-field").hidden = true;
+        } else {
+          $("found-name").textContent = "No recent events found for #" + answer.id;
+          $("found-line").textContent = "You can still add this player with a name of your choice. PDGA's name replaces it once they play.";
+          $("found-name-field").hidden = false;
+          $("pdga-name").value = "";
+        }
+        renderAdd();
+        if (answer.found) $("found-name").focus(); else $("pdga-name").focus();
+      }
+
+      function closeFound() {
+        found = null;
+        $("pdga-number").value = "";
+        renderAdd();
       }
 
       function renderDisplay() {
@@ -406,19 +600,60 @@
         renderStatus();
         $("sample-banner").hidden = data.source !== "sample";
         renderFavorites();
+        renderTags();
         renderDisplay();
         renderQuiet();
+        $("demo").checked = data.settings.demo === true;
       }
+
+      $("lookup").addEventListener("click", function () {
+        $("add-error").textContent = "";
+        var num = $("pdga-number").value.trim();
+        if (!/^[0-9]{1,9}$/.test(num)) {
+          $("add-error").textContent = "Enter the player's PDGA number (digits only).";
+          $("pdga-number").focus();
+          return;
+        }
+        if (data.settings.favorites.some(function (f) { return f.id === num; })) {
+          $("add-error").textContent = "That player is already saved.";
+          return;
+        }
+        var btn = this;
+        btn.disabled = true;
+        btn.textContent = "Looking up...";
+        fetch(BASE + "/api/lookup?pdga=" + num, { cache: "no-store" })
+          .then(function (res) { return res.json().then(function (body) { return { ok: res.ok, body: body }; }); })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.body && r.body.error || "Could not look up that number.");
+            showFound(r.body);
+          })
+          .catch(function (err) {
+            $("add-error").textContent = err.message && !/fetch|network/i.test(err.message) ? err.message : "Could not reach the server. Check your connection.";
+          })
+          .then(function () { btn.disabled = false; btn.textContent = "Look up"; });
+      });
+
+      $("pdga-number").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); $("lookup").click(); }
+      });
+      $("pdga-number").addEventListener("input", function () { if (found) { found = null; renderAdd(); } });
+
+      $("add-cancel").addEventListener("click", function () {
+        closeFound();
+        $("pdga-number").focus();
+      });
 
       $("add-form").addEventListener("submit", function (e) {
         e.preventDefault();
         $("add-error").textContent = "";
         var favs = data.settings.favorites.slice();
+        var tag = $("add-tag").value;
+        try { localStorage.setItem("scoreboard.lastTag", tag); } catch (err) {}
         if (data.source === "sample") {
           var id = $("sample-pick").value;
           var p = (data.roster || []).filter(function (r) { return r.id === id; })[0];
           if (!p) return;
-          favs.push({ id: p.id, name: p.name, active: true });
+          favs.push({ id: p.id, name: p.name, active: true, tag: tag });
           save({ favorites: favs }).then(function () {
             if (!$("sample-pick").disabled) { $("sample-pick").focus(); return; }
             $("fav-title").setAttribute("tabindex", "-1");
@@ -426,22 +661,138 @@
           });
           return;
         }
-        var num = $("pdga-number").value.trim();
-        var name = $("pdga-name").value.trim();
-        if (!/^[0-9]{1,9}$/.test(num)) {
-          $("add-error").textContent = "Enter the player's PDGA number (digits only).";
-          $("pdga-number").focus();
+        if (!found) return;
+        var name = found.found ? found.name : $("pdga-name").value.trim();
+        if (!name) {
+          $("add-error").textContent = "Enter a name to show for this player.";
+          $("pdga-name").focus();
           return;
         }
-        if (favs.some(function (f) { return f.id === num; })) {
-          $("add-error").textContent = "That player is already saved.";
-          return;
-        }
-        favs.push({ id: num, name: name, active: true });
+        favs.push({ id: found.id, name: name, active: true, tag: tag });
         save({ favorites: favs }).then(function () {
-          $("pdga-number").value = "";
-          $("pdga-name").value = "";
+          closeFound();
           $("pdga-number").focus();
+        });
+      });
+
+      /* Tags: rename, move up and down, delete (moving its players), add. */
+      var deleting = null;  // id of the tag whose delete question is open
+
+      function renderTags() {
+        var list = $("tags");
+        list.textContent = "";
+        var tags = data.settings.tags;
+        tags.forEach(function (t, i) {
+          var count = data.settings.favorites.filter(function (f) { return f.tag === t.id; }).length;
+          var li = el("li");
+          var row = el("div", "tag-row");
+          var name = document.createElement("input");
+          name.type = "text";
+          name.maxLength = 24;
+          name.value = t.name;
+          name.setAttribute("aria-label", "Name of tag " + t.name);
+          name.setAttribute("data-tag", t.id);
+          name.addEventListener("change", function () {
+            var v = this.value.trim();
+            if (!v) { this.value = t.name; return; }
+            save({ tags: tags.map(function (x) { return x.id === t.id ? { id: x.id, name: v } : x; }) });
+          });
+          row.appendChild(name);
+          [["Up", -1, "\u2191"], ["Down", 1, "\u2193"]].forEach(function (d) {
+            var b = el("button", "secondary arrow", d[2]);
+            b.type = "button";
+            b.setAttribute("aria-label", "Move " + t.name + " " + d[0].toLowerCase());
+            b.setAttribute("data-move", t.id + ":" + d[0]);
+            var j = i + d[1];
+            b.disabled = j < 0 || j >= tags.length;
+            b.addEventListener("click", function () {
+              var next = tags.slice();
+              next.splice(i, 1);
+              next.splice(j, 0, t);
+              save({ tags: next }).then(function () {
+                var again = document.querySelector('#tags button[data-move="' + t.id + ":" + d[0] + '"]');
+                if (again && !again.disabled) again.focus();
+                else focusLater('#tags input[data-tag="' + t.id + '"]');
+              });
+            });
+            row.appendChild(b);
+          });
+          var del = el("button", "secondary", "Delete");
+          del.type = "button";
+          del.setAttribute("aria-label", "Delete tag " + t.name);
+          del.disabled = tags.length < 2;
+          del.addEventListener("click", function () {
+            if (!count) {
+              save({ tags: tags.filter(function (x) { return x.id !== t.id; }) }).then(function () { $("tags-title").focus(); });
+              return;
+            }
+            deleting = t.id;
+            renderTags();
+            focusLater("#move-to");
+          });
+          row.appendChild(del);
+          li.appendChild(row);
+          li.appendChild(el("p", "count-note", count === 1 ? "1 player" : count + " players"));
+
+          if (deleting === t.id) {
+            var ask = el("div", "move");
+            var lab = el("label", null, "Move its " + (count === 1 ? "player" : count + " players") + " to");
+            lab.setAttribute("for", "move-to");
+            var to = document.createElement("select");
+            to.id = "move-to";
+            tags.filter(function (x) { return x.id !== t.id; }).forEach(function (x) {
+              var o = el("option", null, x.name);
+              o.value = x.id;
+              to.appendChild(o);
+            });
+            var r = el("div", "row");
+            var f = el("div", "field");
+            f.appendChild(lab);
+            f.appendChild(to);
+            var go = el("button", null, "Delete tag");
+            go.type = "button";
+            go.addEventListener("click", function () {
+              var dest = to.value;
+              deleting = null;
+              save({
+                tags: tags.filter(function (x) { return x.id !== t.id; }),
+                favorites: data.settings.favorites.map(function (p) { return p.tag === t.id ? Object.assign({}, p, { tag: dest }) : p; })
+              }).then(function () { $("tags-title").focus(); });
+            });
+            var no = el("button", "secondary", "Cancel");
+            no.type = "button";
+            no.addEventListener("click", function () {
+              deleting = null;
+              renderTags();
+              focusLater('#tags input[data-tag="' + t.id + '"]');
+            });
+            r.appendChild(f);
+            r.appendChild(go);
+            r.appendChild(no);
+            ask.appendChild(r);
+            li.appendChild(ask);
+          }
+          list.appendChild(li);
+        });
+        $("tag-form").querySelector("button").disabled = tags.length >= 12;
+      }
+
+      $("new-tag").addEventListener("input", function () { $("tag-error").textContent = ""; });
+
+      $("tag-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        $("tag-error").textContent = "";
+        var name = $("new-tag").value.trim();
+        if (!name) { $("tag-error").textContent = "Type a name for the new tag."; $("new-tag").focus(); return; }
+        var tags = data.settings.tags;
+        if (tags.some(function (t) { return t.name.toLowerCase() === name.toLowerCase(); })) {
+          $("tag-error").textContent = "There is already a tag with that name.";
+          return;
+        }
+        var id = "t" + Date.now().toString(36);
+        save({ tags: tags.concat([{ id: id, name: name }]) }).then(function () {
+          $("new-tag").value = "";
+          $("new-tag").focus();
         });
       });
 
@@ -461,6 +812,44 @@
         r.addEventListener("change", function () { save({ quiet: { mode: this.value } }); });
       });
       $("time-zone").addEventListener("change", function () { save({ timeZone: this.value }); });
+      $("demo").addEventListener("change", function () { save({ demo: this.checked }); });
+
+      /* ---------- Board now: a live copy of the board (mirror.js), drawn with the board's own code ---------- */
+
+      var BASE = location.pathname.replace(/\/+$/, "");
+      var mirror = null, lastText = "";
+      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list" };
+      $("mirror-link").href = BASE + "/board";
+
+      function refreshView() { if (mirror) mirror.refresh(); }
+
+      function onFrame(info) {
+        var d = info.view.display, text;
+        if (info.screen === "off") text = "Off for quiet hours";
+        else if (info.screen === "idle") text = "No live rounds: the idle screen";
+        else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
+        text += " (" + (LAYOUT_NAMES[d.layout] || d.layout) + ", " + Math.round(d.brightness * 100) + "%)";
+        if (text !== lastText) { $("mirror-page").textContent = text; lastText = text; }
+        $("demo-badge").hidden = !info.view.demo;
+        var st = info.view.status;
+        $("mirror-note").textContent = st && st.page
+          ? "Following the board, which reports its page at each check-in. Changes reach it within a minute."
+          : "The board has not reported yet: this shows what it will show.";
+      }
+
+      ["font.js", "display.js", "screens.js", "mirror.js"].reduce(function (p, name) {
+        return p.then(function () {
+          return new Promise(function (resolve, reject) {
+            var el = document.createElement("script");
+            el.src = BASE + "/js/" + name;
+            el.onload = resolve;
+            el.onerror = reject;
+            document.head.appendChild(el);
+          });
+        });
+      }, Promise.resolve()).then(function () {
+        mirror = BoardMirror.start({ canvas: $("mirror"), base: BASE, onFrame: onFrame });
+      }).catch(function () { $("mirror-page").textContent = "Could not load the board copy."; });
 
       function load() {
         return request("GET").then(function (d) {

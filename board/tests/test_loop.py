@@ -1,7 +1,7 @@
 """
 Tests the board's main loop (board/lib/board_app.py) and check-in (board/lib/checkin.py)
 with a fake clock and a fake server, so minutes of board time run in a moment.
-Each test is one rule from board.html. Run from the repo root:  python3 board/tests/test_loop.py
+Each test is one rule from board-sim.html. Run from the repo root:  python3 board/tests/test_loop.py
 """
 import json
 import os
@@ -95,8 +95,8 @@ def checks_in_at_start_then_every_60_seconds():
     run(b, 0, 180001)
     assert len(s.requests) == 4, len(s.requests)  # 0, 60, 120, 180 s
     url, headers, timeout = s.requests[0]
-    assert url == "http://server.test/api/board?fw=py-v1&rssi=-61", url
-    assert headers == {"Authorization": "Bearer secret-token", "User-Agent": "disc-golf-scoreboard/py-v1"}, headers
+    assert url == "http://server.test/api/board?fw=" + board_app.FIRMWARE + "&rssi=-61", url
+    assert headers == {"Authorization": "Bearer secret-token", "User-Agent": "disc-golf-scoreboard/" + board_app.FIRMWARE}, headers
     assert timeout == checkin.TIMEOUT_S
     assert all(r.closed for r in s.responses), "responses must be closed (sockets are scarce on the S3)"
 
@@ -175,6 +175,20 @@ def pages_change_every_page_seconds():
 
 
 @test
+def pages_keep_a_fixed_schedule():
+    b, s = make()
+    s.answer = (200, reply([player(i, i, division="D%d" % i) for i in range(1, 4)], pageSeconds=5))
+    run(b, 0, 100)
+    t = 100
+    for _ in range(60):  # 60 slow frames of 130 ms: changes land late but must not add up
+        b.step(t)
+        t += 130
+    assert b.page_started % 5000 == 0, b.page_started
+    b.step(60000)  # a long stall (over two pages): the schedule starts fresh
+    assert b.page_started == 60000, b.page_started
+
+
+@test
 def page_on_screen_stays_after_checkin():
     b, s = make()
     s.answer = (200, reply([player(1, 1), player(2, 2, division="FPO"), player(3, 3, division="MA1")], pageSeconds=50))
@@ -203,10 +217,32 @@ def follows_brightness_and_quiet_hours():
 @test
 def unknown_layout_falls_back_to_scores():
     b, s = make()
-    s.answer = (200, reply([player(1, 1)], layout="highlights"))
+    s.answer = (200, reply([player(1, 1)], layout="stats"))
     run(b, 0, 100)
-    assert b.asked_layout == "highlights" and b.layout() == "events"
+    assert b.asked_layout == "stats" and b.layout() == "events"
     assert b.pages[0]["kind"] == "event"
+
+
+@test
+def follows_the_phones_layout():
+    for layout, kind in (("highlights", "highlight"), ("list", "mixed"), ("events", "event")):
+        b, s = make()
+        s.answer = (200, reply([player(1, 1), player(2, 2)], layout=layout))
+        run(b, 0, 100)
+        assert b.layout() == layout and b.pages[0]["kind"] == kind, (layout, b.pages[0]["kind"])
+
+
+@test
+def reports_its_page_for_the_mirror():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1), player(2, 2, division="FPO")], pageSeconds=8))
+    run(b, 0, 60100)  # first check-in has nothing on screen yet; the second reports the page
+    first, second = s.requests[0][0], s.requests[1][0]
+    assert "&page=" not in first, first
+    key = b.pages[b.page_index]["key"]
+    assert "&page=" + checkin._quote(key) + "&age=" in second, second
+    age = int(second.rsplit("&age=", 1)[1])
+    assert 0 <= age < 8000, age
 
 
 @test

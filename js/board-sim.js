@@ -1,16 +1,18 @@
 /*
- * Board page (board.html): the board's software, version 1, running in the browser.
+ * Simulated board (board-sim.html): the board's software, version 2, running in the browser.
  *
  * This is the reference for the CircuitPython code in board/: the same loop, timings and
- * rules, so the page is a working board before the hardware arrives. Version 1 shows the
- * Scores layout (event pages), the idle screen and the loading screen.
+ * rules, so the page is a working board before the hardware arrives. Version 2 shows every
+ * layout (Scores, Highlights, One list), the idle screen and the loading screen.
  *
  * What it does, like the real board will:
  * - Checks in every 60 s: GET /api/board with the board token (saved in this browser by the
  *   simulator's "Local server" mode), reporting its firmware version. With no token saved
  *   it runs on the built-in sample data instead (no network).
- * - Follows the phone settings: brightness, seconds per page, quiet hours, active players.
- *   A layout this version does not have yet (Highlights, One list) falls back to Scores.
+ * - Follows the phone settings: layout, brightness, seconds per page, quiet hours, active
+ *   players, demo mode. An unknown layout falls back to Scores.
+ * - Reports the page on screen and how long it has been up at each check-in, so the phone's
+ *   live mirror can follow it.
  * - A failed check-in keeps the last scores on screen. After RESTART_AFTER_FAILURES failures
  *   in a row it restarts (like the controller's watchdog would): scores are dropped and
  *   the loading screen shows until a check-in works.
@@ -18,7 +20,8 @@
  *   to the panel's color depth (BIT_DEPTH bits; red and blue have at most 5, green 6), so
  *   very dim pixels can go black, as on the real LEDs.
  *
- * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate).
+ * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
+ * ?layout=events|highlights|list (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
  * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
@@ -27,8 +30,8 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v1";
-  var LAYOUTS_SUPPORTED = ["events"];
+  var FIRMWARE = "web-v2";
+  var LAYOUTS_SUPPORTED = ["events", "highlights", "list"];
   var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
   var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
   var DEFAULT_PAGE_MS = 8000;        /* until the first check-in says otherwise */
@@ -61,16 +64,30 @@
 
   function pageMs() { return state.display ? state.display.pageSeconds * 1000 : DEFAULT_PAGE_MS; }
 
-  /* The layout to draw: what the phone asked for, if this version has it, else Scores. */
+  /* The layout to draw: what the phone asked for (sample data: ?layout=), if this version has it, else Scores. */
   function layout() {
-    var asked = state.display && state.display.layout;
+    var asked = state.display ? state.display.layout : mode === "sample" ? params.get("layout") : null;
     return asked && LAYOUTS_SUPPORTED.indexOf(asked) !== -1 ? asked : "events";
+  }
+
+  /* What the board reports about its screen at a check-in (for the phone's live mirror). */
+  function screenReport() {
+    var page = state.pages[state.pageIndex];
+    return page ? { page: page.key, age: Date.now() - state.pageStarted } : null;
+  }
+
+  /* One line describing a page of any layout, for the debug panel. */
+  function describe(page) {
+    if (page.kind === "event") return page.event.name + (page.division ? " " + page.division : "") +
+      (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") + (page.leader ? ", leader " + page.leader.name : "");
+    if (page.kind === "highlight") return page.featured.name + " at " + page.event.name;
+    return "One list: " + page.rows.map(function (r) { return r.player.name; }).join(", ");
   }
 
   function checkIn() {
     var started = Date.now();
     dbg.nextAt = started + POLL_MS;
-    var fetching = mode === "server" ? ServerSource.fetchSnapshot({ fw: FIRMWARE }) : ScoreSource.fetchSnapshot();
+    var fetching = mode === "server" ? ServerSource.fetchSnapshot({ fw: FIRMWARE, query: screenReport() }) : ScoreSource.fetchSnapshot();
     fetching.then(function (snap) {
       dbg.lastMs = Date.now() - started;
       dbg.checkIns++;
@@ -124,9 +141,11 @@
 
   function tick() {
     state.frame++;
-    if (state.pages.length > 1 && Date.now() - state.pageStarted >= pageMs()) {
+    var now = Date.now();
+    if (state.pages.length > 1 && now - state.pageStarted >= pageMs()) {
       state.pageIndex = (state.pageIndex + 1) % state.pages.length;
-      state.pageStarted = Date.now();
+      /* Pages keep a fixed schedule (no drift, so the phone's mirror stays in step); after a long stall, start fresh. */
+      state.pageStarted = now - state.pageStarted >= 2 * pageMs() ? now : state.pageStarted + pageMs();
     }
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
@@ -234,12 +253,11 @@
     ]);
     var page = null;
     if (st.pageKey && state.snapshot) {
-      Screens.buildPages(state.snapshot, Screens.rowsPerPage(fb.height), "events").forEach(function (p) { if (p.key === st.pageKey) page = p; });
+      Screens.buildPages(state.snapshot, Screens.rowsPerPage(fb.height), st.layout).forEach(function (p) { if (p.key === st.pageKey) page = p; });
     }
     var what = st.screen === "loading" ? "loading screen" : st.screen === "off" ? "nothing (board off)"
       : st.screen === "idle" ? "idle screen (nobody followed is at a live event)"
-      : page ? page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
-        (page.leader ? ", leader " + page.leader.name : "") : st.pageKey;
+      : page ? describe(page) : st.pageKey;
     fillKv("dbg-page", [
       ["Layout", st.layout],
       ["Page", st.pageCount ? (st.pageIndex + 1) + " of " + st.pageCount : "none"],
@@ -255,8 +273,9 @@
     var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
     fillKv("dbg-board", [
       ["Software", FIRMWARE + " (browser version of the S3 code)"],
-      ["Layouts it has", "Scores (event pages), idle, loading"],
+      ["Layouts it has", "Scores, Highlights, One list, idle, loading"],
       ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
+      ["Demo mode", dbg.raw && dbg.raw.demo ? "on: made-up rounds" : "off", dbg.raw && dbg.raw.demo ? "warn" : ""],
       ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],
       ["Restarts", dbg.restarts + " (after " + RESTART_AFTER_FAILURES + " failed check-ins in a row)", dbg.restarts ? "warn" : ""],
       ["Color depth", BIT_DEPTH + " bits (" + (1 << Math.min(BIT_DEPTH, 5)) + " red/blue levels, " + (1 << BIT_DEPTH) + " green)"],
@@ -280,8 +299,7 @@
     var what = !state.snapshot ? "loading screen"
       : state.display && !state.display.on ? "nothing (board off)"
       : !page ? "idle screen (nobody followed is at a live event)"
-      : page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
-        (page.leader ? ", leader " + page.leader.name : "");
+      : describe(page);
     var left = page ? Math.max(0, Math.round((pageMs() - (Date.now() - state.pageStarted)) / 1000)) : 0;
     fillKv("dbg-page", [
       ["Layout", layout()],
@@ -330,7 +348,7 @@
     if (f.screen === "loading") Screens.drawLoading(ref);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {
-      var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), "events");
+      var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), py.status ? py.status.status.layout : "events");
       var p = pages[f.pageIndex];
       if (!p || p.key !== f.pageKey || pages.length !== f.pageCount) {
         py.compared++;

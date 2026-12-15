@@ -1,6 +1,6 @@
 # Board software (CircuitPython, Matrix Portal S3)
 
-The code that will run on the board. `board.html` in the repo root is the same software
+The code that will run on the board. `board-sim.html` in the repo root is the same software
 running in a browser ("web-v1"); this code must behave and draw exactly like it.
 
 Being built in steps:
@@ -9,13 +9,14 @@ Being built in steps:
 2. Screens (done): event pages, idle screen, loading screen: `lib/screens.py`, with a pixel-by-pixel test.
 3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
 4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
+5. Version 2 (done): every layout (Scores, Highlights, One list), page reports for the phone's live mirror, page timing that never drifts.
 
 ## Files
 
 - `lib/font3x5.py`: the 3x5 font. Generated from `js/font.js`; do not edit. After changing the
   font, run `node board/tools/make_font.js` from the repo root.
 - `lib/pixels.py`: drawing (pixels, rectangles, text) in the same way as `js/display.js`.
-- `lib/screens.py`: the Scores layout (event pages), idle and loading screens, from `js/screens.js`.
+- `lib/screens.py`: every layout (Scores event pages, Highlights, One list), idle and loading screens, from `js/screens.js`.
   A change to those screens in `js/screens.js` must be made here too.
 - `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
   failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
@@ -38,7 +39,7 @@ With the local server running (`cd server && npm run dev`):
 python3 board/tools/run_on_laptop.py --checkin 10
 ```
 
-Then open http://127.0.0.1:8766/board.html?source=python. The page shows the Python board's
+Then open http://127.0.0.1:8766/board-sim.html?source=python. The page shows the Python board's
 pixels, its debug information, and "Same as browser": how many of its frames are identical to
 what the browser code draws for the same data. `--checkin 10` checks in every 10 s instead of 60
 so changes show sooner. To watch failures and the restart after 5 in a row:
@@ -60,7 +61,7 @@ Written before the hardware arrived; not yet run on a Matrix Portal S3.
   panels swap red, green, blue).
 - Drawing speed: the serial console prints "draw ms" once a minute. Event pages draw once, but the
   idle animation redraws 10 times a second and may be too slow in pure Python.
-- Brightness: colors are scaled in software; very dim settings can go black (see board.html `?bits=`).
+- Brightness: colors are scaled in software; very dim settings can go black (see board-sim.html `?bits=`).
 - HTTPS to the Cloudflare server and the watchdog timeout.
 
 ## Test

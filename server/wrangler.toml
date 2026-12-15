@@ -25,3 +25,9 @@ DATA_SOURCE = "pdga"
 type = "Text"
 globs = ["**/*.html"]
 fallthrough = true
+
+# The board's drawing code, served as text to the phone page's live mirror (never run here).
+[[rules]]
+type = "Text"
+globs = ["**/js/font.js", "**/js/display.js", "**/js/screens.js", "**/js/board-mirror.js"]
+fallthrough = true

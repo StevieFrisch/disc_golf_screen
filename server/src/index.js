@@ -3,11 +3,16 @@
  *
  * Routes
  *   GET  /api/board                  the board's check-in. Header: Authorization: Bearer <BOARD_TOKEN>.
- *                                    Optional query: fw (board software version), rssi (Wi-Fi signal).
+ *                                    Optional query: fw (board software version), rssi (Wi-Fi signal),
+ *                                    page and age (page on screen, ms shown; for the live mirror).
  *                                    Returns { v, serverTime, source, display, snapshot }.
  *   GET  /s/<SETTINGS_TOKEN>         phone settings page (the secret link)
  *   GET  /s/<SETTINGS_TOKEN>/api/settings   settings, board status, source info
  *   PUT  /s/<SETTINGS_TOKEN>/api/settings   save settings (JSON body, partial is fine)
+ *   GET  /s/<SETTINGS_TOKEN>/api/lookup?pdga=<number>   look up a player by PDGA number (name, now or next event)
+ *   GET  /s/<SETTINGS_TOKEN>/api/view       live mirror: the board's reply plus where it last said it was
+ *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
+ *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
  *   POST /dev/tick, POST /dev/scenario?id=  local development only (DEV=1)
  *
  * Scheduled every minute: refresh() gets new scores from the data source and saves them.
@@ -19,6 +24,21 @@ import { getValue, putValue } from "./store.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
+import fontJs from "../../js/font.js";
+import displayJs from "../../js/display.js";
+import screensJs from "../../js/screens.js";
+import mirrorJs from "../../js/board-mirror.js";
+import mirrorHtml from "./mirror.html";
+
+/* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
+const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "mirror.js": mirrorJs };
+
+const PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-robots-tag": "noindex"
+};
 
 const ONLINE_SECONDS = 180;
 
@@ -54,15 +74,37 @@ async function loadSettings(env) {
   return saved ? cleanSettings(saved, defaults) : defaults;
 }
 
-async function refresh(env) {
-  const snapshot = await sourceFor(env).refresh(env, await loadSettings(env));
+/* Demo mode swaps the real source for the made-up sample rounds. */
+function activeSource(env, settings) {
+  return settings.demo ? sample : sourceFor(env);
+}
+
+async function refresh(env, settings) {
+  settings = settings || (await loadSettings(env));
+  const source = activeSource(env, settings);
+  let snapshot = await source.refresh(env, settings);
+  /* Demo never runs out: when every sample event has finished, start the sample rounds again. */
+  if (settings.demo && !snapshot.events.some((e) => e.status === "live")) {
+    await sample.setScenario(env, sample.scenarios[0].id);
+    snapshot = await sample.refresh(env, settings);
+  }
+  snapshot = { ...snapshot, source: source.name };
   await putValue(env, "snapshot", snapshot);
   return snapshot;
 }
 
-/* Only the friend's active players go to the board (saved but inactive ones stay off it). */
+/* The saved snapshot, or a fresh one if it came from the other source (demo was just switched). */
+async function currentSnapshot(env, settings) {
+  const saved = await getValue(env, "snapshot");
+  if (saved && saved.source === activeSource(env, settings).name) return saved;
+  return refresh(env, settings);
+}
+
+/* Only the friend's active players go to the board (saved but inactive ones stay off it).
+   In demo mode the board shows every made-up sample player. */
 function forBoard(snapshot, settings) {
   const ids = new Set(settings.favorites.filter((f) => f.active !== false).map((f) => f.id));
+  if (settings.demo) return { updatedAt: snapshot.updatedAt, events: snapshot.events, players: snapshot.players };
   return {
     updatedAt: snapshot.updatedAt,
     events: snapshot.events,
@@ -83,22 +125,103 @@ async function handleBoard(request, env, url) {
   }
   const now = new Date();
   const settings = await loadSettings(env);
-  const snapshot = (await getValue(env, "snapshot")) || (await refresh(env));
+  const snapshot = await currentSnapshot(env, settings);
 
+  /* What the board reports about itself; page and age let the phone's live mirror follow it. */
   const rssi = Number(url.searchParams.get("rssi"));
+  const age = Number(url.searchParams.get("age"));
   await putValue(env, "board_status", {
     lastSeen: now.toISOString(),
     fw: (url.searchParams.get("fw") || "").slice(0, 20) || null,
-    rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null
+    rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
+    page: (url.searchParams.get("page") || "").slice(0, 120) || null,
+    pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   });
 
-  return json({
+  return json(boardReply(env, settings, snapshot, now), 200, CORS);
+}
+
+/* The board's reply; the phone's live mirror gets the same. */
+function boardReply(env, settings, snapshot, now) {
+  return {
     v: 1,
     serverTime: now.toISOString(),
-    source: sourceFor(env).name,
+    source: activeSource(env, settings).name,
+    demo: settings.demo,
     display: displayFor(settings, now),
     snapshot: forBoard(snapshot, settings)
-  }, 200, CORS);
+  };
+}
+
+/*
+ * For each saved player: the name to show (PDGA's once a lookup has found it, else the typed one)
+ * and the event they are playing now or next. From the real source's lookups plus the board data.
+ */
+const LOOKUPS_PER_HOUR = 30;
+
+function todayUtc(now) {
+  return now.toISOString().slice(0, 10);
+}
+
+/* "Playing now" and "next" from a player's events (PDGA lookups) and the live board data. */
+export function nowAndNext(id, events, snapshot, today) {
+  const live = {};
+  ((snapshot && snapshot.events) || []).forEach((e) => { if (e.status === "live") live[e.id] = e; });
+  const onBoard = ((snapshot && snapshot.players) || []).find((p) => String(p.id) === String(id) && live[p.eventId]);
+  let now = null;
+  if (onBoard) {
+    const ev = live[onBoard.eventId];
+    now = { event: ev.name, round: ev.roundLabel || (ev.round ? "round " + ev.round : null), status: onBoard.status || null };
+  } else {
+    const e = (events || []).find((x) => x.start <= today && (x.end || x.start) >= today);
+    if (e) now = { event: e.name, round: null, status: null };
+  }
+  const upcoming = (events || []).filter((x) => x.start > today).sort((a, b) => a.start.localeCompare(b.start))[0];
+  return { now, next: upcoming ? { event: upcoming.name, start: upcoming.start } : null };
+}
+
+async function playersPayload(env, settings, now) {
+  const real = sourceFor(env);
+  const info = real.playerInfo ? await real.playerInfo(env) : {};
+  const snapshot = await getValue(env, "snapshot");
+  const today = todayUtc(now);
+  return settings.favorites.map((f) => {
+    const i = info[f.id] || {};
+    return {
+      id: f.id,
+      name: i.name || f.name || "Player " + f.id,
+      fromPdga: Boolean(i.name),
+      division: i.division || null,
+      looked: Boolean(i.checkedAt),
+      ...nowAndNext(f.id, i.events, snapshot && snapshot.source === real.name ? snapshot : null, today)
+    };
+  });
+}
+
+/* At most LOOKUPS_PER_HOUR phone lookups, so a stuck page can never flood PDGA. */
+async function allowLookup(env, now) {
+  const hour = now.toISOString().slice(0, 13);
+  const used = (await getValue(env, "lookup_count")) || {};
+  const count = used.hour === hour ? used.count : 0;
+  if (count >= LOOKUPS_PER_HOUR) return false;
+  await putValue(env, "lookup_count", { hour, count: count + 1 });
+  return true;
+}
+
+async function handleLookup(env, url) {
+  const id = (url.searchParams.get("pdga") || "").trim();
+  if (!/^\d{1,9}$/.test(id)) return json({ error: "Enter the player's PDGA number (digits only)." }, 400);
+  const source = sourceFor(env);
+  if (!source.lookUpOne) return json({ error: "Looking up players needs the PDGA connection." }, 400);
+  const now = new Date();
+  if (!(await allowLookup(env, now))) return json({ error: "Too many lookups this hour. Try again later." }, 429);
+  try {
+    const found = await source.lookUpOne(env, id);
+    return json({ id, found: found.found, name: found.name, division: found.division, ...nowAndNext(id, found.events, null, todayUtc(now)) });
+  } catch (err) {
+    console.warn("lookup failed:", err.message);
+    return json({ error: "PDGA did not answer. Try again in a minute." }, 502);
+  }
 }
 
 async function settingsPayload(env) {
@@ -109,6 +232,8 @@ async function settingsPayload(env) {
     settings,
     status: boardStatus(await getValue(env, "board_status"), now),
     source: source.name,
+    showing: activeSource(env, settings).name,
+    players: await playersPayload(env, settings, now),
     roster: source.roster,
     options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS },
     display: displayFor(settings, now)
@@ -121,14 +246,13 @@ async function handleSettings(request, env, url, token) {
 
   if (rest === "" || rest === "/") {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-    return new Response(settingsHtml, {
-      headers: {
-        "content-type": "text/html; charset=utf-8",
-        "cache-control": "no-store",
-        "referrer-policy": "no-referrer",
-        "x-robots-tag": "noindex"
-      }
-    });
+    return new Response(settingsHtml, { headers: PAGE_HEADERS });
+  }
+
+  /* Full-size live mirror of the real board, with what it received. */
+  if (rest === "/board") {
+    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    return new Response(mirrorHtml, { headers: PAGE_HEADERS });
   }
 
   if (rest === "/api/settings") {
@@ -140,11 +264,39 @@ async function handleSettings(request, env, url, token) {
       } catch (e) {
         return json({ error: "Settings must be JSON." }, 400);
       }
-      const saved = cleanSettings(input, await loadSettings(env));
+      const before = await loadSettings(env);
+      const saved = cleanSettings(input, before);
       await putValue(env, "settings", saved);
+      /* Switching demo mode changes the data source: get fresh scores now, not at the next minute. */
+      if (saved.demo !== before.demo) await refresh(env, saved);
       return json(await settingsPayload(env));
     }
     return json({ error: "Method not allowed" }, 405);
+  }
+
+  if (rest === "/api/lookup") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return handleLookup(env, url);
+  }
+
+  /* Live mirror: what the board gets at its next check-in, plus where the board last said it was. */
+  if (rest === "/api/view") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    const now = new Date();
+    const settings = await loadSettings(env);
+    const snapshot = await currentSnapshot(env, settings);
+    return json({
+      ...boardReply(env, settings, snapshot, now),
+      status: boardStatus(await getValue(env, "board_status"), now)
+    });
+  }
+
+  /* The board's own drawing code, so the phone draws exactly what the board shows. */
+  const asset = rest.match(/^\/js\/([a-z-]+\.js)$/);
+  if (asset && MIRROR_JS[asset[1]]) {
+    return new Response(MIRROR_JS[asset[1]], {
+      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" }
+    });
   }
   return new Response("Not found", { status: 404 });
 }
