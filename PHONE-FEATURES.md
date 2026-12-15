@@ -45,6 +45,62 @@ Built as designed. Extra safeguard: at most 30 lookups an hour, so a stuck page 
 Data available for this (private player events data): firstName, lastName, pdgaNum, division,
 averageRoundRating, and per event: officialName, tier, startDate, endDate, city, state, country.
 
+## Feature 2: the tabbed phone page (owner's spec, 2026-12-15; step 1 built, not deployed)
+
+The page is split into tabs, switched from a floating tab bar at the bottom of the screen.
+
+Board Home tab (the live board):
+- The live board (mirror).
+- First section: the active board state, a multiple choice checklist with the names of the
+  possible board states.
+- Second section: visual settings: brightness, and seconds per page (for anything with several
+  pages).
+- Third section: quiet hours, everything the current page offers.
+
+Idle tab:
+- Choose the active idle screen. First new one: Conway's Game of Life; more later, once the core
+  is done.
+
+Disc Golf tab:
+- Top: layout options. One layout while a followed, on-board player has an active round; one
+  between rounds; one when all rounds are finished (statistics or the idle screen). For both
+  changes there is an optional cooldown in minutes, during which the board keeps showing the
+  leaderboard with the finished scores.
+- Second: followed players, split by tag. Each player shows name, PDGA number, and tag name and
+  color, with a show/hide on board switch. Each tag header can show or hide the whole tag. At the
+  top, search a PDGA number to add a player; a popup card shows the player's data, with a tag
+  choice and "show on board" (on by default).
+- Third: tag settings: add tags with a name and a color. No two tags may share a color.
+- Last: credit to the PDGA for the API.
+
+Decided (2026-12-15):
+- Board state: exactly one at a time, shown all the time: Disc golf, Idle, Off. Disc golf decides
+  for itself what to show between and after rounds (Disc Golf tab). Idle shows the screen chosen
+  on the Idle tab. Off keeps the panels dark (besides quiet hours).
+- Tag colors: chosen from 10 colors that look distinct on the panels; a color another tag uses is
+  greyed out, so at most 10 tags.
+- Kept from today's page: demo mode and patch notes on Board Home; the "Playing now / Next" line
+  on player rows (besides name, PDGA number and tag); the board status line on every tab.
+- Player search: use the PDGA REST API. The owner stores the PDGA login on the server himself
+  with one `wrangler secret put` command (it never passes through Claude or the repo). Until then
+  search keeps using the live data.
+- "Statistics" after all rounds: a final results page from data the server already has (final
+  place, total, each round, best round). No new PDGA calls.
+- Build order: (1) tab bar, with Board Home and Disc Golf holding today's controls plus board
+  state, tag colors, hide/show per tag, PDGA number on rows and the popup card; (2) the new board
+  behavior (layouts between and after rounds, cooldowns, final results page); (3) Game of Life
+  on the Idle tab; (4) REST API search once the login is stored.
+
+Step 1 built (2026-12-15): tab bar (Board, Idle, Disc golf; arrow keys move between tabs, the
+address remembers the tab). Board: live board, board state (Disc golf, Idle, Off; settings
+`state`, Idle sends the board no rounds so it shows its idle screen, Off turns the panels off),
+demo mode, brightness, seconds per page, quiet hours, patch notes. Idle: today's disc and basket
+as the only choice, with a note that Game of Life is coming. Disc golf: layout during a round,
+search by PDGA number opening a popup card (player data, tag, show on board on by default),
+players by tag with PDGA number, tag color and name, now or next event, on board switch, tag
+menu and Remove; an "All on board" box per tag (mixed when some are on); tags with one of 10
+colors (`TAG_COLORS`, unique, colors in use greyed out, so at most 10 tags); PDGA credit.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

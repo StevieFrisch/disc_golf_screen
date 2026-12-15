@@ -155,7 +155,8 @@
           ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"]
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
-          ["Board", d.on ? "on" : "off (quiet hours)", d.on ? "ok" : "warn"],
+          ["Board state", { golf: "Disc golf", idle: "Idle (idle screen all the time)", off: "Off" }[d.state] || "Disc golf", d.state === "off" ? "warn" : ""],
+          ["Board", d.on ? "on" : d.state === "off" ? "off (board state)" : "off (quiet hours)", d.on ? "ok" : "warn"],
           ["Brightness", Math.round(d.brightness * 100) + "%"],
           ["Seconds per page", d.pageSeconds + " s"],
           ["Layout", LAYOUT_NAMES[d.layout] || d.layout],
@@ -191,8 +192,8 @@
       var lastScreen = "";
       function onFrame(info) {
         var d = info.view.display, line;
-        if (info.screen === "off") line = "Off for quiet hours";
-        else if (info.screen === "idle") line = "No live rounds: the idle screen";
+        if (info.screen === "off") line = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
+        else if (info.screen === "idle") line = d.state === "idle" ? "The idle screen (board state: Idle)" : "No live rounds: the idle screen";
         else line = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (line !== lastLine) {
           lastLine = line;

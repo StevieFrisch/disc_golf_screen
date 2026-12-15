@@ -11,13 +11,30 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
-const MAX_TAGS = 12;
+
+/* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
+export const TAG_COLORS = [
+  { id: "green", name: "Green", hex: "#22c55e" },
+  { id: "blue", name: "Blue", hex: "#3b82f6" },
+  { id: "amber", name: "Amber", hex: "#ffc400" },
+  { id: "red", name: "Red", hex: "#ff3b30" },
+  { id: "purple", name: "Purple", hex: "#a855f7" },
+  { id: "cyan", name: "Cyan", hex: "#22d3ee" },
+  { id: "orange", name: "Orange", hex: "#ff8c1a" },
+  { id: "pink", name: "Pink", hex: "#f472b6" },
+  { id: "lime", name: "Lime", hex: "#a3e635" },
+  { id: "white", name: "White", hex: "#e5e7eb" }
+];
+const MAX_TAGS = TAG_COLORS.length;
+
+/* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time, or nothing. */
+export const BOARD_STATES = ["golf", "idle", "off"];
 
 /* His own tags for grouping players (one per player), in his order. These three to start. */
 export const DEFAULT_TAGS = [
-  { id: "close", name: "Close friends" },
-  { id: "friends", name: "Friends" },
-  { id: "pros", name: "Other pros" }
+  { id: "close", name: "Close friends", color: "green" },
+  { id: "friends", name: "Friends", color: "blue" },
+  { id: "pros", name: "Other pros", color: "amber" }
 ];
 const DIM_BRIGHTNESS = 10;
 
@@ -29,6 +46,7 @@ export function defaultSettings(roster) {
     brightness: 70,
     pageSeconds: 8,
     layout: "events",
+    state: "golf",
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -67,7 +85,7 @@ export function cleanSettings(input, current) {
   if (Array.isArray(input.tags)) {
     const seen = new Set();
     const tags = input.tags
-      .map((t) => ({ id: cleanText(t && t.id, 20), name: cleanText(t && t.name, 24) }))
+      .map((t) => ({ id: cleanText(t && t.id, 20), name: cleanText(t && t.name, 24), color: cleanText(t && t.color, 12) }))
       .filter((t) => /^[a-z0-9-]{1,20}$/.test(t.id) && t.name && !seen.has(t.id) && seen.add(t.id))
       .slice(0, MAX_TAGS);
     if (tags.length) out.tags = tags;  // at least one tag always stays
@@ -81,12 +99,25 @@ export function cleanSettings(input, current) {
   }
   /* Every player has exactly one tag that exists; anyone else goes to the first tag. */
   if (!Array.isArray(out.tags) || !out.tags.length) out.tags = DEFAULT_TAGS.map((t) => ({ ...t }));
+  /* Every tag has its own color: a missing, unknown or taken color becomes the first free one. */
+  const used = new Set();
+  const colorIds = TAG_COLORS.map((c) => c.id);
+  out.tags = out.tags.map((t) => {
+    const fallback = (DEFAULT_TAGS.find((d) => d.id === t.id) || {}).color;
+    let color = colorIds.includes(t.color) && !used.has(t.color) ? t.color
+      : fallback && !used.has(fallback) && !out.tags.some((o) => o !== t && o.color === fallback) ? fallback
+      : colorIds.find((c) => !used.has(c) && !out.tags.some((o) => o !== t && o.color === c));
+    if (!color) color = colorIds.find((c) => !used.has(c));
+    used.add(color);
+    return { ...t, color };
+  });
   const tagIds = new Set(out.tags.map((t) => t.id));
   out.favorites = out.favorites.map((f) => ({ ...f, tag: tagIds.has(f.tag) ? f.tag : out.tags[0].id }));
   if ("brightness" in input) out.brightness = clampInt(input.brightness, 10, 100, base.brightness);
   if ("pageSeconds" in input && PAGE_SECONDS.includes(Number(input.pageSeconds))) out.pageSeconds = Number(input.pageSeconds);
   if ("layout" in input && LAYOUTS.includes(input.layout)) out.layout = input.layout;
   if ("demo" in input) out.demo = input.demo === true;
+  if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);
@@ -126,7 +157,8 @@ export function displayFor(settings, now) {
   let brightness = settings.brightness;
   if (quiet && settings.quiet.mode === "dim") brightness = Math.min(brightness, DIM_BRIGHTNESS);
   return {
-    on: !(quiet && settings.quiet.mode === "off"),
+    on: settings.state !== "off" && !(quiet && settings.quiet.mode === "off"),
+    state: settings.state || "golf",
     brightness: brightness / 100,
     pageSeconds: settings.pageSeconds,
     layout: settings.layout,

@@ -17,6 +17,7 @@
       --ok: #7bd88f;
       --bad: #ff7a7a;
       --radius: 12px;
+      --tabbar: 64px;
     }
     * { box-sizing: border-box; }
     html { -webkit-text-size-adjust: 100%; }
@@ -29,12 +30,13 @@
     main {
       max-width: 560px;
       margin: 0 auto;
-      padding: 20px 16px calc(40px + env(safe-area-inset-bottom));
+      padding: 20px 16px calc(var(--tabbar) + 56px + env(safe-area-inset-bottom));
     }
     h1 { font-size: 1.5rem; margin: 0 0 6px; }
     h2 { font-size: 1.05rem; margin: 0 0 12px; }
     p { margin: 0 0 10px; }
     .muted { color: var(--muted); font-size: 0.92rem; }
+    .sr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     .status {
       display: inline-flex; align-items: center; gap: 8px;
@@ -53,38 +55,93 @@
       background: var(--card); border: 1px solid var(--line);
       border-radius: var(--radius); padding: 16px; margin-top: 16px;
     }
+    [role="tabpanel"]:focus { outline: none; }
+    h2[tabindex]:focus { outline: none; }
+    [role="tabpanel"][hidden] { display: none; }
 
-    .group-title { font-size: 0.95rem; margin: 14px 0 4px; display: flex; gap: 8px; align-items: baseline; }
-    .group-title:first-child { margin-top: 0; }
-    .group-title span { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
-    .sub { font-size: 0.95rem; margin: 18px 0 10px; }
-    .players { list-style: none; margin: 0 0 8px; padding: 0; }
+    /* ---------- floating tab bar ---------- */
+    .tabbar {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(10px + env(safe-area-inset-bottom));
+      width: min(528px, calc(100% - 24px)); height: var(--tabbar);
+      display: flex; gap: 4px; padding: 6px;
+      background: rgba(34, 37, 43, 0.96); border: 1px solid var(--line); border-radius: 18px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+      z-index: 10;
+    }
+    .tabbar button {
+      flex: 1; min-height: 0; height: 100%; padding: 0 6px;
+      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.92rem;
+      border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    }
+    .tabbar button[aria-selected="true"] { background: #33373e; color: var(--text); }
+    .tabbar button[aria-selected="true"] .tab-mark { background: var(--accent); }
+    .tab-mark { width: 18px; height: 3px; border-radius: 2px; background: transparent; }
+
+    /* ---------- players ---------- */
+    .tag-group { margin-top: 14px; }
+    .tag-head {
+      display: flex; align-items: center; gap: 10px;
+      padding: 6px 0; border-bottom: 1px solid var(--line);
+    }
+    .tag-head h3 { font-size: 0.98rem; margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+    .tag-head h3 span.count { color: var(--muted); font-weight: 400; font-size: 0.85rem; white-space: nowrap; }
+    .swatch-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
+    .players { list-style: none; margin: 0; padding: 0; }
     .players li {
       display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
       padding: 10px 0; border-bottom: 1px solid var(--line);
     }
-    .players .tools { display: flex; gap: 8px; width: 100%; }
-    .players .tools select { flex: 1; min-width: 0; }
-    .players .live { color: var(--ok); }
-    .found { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 0 0 12px; }
-    .found-name { font-weight: 600; margin: 0 0 2px; overflow-wrap: anywhere; }
-    .found-name:focus { outline: none; }
-    .tags { list-style: none; margin: 0 0 12px; padding: 0; }
-    .tags li { padding: 10px 0; border-bottom: 1px solid var(--line); }
-    .tags .tag-row { display: flex; gap: 8px; align-items: center; }
-    .tags .tag-row input { flex: 1; min-width: 0; }
-    .tags .tag-row button { padding: 6px 10px; }
-    .tags .tag-row button.arrow { width: 44px; padding: 0; font-size: 1.1rem; }
-    .tags .move { margin-top: 10px; }
-    .tags .count-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
     .players .who { flex: 1; min-width: 0; }
     .players .who strong { display: block; overflow-wrap: anywhere; }
-    .players .who span { color: var(--muted); font-size: 0.85rem; }
-    .empty { color: var(--muted); padding: 4px 0 12px; }
-    .count { font-size: 0.92rem; margin: 0 0 10px; }
+    .players .who > span { display: block; color: var(--muted); font-size: 0.85rem; }
+    .players .who .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .players .who .live { color: var(--ok); }
+    .players .tools { display: flex; gap: 8px; width: 100%; }
+    .players .tools select { flex: 1; min-width: 0; }
     .players li.off .who strong { color: var(--muted); }
+    .empty { color: var(--muted); padding: 4px 0 12px; }
+    .count { font-size: 0.92rem; margin: 12px 0 0; }
     .onboard { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--text); font-size: 0.92rem; white-space: nowrap; }
     .onboard input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+
+    /* ---------- popup card ---------- */
+    dialog {
+      width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px);
+      background: var(--card); color: var(--text);
+      border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+    }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    .card-name { font-size: 1.15rem; font-weight: 700; margin: 0 0 4px; overflow-wrap: anywhere; }
+    .card-name:focus { outline: none; }
+    .card-facts { margin: 0 0 14px; }
+    .card-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+
+    /* ---------- tags ---------- */
+    .tags { list-style: none; margin: 0 0 12px; padding: 0; }
+    .tags li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .tags .tag-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .tags .tag-row input { flex: 1 1 170px; min-width: 0; }
+    .tags .tag-row .tag-tools { display: flex; gap: 8px; margin-left: auto; }
+    .tags .tag-row button { padding: 6px 10px; }
+    .tags .tag-row button.arrow { width: 44px; padding: 0; font-size: 1.1rem; }
+    .tags .tag-row button.color { width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
+    .tags .tag-row button.color .swatch-dot { width: 20px; height: 20px; }
+    .tags .move { margin-top: 10px; }
+    .tags .count-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; }
+    .swatches legend { font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; padding: 0; width: 100%; }
+    .swatches label { position: relative; width: 40px; height: 40px; margin: 0; cursor: pointer; }
+    .swatches input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .swatches .chip {
+      display: block; width: 40px; height: 40px; border-radius: 50%;
+      border: 3px solid transparent; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.25);
+    }
+    .swatches input:checked + .chip { border-color: var(--text); }
+    .swatches input:focus-visible + .chip { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .swatches input:disabled + .chip { opacity: 0.18; }
+    .swatches input:disabled { cursor: not-allowed; }
 
     label { display: block; font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; }
     .field { margin-bottom: 14px; }
@@ -109,12 +166,12 @@
       border: 1px solid #4a4f57; font-weight: 500; padding: 6px 12px;
     }
     button:disabled { opacity: 0.5; cursor: default; }
-    :is(button, input, select, a):focus-visible {
+    :is(button, input, select, a, summary):focus-visible {
       outline: 3px solid var(--accent); outline-offset: 2px;
     }
 
     .check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); margin: 0 0 8px; }
-    .check input { width: 22px; height: 22px; accent-color: var(--accent); }
+    .check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
     fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
     legend { font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
     .choices { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -124,14 +181,24 @@
       border: 1px solid #4a4f57; border-radius: 8px;
     }
     .choices input { accent-color: var(--accent); width: 18px; height: 18px; }
+    .options { display: grid; gap: 8px; }
+    .options label {
+      display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px;
+      color: var(--text); border: 1px solid #4a4f57; border-radius: 10px; cursor: pointer;
+    }
+    .options label:has(input:checked) { border-color: var(--accent); background: #2b2a22; }
+    .options input { accent-color: var(--accent); width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+    .options strong { display: block; }
+    .options span span { display: block; color: var(--muted); font-size: 0.88rem; }
     .value { color: var(--text); font-variant-numeric: tabular-nums; }
     .quiet-times[hidden] { display: none; }
 
     .saved {
-      position: sticky; bottom: calc(12px + env(safe-area-inset-bottom));
-      margin: 16px auto 0; width: fit-content; max-width: 100%;
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(var(--tabbar) + 20px + env(safe-area-inset-bottom));
+      width: max-content; max-width: calc(100% - 32px);
       background: #2b2f36; border: 1px solid var(--line); border-radius: 999px;
-      padding: 8px 14px; font-size: 0.9rem; min-height: 1em;
+      padding: 8px 14px; font-size: 0.9rem; z-index: 11; margin: 0;
     }
     .saved:empty { visibility: hidden; }
     .saved.error { color: var(--bad); border-color: #6b3434; }
@@ -144,159 +211,220 @@
     .switch-note { margin: -4px 0 0 32px; }
 
     a { color: #8fb6ff; }
+    .attribution p { font-size: 0.92rem; }
     .note-title { font-size: 0.98rem; margin: 0 0 2px; overflow-wrap: anywhere; }
     .note-date { margin: 0 0 6px; }
     .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
     details summary { cursor: pointer; padding: 10px 0; color: var(--text); }
     details .note-item { padding-top: 8px; border-top: 1px solid var(--line); }
-    .attribution p { font-size: 0.92rem; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Scoreboard settings</h1>
+    <h1>Scoreboard</h1>
     <p class="status" id="board-status"><span class="dot" aria-hidden="true"></span><span>Loading...</span></p>
     <p class="banner" id="sample-banner" hidden>Showing made-up sample players until the PDGA connection is set up.</p>
 
-    <section aria-labelledby="now-title">
-      <h2 id="now-title">Board now <span class="badge" id="demo-badge" hidden>DEMO</span></h2>
-      <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
-      <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
-      <p class="muted" id="mirror-note"></p>
-      <p><a id="mirror-link" href="#">Full-size mirror with details</a></p>
-      <label class="check"><input type="checkbox" id="demo"> Demo mode</label>
-      <p class="muted switch-note">The board shows made-up rounds instead of real scores: for the off-season or to show it off. Your saved players are kept.</p>
-    </section>
+    <!-- ================= Board Home ================= -->
+    <div role="tabpanel" id="panel-board" aria-labelledby="tab-board" tabindex="-1">
+      <section aria-labelledby="now-title">
+        <h2 id="now-title">Board now <span class="badge" id="demo-badge" hidden>DEMO</span></h2>
+        <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
+        <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
+        <p class="muted" id="mirror-note"></p>
+        <p><a id="mirror-link" href="#">Full-size mirror with details</a></p>
+      </section>
 
-    <section aria-labelledby="fav-title">
-      <h2 id="fav-title">Players</h2>
-      <p class="muted">Your saved players, grouped by tag. Turn on <strong>On board</strong> for the ones the board should show right now; the rest stay saved for later.</p>
-      <p class="count" id="active-count" aria-live="polite"></p>
-      <div id="favorites"></div>
-      <form id="add-form" novalidate>
-        <h3 class="sub">Add a player</h3>
-        <div id="add-sample" hidden>
-          <div class="field">
-            <label for="sample-pick">Sample player</label>
-            <select id="sample-pick"></select>
-          </div>
-        </div>
-        <div id="add-pdga" hidden>
-          <div class="row">
-            <div class="field">
-              <label for="pdga-number">PDGA number</label>
-              <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="9">
-            </div>
-            <button type="button" id="lookup">Look up</button>
-          </div>
-        </div>
-        <div class="found" id="found" hidden>
-          <p class="found-name" id="found-name" tabindex="-1"></p>
-          <p class="muted" id="found-line"></p>
-          <div class="field" id="found-name-field" hidden>
-            <label for="pdga-name">Name to show</label>
-            <input type="text" id="pdga-name" autocomplete="off" maxlength="40">
-          </div>
-        </div>
-        <div id="add-finish" hidden>
-          <div class="row">
-            <div class="field">
-              <label for="add-tag">Tag</label>
-              <select id="add-tag"></select>
-            </div>
-            <button type="submit" id="add-button">Add</button>
-            <button type="button" class="secondary" id="add-cancel">Cancel</button>
-          </div>
-        </div>
-        <p class="muted" id="add-error" role="alert"></p>
-      </form>
-    </section>
+      <section aria-labelledby="state-title">
+        <h2 id="state-title">What the board shows</h2>
+        <fieldset>
+          <legend class="sr-legend">Board state</legend>
+          <div class="options" id="states"></div>
+        </fieldset>
+        <label class="check" style="margin-top: 12px"><input type="checkbox" id="demo"> Demo mode</label>
+        <p class="muted switch-note">Disc golf shows made-up rounds instead of real scores: for the off-season or to show it off. Your saved players are kept.</p>
+      </section>
 
-    <section aria-labelledby="tags-title">
-      <h2 id="tags-title" tabindex="-1">Tags</h2>
-      <p class="muted">Group your players. Every player has one tag. Rename a tag by editing its name.</p>
-      <ul class="tags" id="tags"></ul>
-      <form id="tag-form" class="row" novalidate>
+      <section aria-labelledby="display-title">
+        <h2 id="display-title">Display</h2>
         <div class="field">
-          <label for="new-tag">New tag</label>
-          <input type="text" id="new-tag" autocomplete="off" maxlength="24">
+          <label for="brightness">Brightness <span class="value" id="brightness-value"></span></label>
+          <input type="range" id="brightness" min="10" max="100" step="5">
         </div>
-        <button type="submit">Add tag</button>
-      </form>
-      <p class="muted" id="tag-error" role="alert"></p>
-    </section>
+        <div class="field">
+          <label for="page-seconds">Seconds per page (when there are several pages)</label>
+          <select id="page-seconds"></select>
+        </div>
+      </section>
 
-    <section aria-labelledby="display-title">
-      <h2 id="display-title">Display</h2>
-      <div class="field">
-        <label for="brightness">Brightness <span class="value" id="brightness-value"></span></label>
-        <input type="range" id="brightness" min="10" max="100" step="5">
-      </div>
-      <div class="field">
-        <label for="page-seconds">Seconds per page</label>
-        <select id="page-seconds"></select>
-      </div>
-      <div class="field">
-        <label for="layout">Board layout</label>
-        <select id="layout"></select>
-      </div>
-    </section>
-
-    <section aria-labelledby="quiet-title">
-      <h2 id="quiet-title">Quiet hours</h2>
-      <label class="check"><input type="checkbox" id="quiet-enabled"> Dim or turn off the board overnight</label>
-      <div class="quiet-times" id="quiet-times">
-        <div class="row field">
-          <div class="field">
-            <label for="quiet-start">From</label>
-            <input type="time" id="quiet-start">
+      <section aria-labelledby="quiet-title">
+        <h2 id="quiet-title">Quiet hours</h2>
+        <label class="check"><input type="checkbox" id="quiet-enabled"> Dim or turn off the board overnight</label>
+        <div class="quiet-times" id="quiet-times">
+          <div class="row field">
+            <div class="field">
+              <label for="quiet-start">From</label>
+              <input type="time" id="quiet-start">
+            </div>
+            <div class="field">
+              <label for="quiet-end">Until</label>
+              <input type="time" id="quiet-end">
+            </div>
           </div>
+          <fieldset class="field">
+            <legend>During quiet hours</legend>
+            <div class="choices">
+              <label><input type="radio" name="quiet-mode" value="dim"> Dim</label>
+              <label><input type="radio" name="quiet-mode" value="off"> Turn off</label>
+            </div>
+          </fieldset>
           <div class="field">
-            <label for="quiet-end">Until</label>
-            <input type="time" id="quiet-end">
+            <label for="time-zone">Time zone</label>
+            <select id="time-zone"></select>
           </div>
         </div>
-        <fieldset class="field">
-          <legend>During quiet hours</legend>
-          <div class="choices">
-            <label><input type="radio" name="quiet-mode" value="dim"> Dim</label>
-            <label><input type="radio" name="quiet-mode" value="off"> Turn off</label>
+      </section>
+
+      <section aria-labelledby="notes-title" id="notes-section" hidden>
+        <h2 id="notes-title">Board updates</h2>
+        <div id="notes-latest"></div>
+        <details id="notes-earlier" hidden>
+          <summary>Earlier updates</summary>
+          <div id="notes-list"></div>
+        </details>
+      </section>
+    </div>
+
+    <!-- ================= Idle ================= -->
+    <div role="tabpanel" id="panel-idle" aria-labelledby="tab-idle" tabindex="-1" hidden>
+      <section aria-labelledby="idle-title">
+        <h2 id="idle-title">Idle screen</h2>
+        <p class="muted">What the board shows when its state is Idle, and when Disc golf has nothing live to show.</p>
+        <fieldset>
+          <legend class="sr-legend">Idle screen</legend>
+          <div class="options">
+            <label><input type="radio" name="idle-screen" value="basket" checked> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
           </div>
         </fieldset>
+        <p class="muted" style="margin-top: 12px">More idle screens are coming, starting with Conway's Game of Life.</p>
+      </section>
+    </div>
+
+    <!-- ================= Disc Golf ================= -->
+    <div role="tabpanel" id="panel-golf" aria-labelledby="tab-golf" tabindex="-1" hidden>
+      <section aria-labelledby="layout-title">
+        <h2 id="layout-title">Layout</h2>
         <div class="field">
-          <label for="time-zone">Time zone</label>
-          <select id="time-zone"></select>
+          <label for="layout">During a round</label>
+          <select id="layout"></select>
         </div>
-      </div>
-    </section>
+        <p class="muted">Choices for between rounds and after the last round (with a cooldown) are coming next.</p>
+      </section>
 
-    <section aria-labelledby="notes-title" id="notes-section" hidden>
-      <h2 id="notes-title">Board updates</h2>
-      <div id="notes-latest"></div>
-      <details id="notes-earlier" hidden>
-        <summary>Earlier updates</summary>
-        <div id="notes-list"></div>
-      </details>
-    </section>
+      <section aria-labelledby="fav-title">
+        <h2 id="fav-title" tabindex="-1">Players</h2>
+        <form id="search-form" novalidate>
+          <div id="add-pdga" hidden>
+            <div class="row">
+              <div class="field">
+                <label for="pdga-number">Add a player by PDGA number</label>
+                <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="9">
+              </div>
+              <button type="submit" id="lookup">Search</button>
+            </div>
+          </div>
+          <div id="add-sample" hidden>
+            <div class="row">
+              <div class="field">
+                <label for="sample-pick">Add a sample player</label>
+                <select id="sample-pick"></select>
+              </div>
+              <button type="submit" id="sample-choose">Choose</button>
+            </div>
+          </div>
+          <p class="muted" id="add-error" role="alert"></p>
+        </form>
+        <p class="count" id="active-count" aria-live="polite"></p>
+        <div id="favorites"></div>
+      </section>
 
-    <section class="attribution" aria-labelledby="data-title">
-      <h2 id="data-title">About the data</h2>
-      <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
-      <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
-      <p class="muted">This is a personal project and is not made or endorsed by the PDGA.</p>
-    </section>
+      <section aria-labelledby="tags-title">
+        <h2 id="tags-title" tabindex="-1">Tags</h2>
+        <p class="muted">Group your players. Every player has one tag, and every tag its own color. Rename a tag by editing its name.</p>
+        <ul class="tags" id="tags"></ul>
+        <form id="tag-form" novalidate>
+          <div class="field">
+            <label for="new-tag">New tag</label>
+            <input type="text" id="new-tag" autocomplete="off" maxlength="24">
+          </div>
+          <fieldset class="swatches" id="new-tag-colors"><legend>Color for the new tag</legend></fieldset>
+          <p style="margin-top: 12px"><button type="submit" id="add-tag-button">Add tag</button></p>
+        </form>
+        <p class="muted" id="tag-error" role="alert"></p>
+      </section>
+
+      <section class="attribution" aria-labelledby="data-title">
+        <h2 id="data-title">About the data</h2>
+        <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
+        <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
+        <p class="muted">This is a personal project and is not made or endorsed by the PDGA.</p>
+      </section>
+    </div>
 
     <p class="saved" id="saved" role="status" aria-live="polite"></p>
   </main>
 
+  <nav class="tabbar" role="tablist" aria-label="Settings sections">
+    <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true"><span class="tab-mark" aria-hidden="true"></span>Board</button>
+    <button type="button" role="tab" id="tab-idle" aria-controls="panel-idle" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Idle</button>
+    <button type="button" role="tab" id="tab-golf" aria-controls="panel-golf" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Disc golf</button>
+  </nav>
+
+  <dialog id="card" aria-labelledby="card-name">
+    <form id="card-form" novalidate>
+      <p class="card-name" id="card-name" tabindex="-1"></p>
+      <p class="muted card-facts" id="card-facts"></p>
+      <div class="field" id="card-name-field" hidden>
+        <label for="card-typed-name">Name to show</label>
+        <input type="text" id="card-typed-name" autocomplete="off" maxlength="40">
+      </div>
+      <div class="field">
+        <label for="card-tag">Tag</label>
+        <select id="card-tag"></select>
+      </div>
+      <label class="check"><input type="checkbox" id="card-onboard" checked> Show on the board</label>
+      <p class="muted" id="card-error" role="alert"></p>
+      <div class="card-actions">
+        <button type="button" class="secondary" id="card-cancel">Cancel</button>
+        <button type="submit" id="card-add">Add player</button>
+      </div>
+    </form>
+  </dialog>
+
   <script>
     (function () {
-      var API = location.pathname.replace(/\/+$/, "") + "/api/settings";
+      var BASE = location.pathname.replace(/\/+$/, "");
+      var API = BASE + "/api/settings";
       var $ = function (id) { return document.getElementById(id); };
       var data = null;
       var saveTimer = null;
       var FALLBACK_ZONES = ["America/New_York", "America/Chicago", "America/Denver", "America/Phoenix",
         "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
+      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      var ROUND_NAMES = { SF: "semifinals", F: "finals", PO: "playoff" };
+      var STATES = {
+        golf: ["Disc golf", "Live scores for your players. The Disc golf tab decides what shows between and after rounds."],
+        idle: ["Idle", "The idle screen all the time (chosen on the Idle tab)."],
+        off: ["Off", "The panels stay dark."]
+      };
+      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list" };
+
+      function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text != null) e.textContent = text;
+        return e;
+      }
 
       function say(text, isError) {
         $("saved").textContent = text;
@@ -320,7 +448,7 @@
         var a = document.activeElement;
         if (!a || a === document.body) return null;
         if (a.id) return "#" + a.id;
-        var attrs = ["data-id", "data-tag", "data-move", "data-tag-for", "aria-label"];
+        var attrs = ["data-id", "data-tag", "data-move", "data-tag-for", "data-tag-all", "data-color-for", "aria-label"];
         for (var i = 0; i < attrs.length; i++) {
           var v = a.getAttribute(attrs[i]);
           if (v) return a.tagName.toLowerCase() + "[" + attrs[i] + '="' + v.replace(/"/g, '\\"') + '"]';
@@ -328,8 +456,10 @@
         return null;
       }
 
+      var sayTimer = null;
       function save(partial) {
         say("Saving...");
+        clearTimeout(sayTimer);
         var focus = whereFocus();
         return request("PUT", partial).then(function (next) {
           data = next;
@@ -340,6 +470,7 @@
             if (again && !again.disabled) again.focus();
           }
           say("Saved. The board picks this up within a minute.");
+          sayTimer = setTimeout(function () { say(""); }, 4000);
           refreshView();
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
@@ -358,6 +489,46 @@
         return Math.round(s / 86400) + " days ago";
       }
 
+      function focusLater(selector) {
+        var again = document.querySelector(selector);
+        if (again) again.focus();
+      }
+
+      /* ---------- tabs ---------- */
+
+      var TABS = ["board", "idle", "golf"];
+
+      function showTab(name) {
+        if (TABS.indexOf(name) === -1) name = "board";
+        TABS.forEach(function (t) {
+          var on = t === name;
+          $("tab-" + t).setAttribute("aria-selected", on ? "true" : "false");
+          $("tab-" + t).tabIndex = on ? 0 : -1;
+          $("panel-" + t).hidden = !on;
+        });
+        if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+        window.scrollTo(0, 0);
+      }
+
+      TABS.forEach(function (t, i) {
+        var tab = $("tab-" + t);
+        tab.addEventListener("click", function () { showTab(t); });
+        tab.addEventListener("keydown", function (e) {
+          var j = null;
+          if (e.key === "ArrowRight") j = (i + 1) % TABS.length;
+          else if (e.key === "ArrowLeft") j = (i + TABS.length - 1) % TABS.length;
+          else if (e.key === "Home") j = 0;
+          else if (e.key === "End") j = TABS.length - 1;
+          if (j == null) return;
+          e.preventDefault();
+          showTab(TABS[j]);
+          $("tab-" + TABS[j]).focus();
+        });
+      });
+      showTab(location.hash.slice(1));
+
+      /* ---------- status ---------- */
+
       function renderStatus() {
         var st = data.status;
         var dot = $("board-status").querySelector(".dot");
@@ -368,199 +539,27 @@
           ", last check-in " + ago(st.secondsAgo);
       }
 
-      var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-      var ROUND_NAMES = { SF: "semifinals", F: "finals", PO: "playoff" };
-      var found = null;  // the last Look up answer, while the card is open
+      /* ---------- Board Home ---------- */
 
-      function el(tag, cls, text) {
-        var e = document.createElement(tag);
-        if (cls) e.className = cls;
-        if (text != null) e.textContent = text;
-        return e;
-      }
-
-      function shortDate(iso) {
-        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
-        return m ? MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) : iso;
-      }
-
-      /* "Playing now: Ledgestone Open, round 2", "Next: Ledgestone Open, Aug 7" or "No upcoming events". */
-      function eventLine(p, sample) {
-        if (p && p.now) {
-          var round = p.now.round ? (ROUND_NAMES[p.now.round] || p.now.round) : "";
-          return { text: "Playing now: " + p.now.event + (round ? ", " + round : ""), live: true };
-        }
-        if (p && p.next) return { text: "Next: " + p.next.event + ", " + shortDate(p.next.start) };
-        if (sample) return { text: "Sample player" };
-        if (p && !p.looked) return { text: "Looking up events (within a few minutes)" };
-        return { text: "No upcoming events" };
-      }
-
-      /* Playing now first, then by next event date, then players with nothing coming up. */
-      function rank(p) {
-        if (p && p.now) return "0";
-        if (p && p.next) return "1" + p.next.start;
-        return "2";
-      }
-
-      function playerFor(id) {
-        return (data.players || []).filter(function (p) { return p.id === id; })[0] || null;
-      }
-
-      function tagOptions(select, selected) {
-        select.textContent = "";
-        data.settings.tags.forEach(function (t) {
-          var o = el("option", null, t.name);
-          o.value = t.id;
-          select.appendChild(o);
-        });
-        select.value = selected;
-        if (select.value !== selected) select.value = data.settings.tags[0].id;
-      }
-
-      function lastTag() {
-        var t = null;
-        try { t = localStorage.getItem("scoreboard.lastTag"); } catch (e) {}
-        return data.settings.tags.some(function (x) { return x.id === t; }) ? t : data.settings.tags[0].id;
-      }
-
-      function focusLater(selector) {
-        var again = document.querySelector(selector);
-        if (again) again.focus();
-      }
-
-      function changePlayer(id, change) {
-        return save({ favorites: data.settings.favorites.map(function (x) { return x.id === id ? Object.assign({}, x, change) : x; }) });
-      }
-
-      function renderFavorites() {
-        var box = $("favorites");
-        box.textContent = "";
-        var favs = data.settings.favorites;
-        var sample = data.source === "sample";
-        var active = favs.filter(function (f) { return f.active !== false; }).length;
-        $("active-count").textContent = favs.length ? active + " of " + favs.length + " saved players on the board" : "";
-        if (!favs.length) box.appendChild(el("p", "empty", "No saved players yet. Add a player below."));
-
-        data.settings.tags.forEach(function (tag) {
-          var inTag = favs.filter(function (f) { return f.tag === tag.id; });
-          if (!inTag.length) return;
-          var title = el("h3", "group-title", tag.name);
-          title.appendChild(el("span", null, inTag.length + (inTag.length === 1 ? " player" : " players")));
-          box.appendChild(title);
-          var list = el("ul", "players");
-          inTag.map(function (f) { return { f: f, p: playerFor(f.id) }; })
-            .sort(function (a, b) {
-              var ra = rank(a.p), rb = rank(b.p);
-              if (ra !== rb) return ra < rb ? -1 : 1;
-              return ((a.p && a.p.name) || a.f.name || "").localeCompare((b.p && b.p.name) || b.f.name || "");
-            })
-            .forEach(function (x) { list.appendChild(playerRow(x.f, x.p, sample)); });
-          box.appendChild(list);
-        });
-        renderAdd();
-      }
-
-      function playerRow(f, p, sample) {
-        var shown = (p && p.name) || f.name || "Player " + f.id;
-        var li = el("li", f.active === false ? "off" : null);
-        var who = el("div", "who");
-        who.appendChild(el("strong", null, shown));
-        var line = eventLine(p, sample);
-        who.appendChild(el("span", line.live ? "live" : null, line.text));
-
-        var on = el("label", "onboard");
-        var check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = f.active !== false;
-        check.setAttribute("data-id", f.id);
-        check.setAttribute("aria-label", "Show " + shown + " on the board");
-        check.addEventListener("change", function () {
-          var checked = this.checked;
-          changePlayer(f.id, { active: checked }).then(function () { focusLater('#favorites input[data-id="' + f.id + '"]'); });
-        });
-        on.appendChild(check);
-        on.appendChild(document.createTextNode("On board"));
-
-        var tools = el("div", "tools");
-        var move = document.createElement("select");
-        move.setAttribute("aria-label", "Tag for " + shown);
-        move.setAttribute("data-tag-for", f.id);
-        tagOptions(move, f.tag);
-        move.addEventListener("change", function () {
-          var to = this.value;
-          changePlayer(f.id, { tag: to }).then(function () { focusLater('#favorites select[data-tag-for="' + f.id + '"]'); });
-        });
-        var remove = el("button", "secondary", "Remove");
-        remove.type = "button";
-        remove.setAttribute("aria-label", "Remove " + shown);
-        remove.addEventListener("click", function () {
-          save({ favorites: data.settings.favorites.filter(function (x) { return x.id !== f.id; }) }).then(function () {
-            $("fav-title").setAttribute("tabindex", "-1");
-            $("fav-title").focus();
+      function renderStates() {
+        var box = $("states");
+        if (!box.childNodes.length) {
+          (data.options.states || ["golf", "idle", "off"]).forEach(function (id) {
+            var lab = el("label");
+            var input = document.createElement("input");
+            input.type = "radio";
+            input.name = "board-state";
+            input.value = id;
+            input.addEventListener("change", function () { if (this.checked) save({ state: id }); });
+            var text = el("span");
+            text.appendChild(el("strong", null, (STATES[id] || [id])[0]));
+            text.appendChild(el("span", null, (STATES[id] || ["", ""])[1]));
+            lab.appendChild(input);
+            lab.appendChild(text);
+            box.appendChild(lab);
           });
-        });
-        tools.appendChild(move);
-        tools.appendChild(remove);
-
-        li.appendChild(who);
-        li.appendChild(on);
-        li.appendChild(tools);
-        return li;
-      }
-
-      /* The add form: sample players from a menu; real players by PDGA number and Look up. */
-      function renderAdd() {
-        var favs = data.settings.favorites;
-        var sample = data.source === "sample";
-        $("add-sample").hidden = !sample;
-        $("add-pdga").hidden = sample;
-        if (!sample && found && favs.some(function (f) { return f.id === found.id; })) found = null;
-        $("found").hidden = sample || !found;
-        $("add-finish").hidden = !sample && !found;
-        $("add-cancel").hidden = sample;
-        var keep = $("add-tag").value;
-        tagOptions($("add-tag"), keep && data.settings.tags.some(function (t) { return t.id === keep; }) ? keep : lastTag());
-        if (sample) {
-          var pick = $("sample-pick");
-          var taken = {};
-          favs.forEach(function (f) { taken[f.id] = true; });
-          pick.textContent = "";
-          (data.roster || []).filter(function (p) { return !taken[p.id]; }).forEach(function (p) {
-            var o = el("option", null, p.name);
-            o.value = p.id;
-            pick.appendChild(o);
-          });
-          var none = !pick.options.length;
-          pick.disabled = none;
-          $("add-button").disabled = none;
-          if (none) pick.appendChild(el("option", null, "All sample players added"));
-        } else {
-          $("add-button").disabled = false;
         }
-      }
-
-      function showFound(answer) {
-        found = answer;
-        if (answer.found) {
-          $("found-name").textContent = answer.name + (answer.division ? " (" + answer.division + ")" : "") + ", PDGA #" + answer.id;
-          var line = eventLine({ now: answer.now, next: answer.next, looked: true }, false);
-          $("found-line").textContent = line.text;
-          $("found-name-field").hidden = true;
-        } else {
-          $("found-name").textContent = "No recent events found for #" + answer.id;
-          $("found-line").textContent = "You can still add this player with a name of your choice. PDGA's name replaces it once they play.";
-          $("found-name-field").hidden = false;
-          $("pdga-name").value = "";
-        }
-        renderAdd();
-        if (answer.found) $("found-name").focus(); else $("pdga-name").focus();
-      }
-
-      function closeFound() {
-        found = null;
-        $("pdga-number").value = "";
-        renderAdd();
+        box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === (data.settings.state || "golf"); });
       }
 
       function renderDisplay() {
@@ -570,9 +569,8 @@
         var ps = $("page-seconds");
         if (!ps.options.length) {
           data.options.pageSeconds.forEach(function (n) {
-            var o = document.createElement("option");
+            var o = el("option", null, n + " seconds");
             o.value = n;
-            o.textContent = n + " seconds";
             ps.appendChild(o);
           });
         }
@@ -580,9 +578,8 @@
         var lay = $("layout"), names = { events: "Scores: event pages with the leader on top", highlights: "Highlights: one player at a time, the rest listed", list: "One list of all players" };
         if (!lay.options.length) {
           data.options.layouts.forEach(function (id) {
-            var o = document.createElement("option");
+            var o = el("option", null, names[id] || id);
             o.value = id;
-            o.textContent = names[id] || id;
             lay.appendChild(o);
           });
         }
@@ -601,24 +598,12 @@
           var zones = (Intl.supportedValuesOf && Intl.supportedValuesOf("timeZone")) || FALLBACK_ZONES;
           if (zones.indexOf(data.settings.timeZone) === -1) zones = [data.settings.timeZone].concat(zones);
           zones.forEach(function (z) {
-            var o = document.createElement("option");
+            var o = el("option", null, z.replace(/_/g, " "));
             o.value = z;
-            o.textContent = z.replace(/_/g, " ");
             tz.appendChild(o);
           });
         }
         tz.value = data.settings.timeZone;
-      }
-
-      function render() {
-        renderStatus();
-        $("sample-banner").hidden = data.source !== "sample";
-        renderFavorites();
-        renderTags();
-        renderDisplay();
-        renderQuiet();
-        $("demo").checked = data.settings.demo === true;
-        renderNotes();
       }
 
       /* Patch notes: releases the board has installed and runs; the newest open, the rest folded. */
@@ -642,8 +627,249 @@
         $("notes-earlier").hidden = notes.length < 2;
       }
 
-      $("lookup").addEventListener("click", function () {
+      /* ---------- Disc Golf: players ---------- */
+
+      function colorOf(id) {
+        return (data.options.tagColors || []).filter(function (x) { return x.id === id; })[0] || { id: id, name: id, hex: "#888" };
+      }
+
+      function dot(colorId) {
+        var d = el("span", "swatch-dot");
+        d.style.background = colorOf(colorId).hex;
+        d.setAttribute("aria-hidden", "true");
+        return d;
+      }
+
+      function shortDate(iso) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "");
+        return m ? MONTHS[Number(m[2]) - 1] + " " + Number(m[3]) : iso;
+      }
+
+      /* "Playing now: Ledgestone Open, round 2", "Next: Ledgestone Open, Aug 7" or "No upcoming events". */
+      function eventLine(p, sample) {
+        if (p && p.now) {
+          var round = p.now.round ? (ROUND_NAMES[p.now.round] || p.now.round) : "";
+          return { text: "Playing now: " + p.now.event + (round ? ", " + round : ""), live: true };
+        }
+        if (p && p.next) return { text: "Next: " + p.next.event + ", " + shortDate(p.next.start) };
+        if (sample) return null;
+        if (p && !p.looked) return { text: "Looking up events (within a few minutes)" };
+        return { text: "No upcoming events" };
+      }
+
+      /* Playing now first, then by next event date, then players with nothing coming up. */
+      function rank(p) {
+        if (p && p.now) return "0";
+        if (p && p.next) return "1" + p.next.start;
+        return "2";
+      }
+
+      function playerFor(id) {
+        return (data.players || []).filter(function (p) { return p.id === id; })[0] || null;
+      }
+
+      function tagOptions(select, selected) {
+        select.textContent = "";
+        data.settings.tags.forEach(function (t) {
+          var o = el("option", null, t.name + " (" + colorOf(t.color).name.toLowerCase() + ")");
+          o.value = t.id;
+          select.appendChild(o);
+        });
+        select.value = selected;
+        if (select.value !== selected) select.value = data.settings.tags[0].id;
+      }
+
+      function lastTag() {
+        var t = null;
+        try { t = localStorage.getItem("scoreboard.lastTag"); } catch (e) { /* storage unavailable */ }
+        return data.settings.tags.some(function (x) { return x.id === t; }) ? t : data.settings.tags[0].id;
+      }
+
+      function changePlayers(change) {
+        return save({ favorites: data.settings.favorites.map(change) });
+      }
+
+      function renderFavorites() {
+        var box = $("favorites");
+        box.textContent = "";
+        var favs = data.settings.favorites;
+        var sample = data.source === "sample";
+        var active = favs.filter(function (f) { return f.active !== false; }).length;
+        $("active-count").textContent = favs.length ? active + " of " + favs.length + " players on the board" : "";
+        if (!favs.length) box.appendChild(el("p", "empty", "No players yet. Add one above."));
+
+        data.settings.tags.forEach(function (tag) {
+          var inTag = favs.filter(function (f) { return f.tag === tag.id; });
+          if (!inTag.length) return;
+          var group = el("div", "tag-group");
+          var head = el("div", "tag-head");
+          var h = el("h3");
+          h.appendChild(dot(tag.color));
+          h.appendChild(document.createTextNode(tag.name));
+          h.appendChild(el("span", "count", inTag.length + (inTag.length === 1 ? " player" : " players")));
+          head.appendChild(h);
+
+          /* Show or hide the whole tag at once: checked when all are on, mixed when some are. */
+          var on = inTag.filter(function (f) { return f.active !== false; }).length;
+          var all = el("label", "onboard");
+          var tick = document.createElement("input");
+          tick.type = "checkbox";
+          tick.checked = on === inTag.length;
+          tick.indeterminate = on > 0 && on < inTag.length;
+          tick.setAttribute("data-tag-all", tag.id);
+          tick.setAttribute("aria-label", "Show every " + tag.name + " player on the board");
+          tick.addEventListener("change", function () {
+            var want = this.checked;
+            changePlayers(function (x) { return x.tag === tag.id ? Object.assign({}, x, { active: want }) : x; });
+          });
+          all.appendChild(tick);
+          all.appendChild(document.createTextNode("All on board"));
+          head.appendChild(all);
+          group.appendChild(head);
+
+          var list = el("ul", "players");
+          inTag.map(function (f) { return { f: f, p: playerFor(f.id) }; })
+            .sort(function (a, b) {
+              var ra = rank(a.p), rb = rank(b.p);
+              if (ra !== rb) return ra < rb ? -1 : 1;
+              return ((a.p && a.p.name) || a.f.name || "").localeCompare((b.p && b.p.name) || b.f.name || "");
+            })
+            .forEach(function (x) { list.appendChild(playerRow(x.f, x.p, sample, tag)); });
+          group.appendChild(list);
+          box.appendChild(group);
+        });
+        renderAdd();
+      }
+
+      function playerRow(f, p, sample, tag) {
+        var shown = (p && p.name) || f.name || "Player " + f.id;
+        var li = el("li", f.active === false ? "off" : null);
+        var who = el("div", "who");
+        who.appendChild(el("strong", null, shown));
+        var meta = el("span", "meta");
+        meta.appendChild(document.createTextNode((sample ? "Sample player" : "PDGA #" + f.id) + " ·"));
+        meta.appendChild(dot(tag.color));
+        meta.appendChild(document.createTextNode(tag.name));
+        who.appendChild(meta);
+        var line = eventLine(p, sample);
+        if (line) who.appendChild(el("span", line.live ? "live" : null, line.text));
+
+        var on = el("label", "onboard");
+        var check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = f.active !== false;
+        check.setAttribute("data-id", f.id);
+        check.setAttribute("aria-label", "Show " + shown + " on the board");
+        check.addEventListener("change", function () {
+          var want = this.checked;
+          changePlayers(function (x) { return x.id === f.id ? Object.assign({}, x, { active: want }) : x; });
+        });
+        on.appendChild(check);
+        on.appendChild(document.createTextNode("On board"));
+
+        var tools = el("div", "tools");
+        var move = document.createElement("select");
+        move.setAttribute("aria-label", "Tag for " + shown);
+        move.setAttribute("data-tag-for", f.id);
+        tagOptions(move, f.tag);
+        move.addEventListener("change", function () {
+          var to = this.value;
+          changePlayers(function (x) { return x.id === f.id ? Object.assign({}, x, { tag: to }) : x; }).then(function () {
+            focusLater('#favorites select[data-tag-for="' + f.id + '"]');
+          });
+        });
+        var remove = el("button", "secondary", "Remove");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Remove " + shown);
+        remove.addEventListener("click", function () {
+          save({ favorites: data.settings.favorites.filter(function (x) { return x.id !== f.id; }) }).then(function () {
+            $("fav-title").focus();
+          });
+        });
+        tools.appendChild(move);
+        tools.appendChild(remove);
+
+        li.appendChild(who);
+        li.appendChild(on);
+        li.appendChild(tools);
+        return li;
+      }
+
+      /* ---------- Disc Golf: search and the popup card ---------- */
+
+      var found = null;  // the player in the open card
+
+      function renderAdd() {
+        var favs = data.settings.favorites;
+        var sample = data.source === "sample";
+        $("add-sample").hidden = !sample;
+        $("add-pdga").hidden = sample;
+        if (sample) {
+          var pick = $("sample-pick");
+          var keep = pick.value;
+          var taken = {};
+          favs.forEach(function (f) { taken[f.id] = true; });
+          pick.textContent = "";
+          (data.roster || []).filter(function (p) { return !taken[p.id]; }).forEach(function (p) {
+            var o = el("option", null, p.name);
+            o.value = p.id;
+            pick.appendChild(o);
+          });
+          var none = !pick.options.length;
+          pick.disabled = none;
+          $("sample-choose").disabled = none;
+          if (none) pick.appendChild(el("option", null, "All sample players added"));
+          else if (keep && !taken[keep]) pick.value = keep;
+        }
+      }
+
+      function openCard(player, opener) {
+        found = player;
+        found.opener = opener;
+        $("card-error").textContent = "";
+        if (player.found) {
+          $("card-name").textContent = player.name;
+          var facts = [player.sample ? "Sample player" : "PDGA #" + player.id];
+          if (player.division) facts.push(player.division);
+          var line = eventLine({ now: player.now, next: player.next, looked: true }, player.sample);
+          if (line) facts.push(line.text);
+          $("card-facts").textContent = facts.join(" · ");
+          $("card-name-field").hidden = true;
+        } else {
+          $("card-name").textContent = "No recent events found for #" + player.id;
+          $("card-facts").textContent = "You can still add this player with a name of your choice. PDGA's name replaces it once they play.";
+          $("card-name-field").hidden = false;
+          $("card-typed-name").value = "";
+        }
+        tagOptions($("card-tag"), lastTag());
+        $("card-onboard").checked = true;
+        $("card").showModal();
+        if (player.found) $("card-name").focus(); else $("card-typed-name").focus();
+      }
+
+      function closeCard(added) {
+        var opener = found && found.opener;
+        found = null;
+        if ($("card").open) $("card").close();
+        if (added) {
+          $("pdga-number").value = "";
+          if (data.source !== "sample") $("pdga-number").focus();
+          else if (!$("sample-pick").disabled) $("sample-pick").focus();
+          else $("fav-title").focus();
+        } else if (opener) {
+          opener.focus();
+        }
+      }
+
+      $("search-form").addEventListener("submit", function (e) {
+        e.preventDefault();
         $("add-error").textContent = "";
+        if (data.source === "sample") {
+          var id = $("sample-pick").value;
+          var p = (data.roster || []).filter(function (r) { return r.id === id; })[0];
+          if (p) openCard({ id: p.id, name: p.name, found: true, sample: true, now: (playerFor(p.id) || {}).now }, $("sample-choose"));
+          return;
+        }
         var num = $("pdga-number").value.trim();
         if (!/^[0-9]{1,9}$/.test(num)) {
           $("add-error").textContent = "Enter the player's PDGA number (digits only).";
@@ -651,68 +877,74 @@
           return;
         }
         if (data.settings.favorites.some(function (f) { return f.id === num; })) {
-          $("add-error").textContent = "That player is already saved.";
+          $("add-error").textContent = "That player is already in your list.";
           return;
         }
-        var btn = this;
+        var btn = $("lookup");
         btn.disabled = true;
-        btn.textContent = "Looking up...";
+        btn.textContent = "Searching...";
         fetch(BASE + "/api/lookup?pdga=" + num, { cache: "no-store" })
           .then(function (res) { return res.json().then(function (body) { return { ok: res.ok, body: body }; }); })
           .then(function (r) {
             if (!r.ok) throw new Error(r.body && r.body.error || "Could not look up that number.");
-            showFound(r.body);
+            btn.disabled = false;
+            btn.textContent = "Search";
+            openCard(r.body, btn);
           })
           .catch(function (err) {
             $("add-error").textContent = err.message && !/fetch|network/i.test(err.message) ? err.message : "Could not reach the server. Check your connection.";
-          })
-          .then(function () { btn.disabled = false; btn.textContent = "Look up"; });
-      });
-
-      $("pdga-number").addEventListener("keydown", function (e) {
-        if (e.key === "Enter") { e.preventDefault(); $("lookup").click(); }
-      });
-      $("pdga-number").addEventListener("input", function () { if (found) { found = null; renderAdd(); } });
-
-      $("add-cancel").addEventListener("click", function () {
-        closeFound();
-        $("pdga-number").focus();
-      });
-
-      $("add-form").addEventListener("submit", function (e) {
-        e.preventDefault();
-        $("add-error").textContent = "";
-        var favs = data.settings.favorites.slice();
-        var tag = $("add-tag").value;
-        try { localStorage.setItem("scoreboard.lastTag", tag); } catch (err) {}
-        if (data.source === "sample") {
-          var id = $("sample-pick").value;
-          var p = (data.roster || []).filter(function (r) { return r.id === id; })[0];
-          if (!p) return;
-          favs.push({ id: p.id, name: p.name, active: true, tag: tag });
-          save({ favorites: favs }).then(function () {
-            if (!$("sample-pick").disabled) { $("sample-pick").focus(); return; }
-            $("fav-title").setAttribute("tabindex", "-1");
-            $("fav-title").focus();
+            btn.disabled = false;
+            btn.textContent = "Search";
           });
-          return;
-        }
-        if (!found) return;
-        var name = found.found ? found.name : $("pdga-name").value.trim();
-        if (!name) {
-          $("add-error").textContent = "Enter a name to show for this player.";
-          $("pdga-name").focus();
-          return;
-        }
-        favs.push({ id: found.id, name: name, active: true, tag: tag });
-        save({ favorites: favs }).then(function () {
-          closeFound();
-          $("pdga-number").focus();
-        });
       });
 
-      /* Tags: rename, move up and down, delete (moving its players), add. */
-      var deleting = null;  // id of the tag whose delete question is open
+      $("card-cancel").addEventListener("click", function () { closeCard(false); });
+      $("card").addEventListener("cancel", function (e) { e.preventDefault(); closeCard(false); });  // Escape
+
+      $("card-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (!found) return;
+        var name = found.found ? found.name : $("card-typed-name").value.trim();
+        if (!name) {
+          $("card-error").textContent = "Enter a name to show for this player.";
+          $("card-typed-name").focus();
+          return;
+        }
+        var tag = $("card-tag").value;
+        try { localStorage.setItem("scoreboard.lastTag", tag); } catch (err) { /* storage unavailable */ }
+        var favs = data.settings.favorites.concat([{ id: found.id, name: name, active: $("card-onboard").checked, tag: tag }]);
+        save({ favorites: favs }).then(function () { closeCard(true); });
+      });
+
+      /* ---------- Disc Golf: tags (name, color, order) ---------- */
+
+      var deleting = null;   // id of the tag whose delete question is open
+      var coloring = null;   // id of the tag whose color choice is open
+
+      function ownerOf(colorId, exceptTag) {
+        var t = data.settings.tags.filter(function (x) { return x.color === colorId && x.id !== exceptTag; })[0];
+        return t ? t.name : null;
+      }
+
+      function swatchGroup(container, name, selected, exceptTag, onPick) {
+        (data.options.tagColors || []).forEach(function (c) {
+          var lab = el("label");
+          var input = document.createElement("input");
+          input.type = "radio";
+          input.name = name;
+          input.value = c.id;
+          input.checked = c.id === selected;
+          var owner = ownerOf(c.id, exceptTag);
+          input.disabled = Boolean(owner);
+          input.setAttribute("aria-label", c.name + (owner ? " (used by " + owner + ")" : ""));
+          input.addEventListener("change", function () { if (this.checked) onPick(c.id); });
+          var chip = el("span", "chip");
+          chip.style.background = c.hex;
+          lab.appendChild(input);
+          lab.appendChild(chip);
+          container.appendChild(lab);
+        });
+      }
 
       function renderTags() {
         var list = $("tags");
@@ -722,6 +954,20 @@
           var count = data.settings.favorites.filter(function (f) { return f.tag === t.id; }).length;
           var li = el("li");
           var row = el("div", "tag-row");
+
+          var color = el("button", "secondary color");
+          color.type = "button";
+          color.appendChild(dot(t.color));
+          color.setAttribute("aria-label", "Change the color of " + t.name + " (now " + colorOf(t.color).name.toLowerCase() + ")");
+          color.setAttribute("aria-expanded", coloring === t.id ? "true" : "false");
+          color.setAttribute("data-color-for", t.id);
+          color.addEventListener("click", function () {
+            coloring = coloring === t.id ? null : t.id;
+            renderTags();
+            focusLater(coloring ? '#tags input[name="color-' + t.id + '"]:checked' : '#tags button[data-color-for="' + t.id + '"]');
+          });
+          row.appendChild(color);
+
           var name = document.createElement("input");
           name.type = "text";
           name.maxLength = 24;
@@ -731,10 +977,12 @@
           name.addEventListener("change", function () {
             var v = this.value.trim();
             if (!v) { this.value = t.name; return; }
-            save({ tags: tags.map(function (x) { return x.id === t.id ? { id: x.id, name: v } : x; }) });
+            save({ tags: tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, { name: v }) : x; }) });
           });
           row.appendChild(name);
-          [["Up", -1, "\u2191"], ["Down", 1, "\u2193"]].forEach(function (d) {
+
+          var toolsBox = el("div", "tag-tools");
+          [["Up", -1, "↑"], ["Down", 1, "↓"]].forEach(function (d) {
             var b = el("button", "secondary arrow", d[2]);
             b.type = "button";
             b.setAttribute("aria-label", "Move " + t.name + " " + d[0].toLowerCase());
@@ -751,8 +999,9 @@
                 else focusLater('#tags input[data-tag="' + t.id + '"]');
               });
             });
-            row.appendChild(b);
+            toolsBox.appendChild(b);
           });
+
           var del = el("button", "secondary", "Delete");
           del.type = "button";
           del.setAttribute("aria-label", "Delete tag " + t.name);
@@ -766,9 +1015,22 @@
             renderTags();
             focusLater("#move-to");
           });
-          row.appendChild(del);
+          toolsBox.appendChild(del);
+          row.appendChild(toolsBox);
           li.appendChild(row);
-          li.appendChild(el("p", "count-note", count === 1 ? "1 player" : count + " players"));
+          li.appendChild(el("p", "count-note", (count === 1 ? "1 player" : count + " players") + " · " + colorOf(t.color).name));
+
+          if (coloring === t.id) {
+            var fs = el("fieldset", "swatches");
+            fs.appendChild(el("legend", null, "Color for " + t.name + " (greyed out: used by another tag)"));
+            swatchGroup(fs, "color-" + t.id, t.color, t.id, function (c) {
+              coloring = null;
+              save({ tags: tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, { color: c }) : x; }) }).then(function () {
+                focusLater('#tags button[data-color-for="' + t.id + '"]');
+              });
+            });
+            li.appendChild(fs);
+          }
 
           if (deleting === t.id) {
             var ask = el("div", "move");
@@ -810,7 +1072,19 @@
           }
           list.appendChild(li);
         });
-        $("tag-form").querySelector("button").disabled = tags.length >= 12;
+
+        /* New tag: the first free color is picked; colors other tags use are greyed out. */
+        var fs2 = $("new-tag-colors");
+        var keep = (fs2.querySelector("input:checked") || {}).value;
+        fs2.querySelectorAll("label").forEach(function (n) { n.remove(); });
+        var free = (data.options.tagColors || []).filter(function (c) { return !ownerOf(c.id, null); });
+        var pick = free.some(function (c) { return c.id === keep; }) ? keep : (free[0] && free[0].id);
+        swatchGroup(fs2, "new-tag-color", pick, null, function () {});
+        var full = !free.length;
+        $("add-tag-button").disabled = full;
+        $("new-tag").disabled = full;
+        if (full) $("tag-error").textContent = "Every color is in use, so there can be no more tags.";
+        else if (/Every color/.test($("tag-error").textContent)) $("tag-error").textContent = "";
       }
 
       $("new-tag").addEventListener("input", function () { $("tag-error").textContent = ""; });
@@ -825,12 +1099,28 @@
           $("tag-error").textContent = "There is already a tag with that name.";
           return;
         }
+        var color = ($("new-tag-colors").querySelector("input:checked") || {}).value;
+        if (!color) { $("tag-error").textContent = "Choose a color."; return; }
         var id = "t" + Date.now().toString(36);
-        save({ tags: tags.concat([{ id: id, name: name }]) }).then(function () {
+        save({ tags: tags.concat([{ id: id, name: name, color: color }]) }).then(function () {
           $("new-tag").value = "";
-          $("new-tag").focus();
+          if (!$("new-tag").disabled) $("new-tag").focus(); else $("tags-title").focus();
         });
       });
+
+      /* ---------- render ---------- */
+
+      function render() {
+        renderStatus();
+        $("sample-banner").hidden = data.source !== "sample";
+        renderStates();
+        renderDisplay();
+        renderQuiet();
+        renderNotes();
+        $("demo").checked = data.settings.demo === true;
+        renderFavorites();
+        renderTags();
+      }
 
       $("brightness").addEventListener("input", function () {
         $("brightness-value").textContent = this.value + "%";
@@ -852,21 +1142,19 @@
 
       /* ---------- Board now: a live copy of the board (mirror.js), drawn with the board's own code ---------- */
 
-      var BASE = location.pathname.replace(/\/+$/, "");
       var mirror = null, lastText = "";
-      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list" };
       $("mirror-link").href = BASE + "/board";
 
       function refreshView() { if (mirror) mirror.refresh(); }
 
       function onFrame(info) {
         var d = info.view.display, text;
-        if (info.screen === "off") text = "Off for quiet hours";
-        else if (info.screen === "idle") text = "No live rounds: the idle screen";
+        if (info.screen === "off") text = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
+        else if (info.screen === "idle") text = d.state === "idle" ? "The idle screen (board state: Idle)" : "No live rounds: the idle screen";
         else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
-        text += " (" + (LAYOUT_NAMES[d.layout] || d.layout) + ", " + Math.round(d.brightness * 100) + "%)";
+        if (info.screen !== "off") text += " (" + (info.screen === "page" ? (LAYOUT_NAMES[d.layout] || d.layout) + ", " : "") + Math.round(d.brightness * 100) + "%)";
         if (text !== lastText) { $("mirror-page").textContent = text; lastText = text; }
-        $("demo-badge").hidden = !info.view.demo;
+        $("demo-badge").hidden = !info.view.demo || d.state === "idle" || d.state === "off";
         var st = info.view.status;
         $("mirror-note").textContent = st && st.page
           ? "Following the board, which reports its page at each check-in. Changes reach it within a minute."
@@ -876,11 +1164,11 @@
       ["font.js", "display.js", "screens.js", "mirror.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
-            var el = document.createElement("script");
-            el.src = BASE + "/js/" + name;
-            el.onload = resolve;
-            el.onerror = reject;
-            document.head.appendChild(el);
+            var s = document.createElement("script");
+            s.src = BASE + "/js/" + name;
+            s.onload = resolve;
+            s.onerror = reject;
+            document.head.appendChild(s);
           });
         });
       }, Promise.resolve()).then(function () {

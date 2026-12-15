@@ -27,7 +27,7 @@
  */
 import settingsHtml from "./settings.html";
 import { getValue, putValue } from "./store.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
@@ -110,6 +110,10 @@ async function currentSnapshot(env, settings) {
 /* Only the friend's active players go to the board (saved but inactive ones stay off it).
    In demo mode the board shows every made-up sample player. */
 function forBoard(snapshot, settings) {
+  /* Idle state: no rounds, so the board shows its idle screen (upcoming events stay for NEXT UP). */
+  if (settings.state === "idle") {
+    return { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] };
+  }
   const ids = new Set(settings.favorites.filter((f) => f.active !== false).map((f) => f.id));
   if (settings.demo) return { updatedAt: snapshot.updatedAt, events: snapshot.events, players: snapshot.players };
   return {
@@ -293,7 +297,7 @@ async function settingsPayload(env) {
     players: await playersPayload(env, settings, now),
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES },
     display: displayFor(settings, now)
   };
 }
