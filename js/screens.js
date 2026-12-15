@@ -118,6 +118,7 @@ var Screens = (function () {
    */
   function buildPages(snapshot, perPage, layout) {
     if (layout === "highlights") return buildHighlightPages(snapshot);
+    if (layout === "results") return buildResultsPages(snapshot);
     if (layout !== "list") return buildEventPages(snapshot);
     perPage = perPage || rowsPerPage(64);
     if (!snapshot) return [];
@@ -397,9 +398,132 @@ var Screens = (function () {
     drawPageDots(fb, pageIndex, pageCount);
   }
 
+  /* ---------- Results layout (between rounds and after the event; the server picks it) ---------- */
+
+  var RESULT_ROWS = 5;
+  var RESULT_MAX_ROUNDS = 5;
+
+  /* Places first, then score; no place or score counts as far behind (same in screens.py). */
+  function byPlace(a, b) {
+    var pa = a.place == null ? 9999 : a.place, pb = b.place == null ? 9999 : b.place;
+    return (pa - pb) || ((a.toPar == null ? 999 : a.toPar) - (b.toPar == null ? 999 : b.toPar)) || boardName(a).localeCompare(boardName(b));
+  }
+
+  /*
+   * One page per event and division, like the Scores layout: the division's leader on top,
+   * then the players by place, RESULT_ROWS rows a page (the leader repeats on later pages).
+   * Shows each player's finished rounds (`rounds`), so events with no finished round are left out.
+   */
+  function buildResultsPages(snapshot) {
+    if (!snapshot) return [];
+    var events = {};
+    snapshot.events.forEach(function (ev) { if (ev.status === "live" || ev.status === "complete") events[ev.id] = ev; });
+    var groups = {}, order = [];
+    snapshot.players.forEach(function (p) {
+      if (!events[p.eventId]) return;
+      var key = p.eventId + ":" + (p.division || "");
+      if (!groups[key]) { groups[key] = { event: events[p.eventId], division: p.division || "", players: [] }; order.push(key); }
+      groups[key].players.push(p);
+    });
+    order.forEach(function (k) { groups[k].players.sort(byPlace); });
+    order.sort(function (a, b) { return byPlace(groups[a].players[0], groups[b].players[0]) || (a < b ? -1 : a > b ? 1 : 0); });
+
+    var pages = [];
+    order.forEach(function (k) {
+      var g = groups[k];
+      var leader = (g.event.leaders && g.event.leaders[g.division]) || null;
+      var leaderIsFavorite = Boolean(leader && g.players.some(function (p) { return sameAs(p, leader); }));
+      var rows = g.players.filter(function (p) { return !(leaderIsFavorite && sameAs(p, leader)); });
+      var rounds = 0;
+      g.players.concat(leader ? [leader] : []).forEach(function (p) { rounds = Math.max(rounds, (p.rounds || []).length); });
+      if (!rounds) return;
+      var per = leader ? RESULT_ROWS - 1 : RESULT_ROWS;
+      var parts = Math.max(1, Math.ceil(rows.length / per));
+      for (var i = 0; i < parts; i++) {
+        pages.push({
+          kind: "results", key: "results:" + k + ":" + i, event: g.event, events: [g.event], division: g.division,
+          leader: leader, leaderIsFavorite: leaderIsFavorite, rounds: rounds,
+          rows: rows.slice(i * per, (i + 1) * per), part: i, parts: parts
+        });
+      }
+    });
+    return pages;
+  }
+
+  /* "FINAL" once the event is over, else "AFTER R2/4". */
+  function resultsTitle(ev, rounds) {
+    if (ev.status === "complete" || ev.finished) return "FINAL";
+    return "AFTER R" + rounds + (ev.totalRounds ? "/" + ev.totalRounds : "");
+  }
+
+  /*
+   * Results page pixel map (128 x 64):
+   *   y 0-8    header band in the event color: short name + division (left), FINAL or AFTER R2/4 (right)
+   *   y 11     column labels R1.. (right edges 15 px apart, the last at x=105; 13 px apart for 5 rounds)
+   *            and TOT (right edge x=126)
+   *   y 17     separator
+   *   y 20+9i  rows (stripe behind every other one): place right edge x=15, name x=19, each round
+   *            dimmed except the best (bright, underlined at y+6), total in par colors
+   *   y 63     page dots
+   * Up to the last 5 rounds; the leader on the top row in amber (white name if a favorite).
+   */
+  function drawResultsPage(fb, page, pageIndex, pageCount) {
+    var W = fb.width, ev = page.event;
+    var shown = Math.min(page.rounds, RESULT_MAX_ROUNDS), first = page.rounds - shown;
+    var gap = shown > 4 ? 13 : 15;
+    var edges = [];
+    for (var k = 0; k < shown; k++) edges.push(105 - (shown - 1 - k) * gap);
+
+    fb.fillRect(0, 0, W, HEADER_H, scale(ev.color, 0.3));
+    var title = resultsTitle(ev, page.rounds);
+    fb.drawTextRight(title, W - 3, 2, COLOR.text);
+    var div = page.division ? " " + page.division : "";
+    var room = W - 3 - fb.textWidth(title) - 6 - 2 - fb.textWidth(div);
+    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 2, 2, COLOR.text);
+
+    for (var c = 0; c < shown; c++) fb.drawTextRight("R" + (first + c + 1), edges[c], 11, COLOR.gray);
+    fb.drawTextRight("TOT", 126, 11, COLOR.gray);
+    fb.fillRect(1, 17, W - 2, 1, COLOR.dotOff);
+
+    var nameRoom = edges[0] - 12 - 19 - 2;
+    var rows = (page.leader ? [page.leader] : []).concat(page.rows);
+    rows.forEach(function (p, i) {
+      var y = 20 + i * ROW_H;
+      if (i % 2 === 1) fb.fillRect(0, y - 2, W, ROW_H, COLOR.stripe);
+      var isLeader = page.leader && i === 0;
+      fb.drawTextRight(formatPlace(p), 15, y, isLeader ? COLOR.amber : COLOR.dim);
+      var name = boardName(p);
+      if (fb.textWidth(name) > nameRoom) name = fb.fit(lastName(p), nameRoom);
+      fb.drawText(name, 19, y, isLeader && !page.leaderIsFavorite ? COLOR.amber : COLOR.text);
+
+      var all = p.rounds || [];
+      var known = all.filter(function (v) { return v != null; });
+      var best = known.length ? Math.min.apply(null, known) : null;
+      for (var c = 0; c < shown; c++) {
+        var v = all[first + c];
+        if (v == null) {
+          if (first + c < all.length) fb.drawTextRight("-", edges[c], y, COLOR.dim);
+          continue;
+        }
+        var text = formatToPar(v);
+        if (v === best) {
+          fb.drawTextRight(text, edges[c], y, parColor(v));
+          if (known.length > 1) fb.fillRect(edges[c] - fb.textWidth(text) + 1, y + 6, fb.textWidth(text), 1, scale(parColor(v), 0.6));
+        } else {
+          fb.drawTextRight(text, edges[c], y, scale(parColor(v), 0.45));
+        }
+      }
+      if (p.status === "dnf") fb.drawTextRight("DNF", 126, y, COLOR.dim);
+      else if (p.toPar != null) fb.drawTextRight(formatToPar(p.toPar), 126, y, parColor(p.toPar));
+      else fb.drawTextRight("-", 126, y, COLOR.dim);
+    });
+    drawPageDots(fb, pageIndex, pageCount);
+  }
+
   /* Draws one page of any layout. */
   function drawPage(fb, page, pageIndex, pageCount) {
-    if (page.kind === "event") drawEventPage(fb, page, pageIndex, pageCount);
+    if (page.kind === "results") drawResultsPage(fb, page, pageIndex, pageCount);
+    else if (page.kind === "event") drawEventPage(fb, page, pageIndex, pageCount);
     else if (page.kind === "highlight") drawHighlightPage(fb, page, pageIndex, pageCount);
     else drawLeaderboard(fb, page, pageIndex, pageCount);
   }

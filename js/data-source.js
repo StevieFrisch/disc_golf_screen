@@ -16,9 +16,9 @@
  *     shortName: "CEDAR RIDGE OPEN",  // what fits on the board (optional)
  *     code: "CRO",                    // 3-letter code shown on each row (optional)
  *     status: "live" | "upcoming" | "complete",  // "live" stays on between rounds
- *     round: 2, totalRounds: 3,       // live events
+ *     round: 2, totalRounds: 3,       // live and complete events
  *     roundLabel: "F",                // optional: shown instead of R2/3 (SF semis, F finals, PO playoff)
- *     leaders: { MPO: Leader, ... },  // live events: who leads each division followed there (optional)
+ *     leaders: { MPO: Leader, ... },  // live and complete events: who leads each division followed there (optional)
  *     startDate: "2027-01-09",        // upcoming events
  *     color: [r, g, b]                // accent color for this event on the board
  *   }],
@@ -31,6 +31,7 @@
  *     place: 4, tied: true,           // place in the division
  *     toPar: -7,                      // total score to par for the event so far
  *     roundToPar: -3,                 // this round's score to par (null before the player starts)
+ *     rounds: [-7, -9],               // optional: each finished round's score to par, in order (null = unknown)
  *     holes: [3, 2, 4, null, ...],    // optional: strokes per hole this round, null = not played yet
  *     pars: [3, 3, 4, 3, ...],        // optional: par per hole (same length as holes)
  *     lastHole: 3,                    // optional: number of the hole most recently scored
@@ -38,7 +39,7 @@
  *     status: "playing" | "finished" | "notStarted" | "dnf"   // for the current round
  *   }]
  * }
- * Leader = { id, name, boardName, place, tied, toPar, roundToPar, thru, status }
+ * Leader = { id, name, boardName, place, tied, toPar, roundToPar, rounds, thru, status }
  *   (id matches a player's id when the leader is one of the followed players)
  *
  * Optional extras the simulator uses when present (sample data only):
@@ -120,6 +121,21 @@ var ScoreSource = (function () {
     return sum;
   }
 
+  /* The rounds before `round`, each to par (same random draws, in the same order, as startingScore). */
+  function earlierRounds(rand, round) {
+    var out = [];
+    for (var r = 1; r < round; r++) {
+      var sum = 0;
+      for (var i = 0; i < HOLES; i++) sum += holeScore(rand);
+      out.push(sum);
+    }
+    return out;
+  }
+
+  function total(list) {
+    return list.reduce(function (s, v) { return s + v; }, 0);
+  }
+
   function buildWorld(scenarioId) {
     var scenario = SCENARIOS.filter(function (s) { return s.id === scenarioId; })[0] || SCENARIOS[0];
     var rand = makeRandom(20261210);
@@ -139,15 +155,17 @@ var ScoreSource = (function () {
         var holes = [];
         for (var h = 0; h < thru; h++) holes.push(PARS[h] + holeScore(rand));
         var today = holes.reduce(function (s, v, k) { return s + v - PARS[k]; }, 0);
+        var before = earlierRounds(rand, ev.round);
         entrants.push({ id: f[0], name: f[1], eventId: ev.id, division: f[3], followed: true, thru: thru, holes: holes,
-          today: today, toPar: startingScore(rand, ev.round, 0) + today, status: finished ? "finished" : "playing" });
+          today: today, rounds: before, toPar: total(before) + today, status: finished ? "finished" : "playing" });
       });
       for (var n = followed.length; n < ev.fieldSize; n++) {
         var t = Math.floor(rand() * 17);
         var td = startingScore(rand, 1, t);
+        var prev = earlierRounds(rand, ev.round);
         entrants.push({ eventId: ev.id, division: n % 3 === 0 ? "FPO" : "MPO", followed: false, thru: t,
           name: FIELD_FIRST[n % FIELD_FIRST.length] + " " + FIELD_LAST[(n * 7 + ev.fieldSize) % FIELD_LAST.length],
-          today: td, toPar: startingScore(rand, ev.round, 0) + td, status: "playing" });
+          today: td, rounds: prev, toPar: total(prev) + td, status: "playing" });
       }
     });
     return { events: events, entrants: entrants, rand: rand };
@@ -182,6 +200,7 @@ var ScoreSource = (function () {
       ev.breakSteps = (ev.breakSteps || 0) + 1;
       if (ev.breakSteps < BREAK_STEPS) return;
       ev.breakSteps = 0;
+      field.forEach(function (e) { e.rounds = (e.rounds || []).concat([e.today || 0]); });  // the round just finished
       if (ev.round < ev.totalRounds) {
         ev.round += 1;
         field.forEach(function (e) { e.thru = 0; e.today = 0; if (e.holes) e.holes = []; e.status = "notStarted"; });
@@ -215,17 +234,26 @@ var ScoreSource = (function () {
       });
       var p = placeOf(best);
       out[e.division] = { id: best.id, name: best.name, place: p.place, tied: p.tied, toPar: best.toPar,
-        roundToPar: best.status === "notStarted" ? null : best.today, thru: best.thru, status: best.status };
+        roundToPar: best.status === "notStarted" ? null : best.today, rounds: roundsOf(best, ev), thru: best.thru, status: best.status };
     });
     return out;
   }
 
+  /* Finished rounds to par: the saved ones, plus this round once the player has finished it. */
+  function roundsOf(e, ev) {
+    var done = (e.rounds || []).slice();
+    if (ev.status === "live" && e.status === "finished") done.push(e.today || 0);
+    return done;
+  }
+
   function snapshot() {
+    var byId = {};
+    world.events.forEach(function (ev) { byId[ev.id] = ev; });
     return {
       updatedAt: new Date().toISOString(),
       events: world.events.map(function (ev) {
         var out = { id: ev.id, code: ev.code, name: ev.name, shortName: ev.shortName, status: ev.status, color: ev.color.slice() };
-        if (ev.status === "live") { out.round = ev.round; out.totalRounds = ev.totalRounds; out.leaders = leadersOf(ev); }
+        if (ev.status === "live" || ev.status === "complete") { out.round = ev.round; out.totalRounds = ev.totalRounds; out.leaders = leadersOf(ev); }
         if (ev.startDate) out.startDate = ev.startDate;
         return out;
       }),
@@ -233,7 +261,7 @@ var ScoreSource = (function () {
         var p = placeOf(e);
         var holes = PARS.map(function (par, k) { return e.holes && k < e.holes.length ? e.holes[k] : null; });
         return { id: e.id, name: e.name, eventId: e.eventId, division: e.division, place: p.place, tied: p.tied,
-          toPar: e.toPar, roundToPar: e.status === "notStarted" ? null : e.today, thru: e.thru, status: e.status,
+          toPar: e.toPar, roundToPar: e.status === "notStarted" ? null : e.today, rounds: roundsOf(e, byId[e.eventId]), thru: e.thru, status: e.status,
           holes: holes, pars: PARS.slice(), lastHole: e.holes && e.holes.length ? e.holes.length : null };
       })
     };
@@ -256,7 +284,7 @@ var ScoreSource = (function () {
 
   function importState(state) {
     /* State saved before divisions and hole scores were added cannot be continued: start fresh. */
-    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division && (!e.followed || e.holes); })) {
+    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division && (!e.followed || e.holes) && Array.isArray(e.rounds); })) {
       world = buildWorld(SCENARIOS[0].id);
       return;
     }

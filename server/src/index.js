@@ -36,6 +36,7 @@ import screensJs from "../../js/screens.js";
 import mirrorJs from "../../js/board-mirror.js";
 import mirrorHtml from "./mirror.html";
 import * as releases from "./releases.js";
+import { notePhase, boardView, COOLDOWNS } from "./phases.js";
 
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
 const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "mirror.js": mirrorJs };
@@ -89,16 +90,24 @@ function activeSource(env, settings) {
 async function refresh(env, settings) {
   settings = settings || (await loadSettings(env));
   const source = activeSource(env, settings);
-  let snapshot = await source.refresh(env, settings);
-  /* Demo never runs out: when every sample event has finished, start the sample rounds again. */
-  if (settings.demo && !snapshot.events.some((e) => e.status === "live")) {
+  const now = Date.now();
+  let snapshot = { ...(await source.refresh(env, settings)), source: source.name };
+  let memo = notePhase(await getValue(env, "phase_memo"), onBoard(snapshot, settings), settings.timeZone, now);
+  /* Demo never runs out: once every sample event has finished and its final results have shown
+     for a while, start the sample rounds again. */
+  if (settings.demo && !snapshot.events.some((e) => e.status === "live") &&
+      now - memo.lastPlayingAt > ((settings.cooldownEvent || 0) + DEMO_FINAL_MINUTES) * 60 * 1000) {
     await sample.setScenario(env, sample.scenarios[0].id);
-    snapshot = await sample.refresh(env, settings);
+    snapshot = { ...(await sample.refresh(env, settings)), source: source.name };
+    memo = notePhase(memo, onBoard(snapshot, settings), settings.timeZone, now);
   }
-  snapshot = { ...snapshot, source: source.name };
   await putValue(env, "snapshot", snapshot);
+  await putValue(env, "phase_memo", memo);
   return snapshot;
 }
+
+/* How long the demo shows its final results before the sample rounds start again. */
+const DEMO_FINAL_MINUTES = 10;
 
 /* The saved snapshot, or a fresh one if it came from the other source (demo was just switched). */
 async function currentSnapshot(env, settings) {
@@ -109,18 +118,24 @@ async function currentSnapshot(env, settings) {
 
 /* Only the friend's active players go to the board (saved but inactive ones stay off it).
    In demo mode the board shows every made-up sample player. */
-function forBoard(snapshot, settings) {
+function onBoardTest(settings) {
+  if (settings.demo) return () => true;
+  const ids = new Set(settings.favorites.filter((f) => f.active !== false).map((f) => f.id));
+  return (p) => ids.has(p.id);
+}
+
+function onBoard(snapshot, settings) {
+  return { ...snapshot, players: snapshot.players.filter(onBoardTest(settings)) };
+}
+
+/* What the board shows now: the board state, then the round, cooldown, between or after phase (phases.js). */
+function forBoard(snapshot, settings, memo, now) {
   /* Idle state: no rounds, so the board shows its idle screen (upcoming events stay for NEXT UP). */
   if (settings.state === "idle") {
-    return { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] };
+    return { phase: "idle", layout: settings.layout, until: null,
+      snapshot: { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] } };
   }
-  const ids = new Set(settings.favorites.filter((f) => f.active !== false).map((f) => f.id));
-  if (settings.demo) return { updatedAt: snapshot.updatedAt, events: snapshot.events, players: snapshot.players };
-  return {
-    updatedAt: snapshot.updatedAt,
-    events: snapshot.events,
-    players: snapshot.players.filter((p) => ids.has(p.id))
-  };
+  return boardView(onBoard(snapshot, settings), settings, memo, now.getTime(), onBoardTest(settings));
 }
 
 function boardStatus(status, now) {
@@ -152,7 +167,7 @@ async function handleBoard(request, env, url) {
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   });
 
-  const reply = boardReply(env, settings, snapshot, now);
+  const reply = await boardReply(env, settings, snapshot, now);
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
   return json(reply, 200, CORS);
@@ -203,14 +218,16 @@ async function handleAdmin(request, env, url) {
 }
 
 /* The board's reply; the phone's live mirror gets the same. */
-function boardReply(env, settings, snapshot, now) {
+async function boardReply(env, settings, snapshot, now) {
+  const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
   return {
     v: 1,
     serverTime: now.toISOString(),
     source: activeSource(env, settings).name,
     demo: settings.demo,
-    display: displayFor(settings, now),
-    snapshot: forBoard(snapshot, settings)
+    /* layout: the round layout, or "results" between and after rounds. phase and phaseUntil are for the mirror. */
+    display: { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until },
+    snapshot: view.snapshot
   };
 }
 
@@ -297,8 +314,8 @@ async function settingsPayload(env) {
     players: await playersPayload(env, settings, now),
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES },
-    display: displayFor(settings, now)
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS },
+    display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }
 
@@ -349,7 +366,7 @@ async function handleSettings(request, env, url, token) {
     const snapshot = await currentSnapshot(env, settings);
     const status = boardStatus(await getValue(env, "board_status"), now);
     return json({
-      ...boardReply(env, settings, snapshot, now),
+      ...(await boardReply(env, settings, snapshot, now)),
       status,
       updates: await releases.updateStatus(env, status)
     });

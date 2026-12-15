@@ -69,8 +69,8 @@
   <script>
     (function () {
       var BASE = location.pathname.replace(/\/board\/?$/, "");
-      var CURRENT = ["py-v2", "web-v2"];
-      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list" };
+      var CURRENT = ["py-v3", "web-v3"];
+      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
       var $ = function (id) { return document.getElementById(id); };
       $("settings-link").href = BASE;
       var latest = null, lastLine = "";
@@ -156,6 +156,8 @@
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
           ["Board state", { golf: "Disc golf", idle: "Idle (idle screen all the time)", off: "Off" }[d.state] || "Disc golf", d.state === "off" ? "warn" : ""],
+          ["Phase", ({ round: "On the course", cooldown: "Cooldown", between: "Between rounds", after: "After the event", none: "Nothing live", idle: "Idle state" }[d.phase] || "-") +
+            (d.phaseUntil ? " until " + new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), ""],
           ["Board", d.on ? "on" : d.state === "off" ? "off (board state)" : "off (quiet hours)", d.on ? "ok" : "warn"],
           ["Brightness", Math.round(d.brightness * 100) + "%"],
           ["Seconds per page", d.pageSeconds + " s"],

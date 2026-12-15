@@ -18,7 +18,7 @@ const { Framebuffer, FONT_3X5, Screens, ScoreSource } = vm.runInContext("({ Fram
 const hex = (fb) => Buffer.from(fb.pixels).toString("hex");
 const fresh = () => new Framebuffer(128, 64, FONT_3X5);
 
-const LAYOUTS = ["events", "highlights", "list"];
+const LAYOUTS = ["events", "highlights", "list", "results"];
 
 function drawAll(snapshot, layout) {
   const pages = Screens.buildPages(snapshot, Screens.rowsPerPage(64), layout);
@@ -69,6 +69,31 @@ const handmade = {
     players: [pl({ id: 1, name: "A B", eventId: "x" })]
   },
   "idle without upcoming": { events: [], players: [] },
+  "results: final, five and six rounds": {
+    events: [ev({ id: "w", name: "DGPT+ Pro Worlds Championship presented by Somebody", status: "complete", round: 5, totalRounds: 5, color: [255, 140, 26],
+                  leaders: { MPO: { id: "a", name: "Maximilian Featherstonehaugh", place: 1, toPar: -41, rounds: [-8, -9, -10, -7, -7], status: "finished" } } }),
+             ev({ id: "s", name: "Six Round Classic", round: 6, totalRounds: 6, finished: true, color: [80, 130, 255], leaders: {} })],
+    players: [
+      pl({ id: "a", name: "Maximilian Featherstonehaugh", eventId: "w", place: 1, toPar: -41, rounds: [-8, -9, -10, -7, -7], status: "finished" }),
+      pl({ id: "b", name: "Bo Li", eventId: "w", place: 12, tied: true, toPar: -20, rounds: [-4, null, -5, -3, -2], status: "finished" }),
+      pl({ id: "c", name: "Cy Twombly", eventId: "w", place: null, toPar: null, rounds: [2, 3], status: "dnf" }),
+      pl({ id: "d", name: "Dee Even", eventId: "w", place: 30, toPar: 0, rounds: [0, 0, 0, 0, 0], status: "finished" }),
+      pl({ id: "e", name: "Ed Over", eventId: "w", place: 140, toPar: 24, rounds: [4, 5, 6, 4, 5], status: "finished" }),
+      pl({ id: "f", name: "Fay Page", eventId: "w", place: 141, toPar: 25, rounds: [5, 5, 5, 5, 5], status: "finished" }),
+      pl({ id: "g", name: "Gil Six", eventId: "s", division: "MA40", place: 2, toPar: -12, rounds: [-1, -2, -3, -1, -2, -3], status: "finished" }),
+      pl({ id: "h", name: "Hal Six", eventId: "s", division: "MA40", place: 3, toPar: -11, rounds: [-2, -2, -2, -2, -2, -1], status: "finished" })
+    ]
+  },
+  "results: between rounds": {
+    events: [ev({ id: "b1", name: "Between Rounds Open", round: 3, totalRounds: 4, color: [60, 200, 90],
+                  leaders: { FPO: { id: "x", name: "Lea Der", place: 1, tied: true, toPar: -15, rounds: [-8, -7], status: "notStarted" } } }),
+             ev({ id: "b2", name: "No Rounds Yet", round: 1, totalRounds: 2, color: [200, 60, 60], leaders: {} })],
+    players: [
+      pl({ id: "y", name: "Yan Tie", eventId: "b1", division: "FPO", place: 1, tied: true, toPar: -15, rounds: [-5, -10], status: "notStarted" }),
+      pl({ id: "z", name: "Zed One", eventId: "b1", division: "FPO", place: 9, toPar: -4, rounds: [-4], status: "notStarted", boardName: "Z. ONE" }),
+      pl({ id: "q", name: "Que Early", eventId: "b2", division: "FPO", place: 4, toPar: -2, rounds: [], status: "playing" })
+    ]
+  },
   "hole by hole": {
     events: [ev({ id: "h", name: "Hole Results Open", code: "HRO", round: 1, totalRounds: 2, color: [200, 120, 255] }),
              ev({ id: "k", name: "Big Course 27", color: [255, 140, 30], round: 3, totalRounds: 4 })],

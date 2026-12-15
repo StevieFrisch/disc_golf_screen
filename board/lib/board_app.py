@@ -23,8 +23,8 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 
 import screens
 
-FIRMWARE = "py-v2"
-LAYOUTS_SUPPORTED = ("events", "highlights", "list")
+FIRMWARE = "py-v3"
+LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
 FRAME_MS = 100

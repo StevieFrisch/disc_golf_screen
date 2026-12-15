@@ -11,6 +11,7 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
+import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES } from "./phases.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -46,6 +47,11 @@ export function defaultSettings(roster) {
     brightness: 70,
     pageSeconds: 8,
     layout: "events",
+    /* Disc golf tab: what shows around the rounds (see phases.js). Cooldowns in minutes keep the round layout with the finished scores. */
+    cooldownRound: 15,
+    betweenRounds: "results",
+    cooldownEvent: 30,
+    afterEvent: "results",
     state: "golf",
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
@@ -116,6 +122,10 @@ export function cleanSettings(input, current) {
   if ("brightness" in input) out.brightness = clampInt(input.brightness, 10, 100, base.brightness);
   if ("pageSeconds" in input && PAGE_SECONDS.includes(Number(input.pageSeconds))) out.pageSeconds = Number(input.pageSeconds);
   if ("layout" in input && LAYOUTS.includes(input.layout)) out.layout = input.layout;
+  if ("cooldownRound" in input && COOLDOWNS.includes(Number(input.cooldownRound))) out.cooldownRound = Number(input.cooldownRound);
+  if ("cooldownEvent" in input && COOLDOWNS.includes(Number(input.cooldownEvent))) out.cooldownEvent = Number(input.cooldownEvent);
+  if ("betweenRounds" in input && BETWEEN_CHOICES.includes(input.betweenRounds)) out.betweenRounds = input.betweenRounds;
+  if ("afterEvent" in input && AFTER_CHOICES.includes(input.afterEvent)) out.afterEvent = input.afterEvent;
   if ("demo" in input) out.demo = input.demo === true;
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if (input.quiet && typeof input.quiet === "object") {

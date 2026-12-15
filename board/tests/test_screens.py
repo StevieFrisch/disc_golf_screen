@@ -31,7 +31,7 @@ def hexof(fb):
     return bytes(fb.canvas.pixels).hex()
 
 
-LAYOUTS = ("events", "highlights", "list")
+LAYOUTS = ("events", "highlights", "list", "results")
 
 
 def draw_all(snapshot, layout):
@@ -88,7 +88,7 @@ def main():
             for w, g in zip(want, got):
                 if w["pixels"] != g["pixels"]:
                     problems.append("%s: %s at %s" % (layout, w["key"], first_diff(w["pixels"], g["pixels"])))
-        print("%s  %-36s pages (scores/highlights/list): %s%s" % ("FAIL" if problems else "PASS", case["name"], "/".join(counts),
+        print("%s  %-36s pages (scores/highl./list/results): %s%s" % ("FAIL" if problems else "PASS", case["name"], "/".join(counts),
                                   "" if not problems else "\n      " + "\n      ".join(problems[:4])))
         failures += 1 if problems else 0
 

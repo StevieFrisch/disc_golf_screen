@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list (sample data only; with a server the phone decides).
+ * ?layout=events|highlights|list|results (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
  * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
@@ -30,8 +30,8 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v2";
-  var LAYOUTS_SUPPORTED = ["events", "highlights", "list"];
+  var FIRMWARE = "web-v3";
+  var LAYOUTS_SUPPORTED = ["events", "highlights", "list", "results"];
   var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
   var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
   var DEFAULT_PAGE_MS = 8000;        /* until the first check-in says otherwise */
@@ -273,7 +273,7 @@
     var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
     fillKv("dbg-board", [
       ["Software", FIRMWARE + " (browser version of the S3 code)"],
-      ["Layouts it has", "Scores, Highlights, One list, idle, loading"],
+      ["Layouts it has", "Scores, Highlights, One list, Results, idle, loading"],
       ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
       ["Demo mode", dbg.raw && dbg.raw.demo ? "on: made-up rounds" : "off", dbg.raw && dbg.raw.demo ? "warn" : ""],
       ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],

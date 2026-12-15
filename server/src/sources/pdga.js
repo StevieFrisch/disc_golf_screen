@@ -132,7 +132,7 @@ export function roundDisplay(rounds, n) {
 
 /* Fields kept for each favorite (and merged with deltas). */
 const ROW_FIELDS = ["ResultID", "PDGANum", "Name", "ShortName", "Division", "Round", "RunningPlace", "Tied",
-  "ToPar", "RoundtoPar", "Played", "Completed", "RoundStarted", "RoundScore", "UpdateDate", "Scores", "Pars"];
+  "ToPar", "RoundtoPar", "Played", "Completed", "RoundStarted", "RoundScore", "UpdateDate", "Scores", "Pars", "Rounds"];
 
 export function keepRow(r) {
   const out = {};
@@ -163,6 +163,43 @@ export function noteLastHole(before, after) {
   after.LastHole = last || before.LastHole || null;
   if (!after.HoleCount && before.HoleCount) after.HoleCount = before.HoleCount;
   return after;
+}
+
+/*
+ * Round results for the results page. The live feed only carries the current round's score to
+ * par, so the server writes each round down as it finishes (`seen`: round number -> to par, per
+ * player). A round it never saw (the server started mid-event, or a player added late) comes
+ * from the row's `Rounds` stroke totals minus that round's par (`roundPars`, learned from any
+ * finished row; another round's par if unknown). When exactly one round is still unknown, the
+ * event total settles it.
+ */
+export function noteRound(seen, roundPars, r) {
+  const round = num(r.Round), toPar = num(r.RoundtoPar), strokes = num(r.RoundScore);
+  if (!round || num(r.Completed) !== 1 || toPar == null || DNF_SCORES.includes(strokes)) return;
+  seen[round] = toPar;
+  if (strokes != null) roundPars[round] = strokes - toPar;
+}
+
+export function roundsFor(r, seen, roundList, roundPars) {
+  const current = num(r.Round);
+  if (!current) return [];
+  const list = roundList && roundList.length ? roundList.filter((n) => n <= current) : Array.from({ length: current }, (_, i) => i + 1);
+  const finished = list.filter((n) => n < current || (n === current && num(r.Completed) === 1));
+  const totals = typeof r.Rounds === "string" ? r.Rounds.split(",").map((v) => num(v.trim())) : [];
+  const anyPar = Object.values(roundPars || {}).find((v) => v != null);
+  const out = finished.map((n) => {
+    if (seen && seen[n] != null) return seen[n];
+    const strokes = totals[n - 1];
+    const par = roundPars && roundPars[n] != null ? roundPars[n] : anyPar;
+    return strokes && !DNF_SCORES.includes(strokes) && par != null ? strokes - par : null;
+  });
+  const unknown = out.filter((v) => v == null).length;
+  const total = num(r.ToPar);
+  if (unknown === 1 && total != null) {
+    const inProgress = num(r.Completed) === 1 ? 0 : num(r.RoundtoPar) || 0;
+    out[out.indexOf(null)] = total - inProgress - out.reduce((s, v) => s + (v || 0), 0);
+  }
+  return out;
 }
 
 /* One stored score row -> one snapshot player. */
@@ -513,18 +550,31 @@ export async function refresh(env, settings) {
     await refreshStandings(env, state, tournId, [...divisions], info, favoriteIds, now, log);
 
     let round = null;
+    let allOver = true;
     const leaders = {};
+    const evState = state.events[tournId];
+    const seen = evState.seenRounds || (evState.seenRounds = {});
+    const roundPars = evState.roundPars || (evState.roundPars = {});
+    const withRounds = (r) => {
+      const id = String(r.PDGANum);
+      noteRound(seen[id] || (seen[id] = {}), roundPars, r);
+      return { ...mapRow(r, tournId), rounds: roundsFor(r, seen[id], info.rounds, roundPars) };
+    };
     [...divisions].forEach((d) => {
       const div = state.divisions[tournId + ":" + d];
-      if (!div) return;
+      if (!div) { allOver = false; return; }
       if (round == null) round = div.round;
-      Object.values(div.favorites).forEach((r) => players.push(mapRow(r, tournId)));
-      if (div.leader) leaders[d] = mapRow(div.leader, tournId);
+      if (!roundOver(div)) allOver = false;
+      Object.values(div.favorites).forEach((r) => players.push(withRounds(r)));
+      if (div.leader) leaders[d] = withRounds(div.leader);
     });
+    const last = info.rounds.length ? info.rounds[info.rounds.length - 1] : null;
     events.push({
       id: tournId,
       name: info.name || stub.name || "Event " + tournId,
       status: "live",
+      /* The last round is over for every division followed: final results (see phases.js). */
+      finished: Boolean(round && last && round === last && allOver) || undefined,
       color: colorFor(tournId),
       leaders,
       ...roundDisplay(info.rounds, round || info.latestRound)

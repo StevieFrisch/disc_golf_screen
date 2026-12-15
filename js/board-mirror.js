@@ -21,6 +21,8 @@ var BoardMirror = (function () {
     if (page.kind === "event") return page.event.name + (page.division ? " " + page.division : "") +
       (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "");
     if (page.kind === "highlight") return page.featured.name + " at " + page.event.name;
+    if (page.kind === "results") return (page.event.status === "complete" || page.event.finished ? "Final results: " : "Results after round " + page.rounds + ": ") +
+      page.event.name + (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "");
     return "One list: " + page.rows.map(function (r) { return r.player.name; }).join(", ");
   }
 

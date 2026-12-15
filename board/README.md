@@ -1,7 +1,7 @@
 # Board software (CircuitPython, Matrix Portal S3)
 
 The code that will run on the board. `board-sim.html` in the repo root is the same software
-running in a browser ("web-v2"); this code must behave and draw exactly like it.
+running in a browser ("web-v3"); this code must behave and draw exactly like it.
 
 Being built in steps:
 
@@ -10,6 +10,7 @@ Being built in steps:
 3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
 4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
 5. Version 2 (done): every layout (Scores, Highlights, One list), page reports for the phone's live mirror, page timing that never drifts.
+6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it).
 6. Cloud updates (done, not yet on hardware): the starter (`boot.py`, `code.py`, `lib/updater.py`) runs
    the current release and goes back to the last working one if a new one fails. Design and
    decisions: `BOARD-UPDATES.md` in the repo root.
@@ -19,12 +20,12 @@ Being built in steps:
 - `lib/font3x5.py`: the 3x5 font. Generated from `js/font.js`; do not edit. After changing the
   font, run `node board/tools/make_font.js` from the repo root.
 - `lib/pixels.py`: drawing (pixels, rectangles, text) in the same way as `js/display.js`.
-- `lib/screens.py`: every layout (Scores event pages, Highlights, One list), idle and loading screens, from `js/screens.js`.
+- `lib/screens.py`: every layout (Scores event pages, Highlights, One list, Results), idle and loading screens, from `js/screens.js`.
   A change to those screens in `js/screens.js` must be made here too.
 - `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
   failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
   tests run exactly what the board runs.
-- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v2&rssi=...&rel=...` with the board
+- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v3&rssi=...&rel=...` with the board
   token) and release file downloads.
 - `lib/app.py`: hardware setup (panels, Wi-Fi, watchdog), the 10 frames a second loop, and the
   update hooks (install after a check-in, trial timer). Run by the starter as `versions/<n>/app.py`.

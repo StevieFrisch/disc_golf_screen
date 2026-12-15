@@ -36,6 +36,8 @@
     h2 { font-size: 1.05rem; margin: 0 0 12px; }
     p { margin: 0 0 10px; }
     .muted { color: var(--muted); font-size: 0.92rem; }
+    .phase-now { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 0.92rem; }
+    .phase-now:empty { display: none; }
     .sr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     .status {
@@ -314,11 +316,34 @@
     <div role="tabpanel" id="panel-golf" aria-labelledby="tab-golf" tabindex="-1" hidden>
       <section aria-labelledby="layout-title">
         <h2 id="layout-title">Layout</h2>
+        <p class="muted">While anyone on the board is on the course, the round layout shows, even if another event has finished.</p>
         <div class="field">
           <label for="layout">During a round</label>
           <select id="layout"></select>
         </div>
-        <p class="muted">Choices for between rounds and after the last round (with a cooldown) are coming next.</p>
+        <div class="field">
+          <label for="cooldown-round">When everyone finishes a round, keep the scores up for</label>
+          <select id="cooldown-round" data-cooldown="cooldownRound"></select>
+        </div>
+        <div class="field">
+          <label for="between-rounds">Between rounds</label>
+          <select id="between-rounds">
+            <option value="results">Results so far, round by round</option>
+            <option value="idle">The idle screen</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="cooldown-event">When the last round ends, keep the scores up for</label>
+          <select id="cooldown-event" data-cooldown="cooldownEvent"></select>
+        </div>
+        <div class="field">
+          <label for="after-event">After the event</label>
+          <select id="after-event">
+            <option value="results">Final results, through the next day</option>
+            <option value="idle">The idle screen</option>
+          </select>
+        </div>
+        <p class="phase-now" id="phase-now" aria-live="polite"></p>
       </section>
 
       <section aria-labelledby="fav-title">
@@ -417,7 +442,7 @@
         idle: ["Idle", "The idle screen all the time (chosen on the Idle tab)."],
         off: ["Off", "The panels stay dark."]
       };
-      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list" };
+      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
 
       function el(tag, cls, text) {
         var e = document.createElement(tag);
@@ -575,7 +600,7 @@
           });
         }
         ps.value = s.pageSeconds;
-        var lay = $("layout"), names = { events: "Scores: event pages with the leader on top", highlights: "Highlights: one player at a time, the rest listed", list: "One list of all players" };
+        var lay = $("layout"), names = { events: "Scores (event pages)", highlights: "Highlights (one player at a time)", list: "One list of all players" };
         if (!lay.options.length) {
           data.options.layouts.forEach(function (id) {
             var o = el("option", null, names[id] || id);
@@ -584,6 +609,37 @@
           });
         }
         lay.value = s.layout;
+        ["cooldown-round", "cooldown-event"].forEach(function (id) {
+          var sel = $(id);
+          if (!sel.options.length) {
+            data.options.cooldowns.forEach(function (n) {
+              var o = el("option", null, n ? n + " minutes" : "No cooldown");
+              o.value = n;
+              sel.appendChild(o);
+            });
+          }
+          sel.value = s[sel.getAttribute("data-cooldown")];
+        });
+        $("between-rounds").value = s.betweenRounds;
+        $("after-event").value = s.afterEvent;
+      }
+
+      /* Which part of the tournament day the board is in (the server decides, see phases.js). */
+      function phaseText(d) {
+        var tz = data.settings.timeZone, until = "";
+        if (d.phaseUntil) {
+          try { until = new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: tz }); }
+          catch (e) { until = new Date(d.phaseUntil).toLocaleTimeString(); }
+        }
+        switch (d.phase) {
+          case "round": return "Now: someone is on the course, so the round layout shows.";
+          case "cooldown": return "Now: everyone has finished, so the scores stay up until " + until + ".";
+          case "between": return "Now: between rounds, so the board shows " + (d.layout === "results" ? "the results so far." : "the idle screen.");
+          case "after": return "Now: the event is over, so the board shows " + (d.layout === "results" ? "the final results" : "the idle screen") + " until midnight the day after it ended.";
+          case "idle": return "Now: the board state is Idle, so these choices wait.";
+          case "none": return "Now: no live or recent rounds, so the board shows the idle screen.";
+          default: return "";
+        }
       }
 
       function renderQuiet() {
@@ -1128,6 +1184,10 @@
       });
       $("page-seconds").addEventListener("change", function () { save({ pageSeconds: Number(this.value) }); });
       $("layout").addEventListener("change", function () { save({ layout: this.value }); });
+      $("cooldown-round").addEventListener("change", function () { save({ cooldownRound: Number(this.value) }); });
+      $("cooldown-event").addEventListener("change", function () { save({ cooldownEvent: Number(this.value) }); });
+      $("between-rounds").addEventListener("change", function () { save({ betweenRounds: this.value }); });
+      $("after-event").addEventListener("change", function () { save({ afterEvent: this.value }); });
       $("quiet-enabled").addEventListener("change", function () {
         $("quiet-times").hidden = !this.checked;
         save({ quiet: { enabled: this.checked } });
@@ -1142,7 +1202,7 @@
 
       /* ---------- Board now: a live copy of the board (mirror.js), drawn with the board's own code ---------- */
 
-      var mirror = null, lastText = "";
+      var mirror = null, lastText = "", lastPhase = "";
       $("mirror-link").href = BASE + "/board";
 
       function refreshView() { if (mirror) mirror.refresh(); }
@@ -1154,6 +1214,8 @@
         else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (info.screen !== "off") text += " (" + (info.screen === "page" ? (LAYOUT_NAMES[d.layout] || d.layout) + ", " : "") + Math.round(d.brightness * 100) + "%)";
         if (text !== lastText) { $("mirror-page").textContent = text; lastText = text; }
+        var phase = d.state === "off" ? "" : phaseText(d);
+        if (phase !== lastPhase) { $("phase-now").textContent = phase; lastPhase = phase; }
         $("demo-badge").hidden = !info.view.demo || d.state === "idle" || d.state === "off";
         var st = info.view.status;
         $("mirror-note").textContent = st && st.page

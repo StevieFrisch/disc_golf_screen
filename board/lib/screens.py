@@ -327,9 +327,14 @@ def build_highlight_pages(snapshot):
 
 
 def build_pages(snapshot, layout="events"):
-    """Pages for the layout the phone picked: "events" (Scores, also for anything unknown), "highlights", "list"."""
+    """
+    Pages for the layout the server picked: "events" (Scores, also for anything unknown),
+    "highlights", "list", or "results" (between rounds and after the event).
+    """
     if layout == "highlights":
         return build_highlight_pages(snapshot)
+    if layout == "results":
+        return build_results_pages(snapshot)
     if layout == "list":
         return build_list_pages(snapshot)
     return build_event_pages(snapshot)
@@ -558,10 +563,130 @@ def draw_list_page(fb, page, page_index, page_count):
     draw_page_dots(fb, page_index, page_count)
 
 
+# ---------- Results layout (between rounds and after the event; the server picks it) ----------
+
+RESULT_ROWS = 5
+RESULT_MAX_ROUNDS = 5
+
+
+def build_results_pages(snapshot):
+    """One page per event and division: the leader on top, then players by place. See buildResultsPages in js/screens.js."""
+    if not snapshot:
+        return []
+    events = {}
+    for ev in snapshot.get("events", []):
+        if ev.get("status") in ("live", "complete"):
+            events[str(ev["id"])] = ev
+    groups = {}
+    order = []
+    for p in snapshot.get("players", []):
+        ev = events.get(str(p.get("eventId")))
+        if not ev:
+            continue
+        key = str(p["eventId"]) + ":" + (p.get("division") or "")
+        if key not in groups:
+            groups[key] = {"event": ev, "division": p.get("division") or "", "players": []}
+            order.append(key)
+        groups[key]["players"].append(p)
+    for k in order:
+        groups[k]["players"].sort(key=_place_key)
+    order.sort(key=lambda k: (_place_key(groups[k]["players"][0]), k))
+
+    pages = []
+    for k in order:
+        g = groups[k]
+        leaders = g["event"].get("leaders") or {}
+        leader = leaders.get(g["division"]) or None
+        leader_is_favorite = bool(leader) and any(_same_as(p, leader) for p in g["players"])
+        rows = [p for p in g["players"] if not (leader_is_favorite and _same_as(p, leader))]
+        rounds = 0
+        for p in g["players"] + ([leader] if leader else []):
+            rounds = max(rounds, len(p.get("rounds") or []))
+        if not rounds:
+            continue
+        per = RESULT_ROWS - 1 if leader else RESULT_ROWS
+        parts = max(1, (len(rows) + per - 1) // per)
+        for i in range(parts):
+            pages.append({
+                "kind": "results", "key": "results:" + k + ":" + str(i), "event": g["event"],
+                "division": g["division"], "leader": leader, "leaderIsFavorite": leader_is_favorite,
+                "rounds": rounds, "rows": rows[i * per:(i + 1) * per], "part": i, "parts": parts,
+            })
+    return pages
+
+
+def results_title(ev, rounds):
+    if ev.get("status") == "complete" or ev.get("finished"):
+        return "FINAL"
+    return "AFTER R" + str(rounds) + ("/" + str(ev["totalRounds"]) if ev.get("totalRounds") else "")
+
+
+def draw_results_page(fb, page, page_index, page_count):
+    """Pixel map: see drawResultsPage in js/screens.js."""
+    w = fb.width
+    ev = page["event"]
+    shown = min(page["rounds"], RESULT_MAX_ROUNDS)
+    first = page["rounds"] - shown
+    gap = 13 if shown > 4 else 15
+    edges = [105 - (shown - 1 - k) * gap for k in range(shown)]
+
+    fb.fill_rect(0, 0, w, HEADER_H, scale(ev["color"], 0.3))
+    title = results_title(ev, page["rounds"])
+    fb.draw_text_right(title, w - 3, 2, COLOR["text"])
+    div = " " + page["division"] if page["division"] else ""
+    room = w - 3 - fb.text_width(title) - 6 - 2 - fb.text_width(div)
+    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 2, 2, COLOR["text"])
+
+    for c in range(shown):
+        fb.draw_text_right("R" + str(first + c + 1), edges[c], 11, COLOR["gray"])
+    fb.draw_text_right("TOT", 126, 11, COLOR["gray"])
+    fb.fill_rect(1, 17, w - 2, 1, COLOR["dotOff"])
+
+    name_room = edges[0] - 12 - 19 - 2
+    rows = ([page["leader"]] if page["leader"] else []) + page["rows"]
+    for i, p in enumerate(rows):
+        y = 20 + i * ROW_H
+        if i % 2 == 1:
+            fb.fill_rect(0, y - 2, w, ROW_H, COLOR["stripe"])
+        is_leader = bool(page["leader"]) and i == 0
+        fb.draw_text_right(format_place(p), 15, y, COLOR["amber"] if is_leader else COLOR["dim"])
+        name = board_name(p)
+        if fb.text_width(name) > name_room:
+            name = fb.fit(last_name(p), name_room)
+        fb.draw_text(name, 19, y, COLOR["amber"] if is_leader and not page["leaderIsFavorite"] else COLOR["text"])
+
+        all_rounds = p.get("rounds") or []
+        known = [v for v in all_rounds if v is not None]
+        best = min(known) if known else None
+        for c in range(shown):
+            n = first + c
+            v = all_rounds[n] if n < len(all_rounds) else None
+            if v is None:
+                if n < len(all_rounds):
+                    fb.draw_text_right("-", edges[c], y, COLOR["dim"])
+                continue
+            text = format_to_par(v)
+            if v == best:
+                fb.draw_text_right(text, edges[c], y, par_color(v))
+                if len(known) > 1:
+                    fb.fill_rect(edges[c] - fb.text_width(text) + 1, y + 6, fb.text_width(text), 1, scale(par_color(v), 0.6))
+            else:
+                fb.draw_text_right(text, edges[c], y, scale(par_color(v), 0.45))
+        if p.get("status") == "dnf":
+            fb.draw_text_right("DNF", 126, y, COLOR["dim"])
+        elif p.get("toPar") is not None:
+            fb.draw_text_right(format_to_par(p["toPar"]), 126, y, par_color(p["toPar"]))
+        else:
+            fb.draw_text_right("-", 126, y, COLOR["dim"])
+    draw_page_dots(fb, page_index, page_count)
+
+
 def draw_page(fb, page, page_index, page_count):
     """Draws one page of any layout."""
     kind = page["kind"]
-    if kind == "event":
+    if kind == "results":
+        draw_results_page(fb, page, page_index, page_count)
+    elif kind == "event":
         draw_event_page(fb, page, page_index, page_count)
     elif kind == "highlight":
         draw_highlight_page(fb, page, page_index, page_count)

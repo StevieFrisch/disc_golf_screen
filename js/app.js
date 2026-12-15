@@ -170,6 +170,10 @@
         events = "Highlights: " + f.name + " at " + page.event.name + (f.division ? " " + f.division : "") +
           " (" + roundOf(page.event) + ")" + (f.lastHole ? ", last hole " + f.lastHole : "") +
           ". Right side: other players, square = their last hole";
+      } else if (page.kind === "results") {
+        events = (page.event.status === "complete" ? "Final results: " : "Results after round " + page.rounds + ": ") + page.event.name +
+          (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
+          ". Columns: place, name, each round (best one bright and underlined), total";
       } else if (page.kind === "event") {
         events = page.event.name + (page.division ? " " + page.division : "") + " (" + roundOf(page.event) + ")" +
           (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +

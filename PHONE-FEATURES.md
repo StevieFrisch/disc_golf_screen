@@ -45,7 +45,7 @@ Built as designed. Extra safeguard: at most 30 lookups an hour, so a stuck page 
 Data available for this (private player events data): firstName, lastName, pdgaNum, division,
 averageRoundRating, and per event: officialName, tier, startDate, endDate, city, state, country.
 
-## Feature 2: the tabbed phone page (owner's spec, 2026-12-15; step 1 built, not deployed)
+## Feature 2: the tabbed phone page (owner's spec, 2026-12-15; steps 1 and 2 built)
 
 The page is split into tabs, switched from a floating tab bar at the bottom of the screen.
 
@@ -90,6 +90,30 @@ Decided (2026-12-15):
   state, tag colors, hide/show per tag, PDGA number on rows and the popup card; (2) the new board
   behavior (layouts between and after rounds, cooldowns, final results page); (3) Game of Life
   on the Idle tab; (4) REST API search once the login is stored.
+
+Step 2 decisions (2026-12-15):
+- During a round: one of the three layouts (as today). Between rounds: stats from the round
+  just played (a round results page) or the idle screen. After all rounds: the final results
+  page or the idle screen.
+- Final results (or idle) stay until midnight in his time zone the day after the event ends.
+- Cooldowns: a menu of Off, 5, 10, 15, 30, 60, 90, 120 minutes; default 15 after a round and 30
+  after the event. During a cooldown the board keeps the round layout with the finished scores.
+- Players at different events in different phases: live wins. If anyone on the board is on the
+  course, the during-round layout for all live events; otherwise between rounds; only when all
+  are done, final results.
+
+Results page (decided 2026-12-15, sketch A of results-sketches.png): one page per event and
+division, header with the event, division and "FINAL" or "AFTER R2/4"; column labels R1 to R4
+and TOT; the division leader on top in amber, then his on-board players by place, five rows per
+page; each round's score dimmed except the best round (bright and underlined), total in par
+colors. The best round stands out on both versions.
+
+Step 2 built (2026-12-15, not deployed): server `server/src/phases.js` (round, cooldown, between,
+after, none), settings `cooldownRound`, `betweenRounds`, `cooldownEvent`, `afterEvent`; the board's
+Results layout (`results`, board version 3) in `js/screens.js` and `board/lib/screens.py`; each
+player's `rounds` from the sample data and the PDGA source; the Disc golf tab's Layout section
+with the four new choices and a "Now:" line saying which part of the day the board is in.
+The demo shows its final results for the event cooldown plus 10 minutes, then starts again.
 
 Step 1 built (2026-12-15): tab bar (Board, Idle, Disc golf; arrow keys move between tabs, the
 address remembers the tab). Board: live board, board state (Disc golf, Idle, Off; settings
