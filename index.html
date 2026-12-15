@@ -10,8 +10,12 @@
   <main>
     <h1>Disc golf LED scoreboard simulator</h1>
     <p class="note">128 x 64 pixels (two chained 64 x 64 HUB75 panels). The built-in sample data is made up; "Local server" shows whatever the server serves.</p>
+    <p class="live-link">
+      <a href="board.html" id="live-board">Open the live board</a>
+      <span id="live-board-note">Mirror of the real board, over the cloud. The first time, paste your phone settings link.</span>
+    </p>
     <ul class="page-links">
-      <li><a href="board.html">Live board (mirror of the real board, over the cloud)</a></li>
+      <li><a href="board.html">Live board setup (change the saved settings link)</a></li>
       <li><a href="board-sim.html">Simulated board (the board software in the browser, with a debug panel)</a></li>
       <li><a href="hardware-day.html">Hardware day (setup steps and test pattern)</a></li>
       <li><a href="final-designs.html">Board final designs</a></li>
@@ -469,5 +473,20 @@
   <script src="js/server-source.js"></script>
   <script src="js/screens.js"></script>
   <script src="js/app.js"></script>
+  <script>
+    /* The live board button goes straight to the mirror when this browser has the settings link
+       saved (board.html saves it; localStorage only, never in this file, which is on GitHub). */
+    (function () {
+      var link = null;
+      try { link = localStorage.getItem("scoreboard.mirror"); } catch (e) { /* storage unavailable */ }
+      var m = String(link || "").match(/^(https?:\/\/([^\/\s]+)\/s\/[A-Za-z0-9_\-]{8,})$/);
+      if (!m) return;
+      var a = document.getElementById("live-board");
+      a.href = m[1] + "/board";
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      document.getElementById("live-board-note").textContent = "Mirror of the real board, from " + m[2] + " (opens in a new tab).";
+    })();
+  </script>
 </body>
 </html>
