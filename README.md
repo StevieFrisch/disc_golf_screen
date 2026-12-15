@@ -49,6 +49,7 @@ are in `server/PRODUCTION-SECRETS.local.md` (git-ignored; never share or commit 
 - `src/index.js`: routes and the every-minute scheduled job.
   - `GET /api/board` (header `Authorization: Bearer <BOARD_TOKEN>`): what the board should show right now: `{ v, serverTime, source, display: { on, brightness, pageSeconds, layout, quiet }, snapshot }`. The snapshot has the same shape as `js/data-source.js`, limited to the favorite players. Optional `fw` and `rssi` query values are saved for the board status.
   - `GET /s/<SETTINGS_TOKEN>`: the phone settings page (the secret link). `GET`/`PUT .../api/settings` reads and saves settings (including tags and each player's now or next event). `GET .../api/lookup?pdga=<number>` looks up a player's name and events (at most 30 lookups an hour).
+  - Board releases (cloud updates, see `BOARD-UPDATES.md`): `POST /admin/releases`, `POST /admin/offer`, `GET /admin/status` with `PUBLISH_TOKEN` (used by `board/tools/publish.py`; the routes do not exist without that secret), and `GET /api/board/file?v=&name=` with the board token.
   - `POST /dev/tick` and `POST /dev/scenario?id=multi|single|idle`: local testing only, when `DEV=1`.
 - `src/settings.js`: the settings and their limits. Every save goes through `cleanSettings()`. Quiet hours are worked out on the server (`displayFor()`), so the board only follows `display.on` and `display.brightness`.
 - `src/settings.html`: the settings page. Plain HTML, CSS and JavaScript, built for a phone.

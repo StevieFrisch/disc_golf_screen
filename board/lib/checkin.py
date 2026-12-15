@@ -9,6 +9,10 @@ wrapper on the laptop (board/tools/run_on_laptop.py), a fake in the tests.
 It always sends its own User-Agent: Cloudflare refuses some library defaults (Python's
 urllib gets "403, error code 1010"), so the board never depends on what its library sends.
 
+Cloud updates: `extra` (optional) returns more query values for each check-in (the release
+running and any update report, from the starter's updater), and fetch_file() downloads one file
+of a release: GET <server>/api/board/file?v=<n>&name=<file>, same token.
+
 Never print or log the token.
 """
 
@@ -32,11 +36,32 @@ def _quote(text):
 
 
 class Checkin:
-    def __init__(self, session, server_url, token, firmware):
+    def __init__(self, session, server_url, token, firmware, extra=None):
         self.session = session
         self.base = server_url.rstrip("/")
         self.token = token
         self.firmware = firmware
+        self.extra = extra
+
+    def _headers(self):
+        return {"Authorization": "Bearer " + self.token, "User-Agent": "disc-golf-scoreboard/" + self.firmware}
+
+    def fetch_file(self, version, name):
+        """One file of a release, as bytes. Raises CheckinError."""
+        url = self.base + "/api/board/file?v=" + _quote(version) + "&name=" + _quote(name)
+        try:
+            res = self.session.get(url, headers=self._headers(), timeout=TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001
+            raise CheckinError("Could not download " + name + ": " + (str(err) or type(err).__name__))
+        try:
+            if res.status_code != 200:
+                raise CheckinError("Download of %s returned an error (%d)" % (name, res.status_code))
+            return res.content
+        finally:
+            try:
+                res.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     def __call__(self, rssi=None, report=None):
         """
@@ -50,9 +75,11 @@ class Checkin:
             url += "&rssi=" + _quote(rssi)
         if report:
             url += "&page=" + _quote(report["page"]) + "&age=" + _quote(int(report["age"]))
+        if self.extra:
+            for key, value in self.extra().items():
+                url += "&" + key + "=" + _quote(value)
         try:
-            res = self.session.get(url, headers={"Authorization": "Bearer " + self.token,
-                                                 "User-Agent": "disc-golf-scoreboard/" + self.firmware}, timeout=TIMEOUT_S)
+            res = self.session.get(url, headers=self._headers(), timeout=TIMEOUT_S)
         except Exception as err:  # noqa: BLE001 - any network problem counts as a failed check-in
             raise CheckinError("Could not reach the server: " + (str(err) or type(err).__name__))
         try:

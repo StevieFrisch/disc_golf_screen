@@ -8,8 +8,13 @@ with a data cable first). Run from the repo root.
         password. Never overwrites an existing file.
 
     python3 board/tools/copy_to_board.py
-        Copies code.py, our lib/ files and board/settings.toml to the drive, then checks that the
-        two Adafruit libraries are there.
+        Copies the starter (boot.py, code.py, lib/updater.py), the board's program as version 0
+        (versions/0/: every other file in board/lib) and board/settings.toml to the drive, then
+        checks that the two Adafruit libraries are there. Cloud updates (board/tools/publish.py)
+        replace version 0 later; copying again starts over from version 0.
+
+        The board must be in LAPTOP MODE: hold UP while plugging it in (otherwise the board may
+        write to its drive and the laptop cannot).
 
     python3 board/tools/copy_to_board.py --test-pattern on   (or off)
         Same, and switches the board to the hardware-day test pattern (or back to the scoreboard).
@@ -18,6 +23,7 @@ Options: --drive PATH if the drive is not at /Volumes/CIRCUITPY. Secrets are nev
 """
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -26,7 +32,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOARD = os.path.dirname(HERE)
 ROOT = os.path.dirname(BOARD)
-OUR_LIBS = ("font3x5.py", "pixels.py", "screens.py", "board_app.py", "checkin.py", "test_pattern.py")
+STARTER_LIBS = ("updater.py",)
+OLD_LIBS = ("font3x5.py", "pixels.py", "screens.py", "board_app.py", "checkin.py", "test_pattern.py", "app.py")
 ADAFRUIT_LIBS = ("adafruit_requests", "adafruit_connection_manager")
 SETTINGS = os.path.join(BOARD, "settings.toml")
 SECRETS = os.path.join(ROOT, "server", "PRODUCTION-SECRETS.local.md")
@@ -77,10 +84,32 @@ def copy(drive, test_pattern):
         return 1
     problems = 0
     lib = os.path.join(drive, "lib")
-    os.makedirs(lib, exist_ok=True)
-    for name in OUR_LIBS:
+    try:
+        os.makedirs(lib, exist_ok=True)
+        probe = os.path.join(drive, ".write-test")
+        with open(probe, "w") as f:
+            f.write("ok")
+        os.remove(probe)
+    except OSError:
+        print("The board's drive is read-only: the board is not in laptop mode.")
+        print("Unplug it, hold the UP button, plug it in again (keep holding a second), then run this again.")
+        return 1
+    for name in STARTER_LIBS:
         shutil.copyfile(os.path.join(BOARD, "lib", name), os.path.join(lib, name))
-    print("Copied lib/: " + ", ".join(OUR_LIBS))
+    for name in OLD_LIBS:  # from before cloud updates: they would hide the versioned files
+        if os.path.exists(os.path.join(lib, name)):
+            os.remove(os.path.join(lib, name))
+    versions = os.path.join(drive, "versions")
+    if os.path.isdir(versions):
+        shutil.rmtree(versions)
+    v0 = os.path.join(versions, "0")
+    os.makedirs(v0)
+    app_files = sorted(n for n in os.listdir(os.path.join(BOARD, "lib")) if n.endswith(".py") and n not in STARTER_LIBS)
+    for name in app_files:
+        shutil.copyfile(os.path.join(BOARD, "lib", name), os.path.join(v0, name))
+    with open(os.path.join(versions, "state.json"), "w") as f:
+        json.dump({"current": 0, "good": 0, "trying": None, "trialBoots": 0, "failed": [], "report": None}, f)
+    print("Copied the starter (lib/updater.py) and version 0: " + ", ".join(app_files))
 
     if os.path.exists(SETTINGS):
         text = open(SETTINGS).read()
@@ -102,8 +131,9 @@ def copy(drive, test_pattern):
             problems += 1
 
     # code.py last: the board restarts when it changes, so everything else is in place by then.
+    shutil.copyfile(os.path.join(BOARD, "boot.py"), os.path.join(drive, "boot.py"))
     shutil.copyfile(os.path.join(BOARD, "code.py"), os.path.join(drive, "code.py"))
-    print("Copied code.py: the board restarts and runs it now.")
+    print("Copied boot.py and code.py. Unplug the board and plug it in WITHOUT holding UP to run it.")
     print("Done." if not problems else "Done, with %d thing(s) to fix above." % problems)
     return 1 if problems else 0
 

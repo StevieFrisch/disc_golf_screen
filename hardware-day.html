@@ -25,14 +25,18 @@
       <li><strong>Add the two Adafruit libraries.</strong> Copy <code>adafruit_requests</code> and <code>adafruit_connection_manager</code> from the bundle's <code>lib</code> folder into <code>CIRCUITPY/lib</code>.</li>
       <li><strong>Copy the scoreboard, with the test pattern on.</strong> In a terminal in the project folder:
         <pre><code>python3 board/tools/copy_to_board.py --test-pattern on</code></pre>
-        It copies the code, our files and <code>settings.toml</code>, and says if anything is missing.</li>
+        It copies the starter (<code>boot.py</code>, <code>code.py</code>, <code>lib/updater.py</code>), the scoreboard as version 0 and <code>settings.toml</code>, and says if anything is missing. From now on the board can update itself over the cloud, so the laptop can only write to it in <strong>laptop mode</strong>: hold the UP button while plugging it in.</li>
       <li><strong>Address E jumper.</strong> 64x64 panels need the S3's address E jumper set. Check it against Adafruit's Matrix Portal S3 guide before plugging the S3 into the panel. Screen 3 below shows whether it works.</li>
       <li><strong>Unplug the S3 from the laptop</strong>, then wire everything as on the hardware map. The laptop and the 5 V supply must never be connected at the same time.</li>
       <li><strong>Power on.</strong> The board shows the six test screens, 8 seconds each, over and over. Compare each with the previews below.</li>
-      <li><strong>Back to the scoreboard.</strong> Unplug the supply, plug the S3 into the laptop, and run:
+      <li><strong>Back to the scoreboard.</strong> Unplug the supply. Hold the S3's UP button and plug it into the laptop (laptop mode; keep holding a second), then run:
         <pre><code>python3 board/tools/copy_to_board.py --test-pattern off</code></pre>
         Unplug from the laptop, back on the supply. The board shows "LOADING SCORES", then the scores (or the idle basket when nobody is playing).</li>
       <li><strong>Brightness.</strong> On the phone settings page, set the brightness to the lowest level that was readable on screen 4.</li>
+      <li><strong>Check laptop mode.</strong> With the board on the laptop <em>without</em> holding UP, <code>copy_to_board.py</code> must say the drive is read-only; holding UP while plugging in must let it copy. If UP does nothing, tell Claude (the button's pin may differ).</li>
+      <li><strong>Try a cloud update.</strong> With the board running on the supply:
+        <pre><code>python3 board/tools/publish.py --production --mode now --title "" --notes ""</code></pre>
+        Within about two minutes the board restarts once (the screen blanks for a few seconds). Then <code>python3 board/tools/publish.py --production --status</code> and the mirror page's debug panel should say the new release is installed.</li>
     </ol>
 
     <h2 class="round-title">The test pattern</h2>
@@ -47,6 +51,8 @@
       <div><dt>Rows repeat on screen 3</dt><dd>If ROW 32 to 56 repeat the top rows, or bands 16 and 24 repeat 0 and 8, the address E jumper is not connected.</dd></div>
       <div><dt>Idle frame red on screen 5</dt><dd>Drawing is too slow for the idle animation (over 100 ms). The scores still work; the animation needs speeding up.</dd></div>
       <div><dt>Wi-Fi or server failed on screen 6</dt><dd>The PROBLEM line says why. Wrong Wi-Fi name or password: fix <code>board/settings.toml</code> and copy again. "Did not accept the board token": the token does not match the server.</dd></div>
+      <div><dt>"Drive is read-only" when copying</dt><dd>The board is not in laptop mode. Unplug it, hold UP, plug it in again. If that never works, use safe mode: press RESET, then press it again while the light blinks yellow; the laptop can then write.</dd></div>
+      <div><dt>An update failed</dt><dd>The board went back to the last working release by itself. <code>publish.py --production --status</code> and the mirror's debug panel show why (crash, no check-in, or a download problem, which is retried every 10 minutes).</dd></div>
       <div><dt>MISSING LIBRARY on the board</dt><dd>The Adafruit libraries are not in <code>CIRCUITPY/lib</code>: step 2.</dd></div>
       <div><dt>Flicker or random pixels</dt><dd>Usually power: check the supply wiring and that the ribbon cables are pushed in fully.</dd></div>
     </dl>

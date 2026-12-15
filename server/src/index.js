@@ -13,11 +13,17 @@
  *   GET  /s/<SETTINGS_TOKEN>/api/view       live mirror: the board's reply plus where it last said it was
  *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
  *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
+ *   GET  /api/board/file?v=<n>&name=<file>   one file of a board release (cloud updates), board token
+ *   POST /admin/releases             publish a board release (board/tools/publish.py). Header:
+ *                                    Authorization: Bearer <PUBLISH_TOKEN>. Body: {mode, title, notes, files}
+ *   POST /admin/offer                {version, mode}: send the board to an existing release (going back)
+ *   GET  /admin/status               releases, what is offered, what the board runs and reported
  *   POST /dev/tick, POST /dev/scenario?id=  local development only (DEV=1)
  *
  * Scheduled every minute: refresh() gets new scores from the data source and saves them.
  *
- * Secrets (never in the repo): SETTINGS_TOKEN, BOARD_TOKEN. Local copies live in .dev.vars.
+ * Secrets (never in the repo): SETTINGS_TOKEN, BOARD_TOKEN, PUBLISH_TOKEN (the owner's, for board
+ * releases; without it the /admin routes do not exist). Local copies live in .dev.vars.
  */
 import settingsHtml from "./settings.html";
 import { getValue, putValue } from "./store.js";
@@ -29,6 +35,7 @@ import displayJs from "../../js/display.js";
 import screensJs from "../../js/screens.js";
 import mirrorJs from "../../js/board-mirror.js";
 import mirrorHtml from "./mirror.html";
+import * as releases from "./releases.js";
 
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
 const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "mirror.js": mirrorJs };
@@ -130,7 +137,10 @@ async function handleBoard(request, env, url) {
   /* What the board reports about itself; page and age let the phone's live mirror follow it. */
   const rssi = Number(url.searchParams.get("rssi"));
   const age = Number(url.searchParams.get("age"));
+  const rel = url.searchParams.has("rel") && /^\d{1,6}$/.test(url.searchParams.get("rel")) ? Number(url.searchParams.get("rel")) : null;
+  await releases.noteBoardReport(env, rel, (url.searchParams.get("upd") || "").slice(0, 100), now);
   await putValue(env, "board_status", {
+    rel,
     lastSeen: now.toISOString(),
     fw: (url.searchParams.get("fw") || "").slice(0, 20) || null,
     rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
@@ -138,7 +148,54 @@ async function handleBoard(request, env, url) {
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   });
 
-  return json(boardReply(env, settings, snapshot, now), 200, CORS);
+  const reply = boardReply(env, settings, snapshot, now);
+  const update = await releases.updateForBoard(env);
+  if (update) reply.update = update;
+  return json(reply, 200, CORS);
+}
+
+function boardAuthorized(request, env) {
+  const auth = request.headers.get("authorization") || "";
+  return sameSecret(auth.replace(/^Bearer\s+/i, ""), env.BOARD_TOKEN);
+}
+
+async function handleBoardFile(request, env, url) {
+  if (!boardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+  const bytes = await releases.releaseFile(env, url.searchParams.get("v"), url.searchParams.get("name"));
+  if (!bytes) return json({ error: "not found" }, 404);
+  return new Response(bytes, { headers: { "content-type": "application/octet-stream", "cache-control": "no-store" } });
+}
+
+/* The owner's routes for board releases (board/tools/publish.py). Hidden without PUBLISH_TOKEN. */
+async function handleAdmin(request, env, url) {
+  const auth = request.headers.get("authorization") || "";
+  if (!env.PUBLISH_TOKEN || !sameSecret(auth.replace(/^Bearer\s+/i, ""), env.PUBLISH_TOKEN)) {
+    return new Response("Not found", { status: 404 });
+  }
+  const now = new Date();
+  const status = async () => {
+    const board = boardStatus(await getValue(env, "board_status"), now);
+    return {
+      board: { state: board.state, lastSeen: board.lastSeen, fw: board.fw || null, rel: board.rel != null ? board.rel : null },
+      updates: await releases.updateStatus(env, board),
+      releases: (await releases.listReleases(env)).map((r) => ({ version: r.version, mode: r.mode, title: r.title, publishedAt: r.publishedAt, files: r.files.length }))
+    };
+  };
+  try {
+    if (url.pathname === "/admin/releases" && request.method === "POST") {
+      const r = await releases.publish(env, await request.json());
+      return json({ ok: true, version: r.version, files: r.files.length, status: await status() });
+    }
+    if (url.pathname === "/admin/offer" && request.method === "POST") {
+      const body = await request.json();
+      const o = await releases.offer(env, body && body.version, body && body.mode);
+      return json({ ok: true, offer: o, status: await status() });
+    }
+    if (url.pathname === "/admin/status" && request.method === "GET") return json(await status());
+  } catch (err) {
+    return json({ error: err.message }, 400);
+  }
+  return new Response("Not found", { status: 404 });
 }
 
 /* The board's reply; the phone's live mirror gets the same. */
@@ -234,6 +291,7 @@ async function settingsPayload(env) {
     source: source.name,
     showing: activeSource(env, settings).name,
     players: await playersPayload(env, settings, now),
+    patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
     options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS },
     display: displayFor(settings, now)
@@ -285,9 +343,11 @@ async function handleSettings(request, env, url, token) {
     const now = new Date();
     const settings = await loadSettings(env);
     const snapshot = await currentSnapshot(env, settings);
+    const status = boardStatus(await getValue(env, "board_status"), now);
     return json({
       ...boardReply(env, settings, snapshot, now),
-      status: boardStatus(await getValue(env, "board_status"), now)
+      status,
+      updates: await releases.updateStatus(env, status)
     });
   }
 
@@ -326,6 +386,11 @@ export default {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, CORS);
         return await handleBoard(request, env, url);
       }
+      if (url.pathname === "/api/board/file") {
+        if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+        return await handleBoardFile(request, env, url);
+      }
+      if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       const m = url.pathname.match(/^\/s\/([^/]+)/);
       if (m) return await handleSettings(request, env, url, m[1]);
       if (url.pathname.startsWith("/dev/")) {

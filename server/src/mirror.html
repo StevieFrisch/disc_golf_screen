@@ -122,6 +122,25 @@
         return { node: span };
       }
 
+      /* Cloud updates: release running, release offered and its state, last events. */
+      function updateRows(u) {
+        if (!u) return [];
+        var rows = [["Release running", u.running == null ? "-" : "release " + u.running]];
+        if (u.offer) {
+          var bad = u.state === "failed", done = u.state === "installed";
+          rows.push(["Update offered", "release " + u.offer.version + (u.offer.title ? ' "' + u.offer.title + '"' : "") +
+            ", " + (u.offer.mode === "idle" ? "when idle" : "now") + ": " + u.state, bad ? "bad" : done ? "ok" : "warn"]);
+        } else {
+          rows.push(["Update offered", "none published yet"]);
+        }
+        (u.log || []).slice(0, 3).forEach(function (e, i) {
+          var words = { installed: "installed", failed: "FAILED, went back to release " + (e.running == null ? "?" : e.running), error: "download problem (will retry)" };
+          rows.push([i ? "Before that" : "Last update event", new Date(e.at).toLocaleString() + ": release " + e.version + " " + (words[e.event] || e.event) +
+            (e.detail ? " (" + e.detail + ")" : ""), e.event === "failed" ? "bad" : e.event === "error" ? "warn" : "ok"]);
+        });
+        return rows;
+      }
+
       /* After each new reply from the server. */
       function onView(v) {
         latest = v;
@@ -134,7 +153,7 @@
           ["Software", st.fw ? st.fw + (fwOld ? " (older than this mirror: pixels may differ)" : "") : "-", fwOld ? "warn" : ""],
           ["Wi-Fi signal", st.rssi == null ? "-" : st.rssi + " dBm (" + (st.rssi > -60 ? "strong" : st.rssi > -72 ? "fine" : "weak") + ")", st.rssi != null && st.rssi <= -72 ? "warn" : ""],
           ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"]
-        ]);
+        ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
           ["Board", d.on ? "on" : "off (quiet hours)", d.on ? "ok" : "warn"],
           ["Brightness", Math.round(d.brightness * 100) + "%"],
@@ -164,6 +183,7 @@
           }));
         var raw = JSON.parse(JSON.stringify(v));
         delete raw.status;
+        delete raw.updates;
         $("dbg-raw").textContent = JSON.stringify(raw, null, 2);
       }
 

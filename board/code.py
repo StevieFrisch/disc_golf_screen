@@ -1,198 +1,45 @@
 """
 Disc golf scoreboard: the program the Matrix Portal S3 runs when it powers on (CircuitPython).
 
-Hardware setup only; the rules live in lib/board_app.py, which is the same code the laptop
-runner and the tests use. Settings come from settings.toml on the board (see
-settings.toml.example): Wi-Fi, server address, board token, color depth.
+This is the STARTER: it is only ever changed over USB. It runs the current version of the
+board's code (versions/<n>/app.py, installed over the cloud or copied over USB as version 0)
+and goes back to the last working version if a new one fails (lib/updater.py, BOARD-UPDATES.md).
 
-With TEST_PATTERN = 1 in settings.toml it runs the hardware-day test pattern instead
-(lib/test_pattern.py; preview on hardware-day.html).
+In laptop mode (UP held at power-on, see boot.py) it runs nothing, so the laptop can write.
 
-NOT YET TESTED ON HARDWARE (written before the panels arrived). Things to check on hardware
-day are listed in board/README.md.
+NOT YET TESTED ON HARDWARE.
 """
 
-import os
+import sys
 import time
 
-import board
-import displayio
-import framebufferio
 import microcontroller
-import rgbmatrix
-import socketpool
-import ssl
-import wifi
-from watchdog import WatchDogMode
+import storage
 
-import pixels
-import screens
-import test_pattern
-from board_app import FIRMWARE, FRAME_MS, Board
-from checkin import Checkin
+import updater
 
-WIDTH = 128
-HEIGHT = 64
-WATCHDOG_S = 120  # resets the board if the loop hangs (for example a stuck network call)
-
-
-def setting(name, default=None):
-    value = os.getenv(name)
-    return default if value is None or value == "" else value
-
-
-# ---------- panels: two 64x64 panels side by side, 128 x 64 ----------
-
-displayio.release_displays()
-matrix = rgbmatrix.RGBMatrix(
-    width=WIDTH,
-    height=HEIGHT,
-    bit_depth=int(setting("BIT_DEPTH", 5)),
-    rgb_pins=[board.MTX_R1, board.MTX_G1, board.MTX_B1, board.MTX_R2, board.MTX_G2, board.MTX_B2],
-    addr_pins=[board.MTX_ADDRA, board.MTX_ADDRB, board.MTX_ADDRC, board.MTX_ADDRD, board.MTX_ADDRE],
-    clock_pin=board.MTX_CLK,
-    latch_pin=board.MTX_LAT,
-    output_enable_pin=board.MTX_OE,
-    doublebuffer=True,
-)
-display = framebufferio.FramebufferDisplay(matrix, auto_refresh=False)
-bitmap = displayio.Bitmap(WIDTH, HEIGHT, 256)
-palette = displayio.Palette(256)
-group = displayio.Group()
-group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
-display.root_group = group
-fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.BitmapCanvas(bitmap, palette))
-
-screens.draw_loading(fb)
-display.refresh(minimum_frames_per_second=0)
-print("Scoreboard", FIRMWARE)
-
-# ---------- Wi-Fi and the server ----------
-
-SSID = setting("CIRCUITPY_WIFI_SSID")
-PASSWORD = setting("CIRCUITPY_WIFI_PASSWORD", "")
-
-
-def connect_wifi():
-    if wifi.radio.connected:
-        return
-    print("Connecting to Wi-Fi", SSID)
-    wifi.radio.connect(SSID, PASSWORD)
-
-
-def rssi():
-    try:
-        return wifi.radio.ap_info.rssi
-    except Exception:  # noqa: BLE001 - not connected
-        return None
-
-
-def now_ms():
-    return time.monotonic_ns() // 1000000
-
-
-def show():
-    display.refresh(minimum_frames_per_second=0)
-
-
-def show_message(*lines):
-    fb.clear()
-    y = (HEIGHT - len(lines) * 8) // 2
-    for line in lines:
-        fb.draw_text_center(line, y, (235, 235, 235))
-        y += 8
-    show()
-    print(" ".join(lines))
-
-
-try:
-    import adafruit_requests
-except ImportError:
-    adafruit_requests = None
-
-if adafruit_requests:
-    pool = socketpool.SocketPool(wifi.radio)
-    session = adafruit_requests.Session(pool, ssl.create_default_context())
-    ask_server = Checkin(session, setting("SCOREBOARD_URL", ""), setting("BOARD_TOKEN", ""), FIRMWARE)
-else:
-    ask_server = None
-
-
-def network_report():
-    """Rows for the test pattern's network screen."""
-    rows = []
-    try:
-        connect_wifi()
-        rows.append(("WI-FI", "CONNECTED", True))
-    except Exception as err:  # noqa: BLE001
-        rows.append(("WI-FI", "FAILED", False))
-        rows.append(("PROBLEM", str(err), False))
-        return rows
-    signal = rssi()
-    rows.append(("SIGNAL", "-" if signal is None else str(signal) + " DBM", None if signal is None else signal > -75))
-    if not ask_server:
-        rows.append(("SERVER", "NO LIBRARY", False))
-        rows.append(("NEEDS", "ADAFRUIT REQUESTS", False))
-        return rows
-    started = now_ms()
-    try:
-        reply = ask_server(signal)
-        rows.append(("SERVER", "OK " + str(now_ms() - started) + " MS", True))
-        live = [e for e in reply["snapshot"].get("events", []) if e.get("status") == "live"]
-        rows.append(("EVENTS", str(len(live)) + " LIVE", None))
-    except Exception as err:  # noqa: BLE001
-        rows.append(("SERVER", "FAILED", False))
-        rows.append(("PROBLEM", str(err), False))
-    rows.append(("SOFTWARE", FIRMWARE, None))
-    return rows
-
-
-# ---------- test pattern (TEST_PATTERN = 1 in settings.toml) ----------
-
-if setting("TEST_PATTERN", 0) in (1, "1", True):
-    test_pattern.run(fb, show, now_ms, network_report)
-
-if not ask_server:
-    show_message("MISSING LIBRARY", "ADAFRUIT REQUESTS", "SEE BOARD/README")
+if storage.getmount("/").readonly:
+    print("LAPTOP MODE: copy files now (python3 board/tools/copy_to_board.py), then unplug and")
+    print("plug the board in again without holding UP.")
     while True:
         time.sleep(60)
 
-# ---------- watchdog: resets the board if the loop hangs ----------
+up = updater.Updater("/")
+folder = up.start()
+print("Scoreboard version", up.version(), "(trial)" if up.in_trial() else "")
+sys.path.insert(0, folder)
 
-watchdog = microcontroller.watchdog
-watchdog.timeout = WATCHDOG_S
-watchdog.mode = WatchDogMode.RESET
-
-
-def checkin(signal, report=None):
-    try:
-        connect_wifi()
-    except Exception as err:  # noqa: BLE001
-        raise Exception("Wi-Fi: " + str(err))
-    return ask_server(signal, report)
-
-
-def restart():
-    print("Too many failed check-ins: restarting")
-    time.sleep(1)
+try:
+    import app
+    app.main(up)
+except KeyboardInterrupt:
+    raise  # Ctrl-C on the serial console: stop and show the REPL
+except Exception as err:  # noqa: BLE001
+    import traceback
+    traceback.print_exception(err)
+    if up.crashed(err):
+        print("Restarting into the last working version")
+    else:
+        print("Restarting in 15 seconds")
+        time.sleep(15)
     microcontroller.reset()
-
-
-app = Board(fb, checkin, restart=restart, rssi=rssi)
-
-# ---------- main loop: 10 frames a second ----------
-
-last_report = 0
-while True:
-    started = now_ms()
-    if app.step(started, now_ms):
-        show()
-    watchdog.feed()
-    if started - last_report >= 60000:
-        last_report = started
-        s = app.status(started)
-        print("check-ins", s["checkIns"], "failed", s["failures"], "screen", s["screen"],
-              "page", s["pageIndex"], "of", s["pageCount"], "draw ms", s["lastDrawMs"], "problem", s["lastError"])
-    spare = FRAME_MS - (now_ms() - started)
-    if spare > 0:
-        time.sleep(spare / 1000)

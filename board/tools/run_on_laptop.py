@@ -57,9 +57,10 @@ def read_token(local):
 
 
 class Response:
-    def __init__(self, status, body):
+    def __init__(self, status, body, content=b""):
         self.status_code = status
         self.body = body
+        self.content = content
 
     def json(self):
         return json.loads(self.body)
@@ -80,7 +81,8 @@ class LaptopSession:
         req = urllib.request.Request(url, headers=headers or {})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as res:
-                return Response(res.status, res.read().decode("utf-8"))
+                raw = res.read()
+                return Response(res.status, raw.decode("utf-8", "replace"), raw)
         except urllib.error.HTTPError as err:
             return Response(err.code, err.read().decode("utf-8", "replace"))
         except urllib.error.URLError as err:

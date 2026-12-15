@@ -144,6 +144,11 @@
     .switch-note { margin: -4px 0 0 32px; }
 
     a { color: #8fb6ff; }
+    .note-title { font-size: 0.98rem; margin: 0 0 2px; overflow-wrap: anywhere; }
+    .note-date { margin: 0 0 6px; }
+    .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
+    details summary { cursor: pointer; padding: 10px 0; color: var(--text); }
+    details .note-item { padding-top: 8px; border-top: 1px solid var(--line); }
     .attribution p { font-size: 0.92rem; }
   </style>
 </head>
@@ -263,6 +268,15 @@
           <select id="time-zone"></select>
         </div>
       </div>
+    </section>
+
+    <section aria-labelledby="notes-title" id="notes-section" hidden>
+      <h2 id="notes-title">Board updates</h2>
+      <div id="notes-latest"></div>
+      <details id="notes-earlier" hidden>
+        <summary>Earlier updates</summary>
+        <div id="notes-list"></div>
+      </details>
     </section>
 
     <section class="attribution" aria-labelledby="data-title">
@@ -604,6 +618,28 @@
         renderDisplay();
         renderQuiet();
         $("demo").checked = data.settings.demo === true;
+        renderNotes();
+      }
+
+      /* Patch notes: releases the board has installed and runs; the newest open, the rest folded. */
+      function noteBlock(n) {
+        var box = el("div", "note-item");
+        box.appendChild(el("h3", "note-title", n.title || "Update"));
+        var when = new Date(n.date);
+        box.appendChild(el("p", "muted note-date", isNaN(when) ? "" : when.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })));
+        if (n.notes) box.appendChild(el("p", "note-text", n.notes));
+        return box;
+      }
+
+      function renderNotes() {
+        var notes = data.patchNotes || [];
+        $("notes-section").hidden = !notes.length;
+        $("notes-latest").textContent = "";
+        $("notes-list").textContent = "";
+        if (!notes.length) return;
+        $("notes-latest").appendChild(noteBlock(notes[0]));
+        notes.slice(1).forEach(function (n) { $("notes-list").appendChild(noteBlock(n)); });
+        $("notes-earlier").hidden = notes.length < 2;
       }
 
       $("lookup").addEventListener("click", function () {

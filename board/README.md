@@ -1,7 +1,7 @@
 # Board software (CircuitPython, Matrix Portal S3)
 
 The code that will run on the board. `board-sim.html` in the repo root is the same software
-running in a browser ("web-v1"); this code must behave and draw exactly like it.
+running in a browser ("web-v2"); this code must behave and draw exactly like it.
 
 Being built in steps:
 
@@ -10,6 +10,9 @@ Being built in steps:
 3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
 4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
 5. Version 2 (done): every layout (Scores, Highlights, One list), page reports for the phone's live mirror, page timing that never drifts.
+6. Cloud updates (done, not yet on hardware): the starter (`boot.py`, `code.py`, `lib/updater.py`) runs
+   the current release and goes back to the last working one if a new one fails. Design and
+   decisions: `BOARD-UPDATES.md` in the repo root.
 
 ## Files
 
@@ -21,14 +24,25 @@ Being built in steps:
 - `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
   failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
   tests run exactly what the board runs.
-- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v1&rssi=...` with the board token).
-- `code.py`: hardware setup (panels, Wi-Fi, watchdog) and the 10 frames a second loop.
+- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v2&rssi=...&rel=...` with the board
+  token) and release file downloads.
+- `lib/app.py`: hardware setup (panels, Wi-Fi, watchdog), the 10 frames a second loop, and the
+  update hooks (install after a check-in, trial timer). Run by the starter as `versions/<n>/app.py`.
+- Starter, only ever changed over USB: `boot.py` (UP held at power-on = laptop mode, else the
+  board may write to its drive), `code.py` (runs the current release, rolls back a failing one),
+  `lib/updater.py` (download, check, install, trial, roll back, reports).
+- A release is every file in `lib/` except `updater.py`. On the board: `versions/0/` (copied over
+  USB) and `versions/<n>/` (from the cloud), with `versions/state.json`.
 - `settings.toml.example`: copy to `settings.toml` on the board and fill in. Never commit it.
 - `lib/test_pattern.py`: the hardware-day test screens (same pixels as `js/test-pattern.js`). With
   `TEST_PATTERN = 1` in settings.toml, `code.py` shows them instead of the scoreboard.
 - `tools/copy_to_board.py`: `--make-settings` creates `board/settings.toml` (production address and
-  token; add the Wi-Fi), then a plain run copies everything to the CIRCUITPY drive;
-  `--test-pattern on|off` switches modes.
+  token; add the Wi-Fi), then a plain run copies everything to the CIRCUITPY drive (board in
+  laptop mode: hold UP while plugging in); `--test-pattern on|off` switches modes.
+- `tools/publish.py`: publishes `lib/` as a new release (runs the tests first; asks "now" or
+  "idle" and for patch notes). `--production` for the real server, `--back-to N`, `--status`.
+- `tools/try_updates.py`: the whole update flow against the local server with a folder as the
+  board's drive (publish, install, trial, broken release rolling back, idle waiting, going back).
 - `tools/`, `tests/`: for the laptop only; they do not go on the board.
 
 ## Run it on the laptop
@@ -63,6 +77,9 @@ Written before the hardware arrived; not yet run on a Matrix Portal S3.
   idle animation redraws 10 times a second and may be too slow in pure Python.
 - Brightness: colors are scaled in software; very dim settings can go black (see board-sim.html `?bits=`).
 - HTTPS to the Cloudflare server and the watchdog timeout.
+- Cloud updates: that `board.BUTTON_UP` exists and reads low when pressed (laptop mode), that
+  `storage.remount` in `boot.py` lets the code write, that `hashlib` or `binascii.crc32` exists
+  (the updater checks every file with one of them), and one real update (`publish.py --production`).
 
 ## Test
 
@@ -73,7 +90,11 @@ python3 board/tests/test_pixels.py
 python3 board/tests/test_screens.py
 python3 board/tests/test_loop.py
 python3 board/tests/test_patterns.py
+python3 board/tests/test_updates.py
 ```
+
+`test_updates.py` checks every update rule with a temporary folder as the board's drive. With the
+local server running, `python3 board/tools/try_updates.py` walks through the whole flow for real.
 
 `test_pixels.py` draws the scenes in `tests/scenes.json` with the browser code and with `pixels.py`,
 both into plain RGB and into a displayio-style Bitmap + Palette, and fails on any differing pixel.
