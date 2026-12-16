@@ -57,9 +57,9 @@ function fakePdga(opts = {}) {
     if (u.pathname === "/services/json/user/login") {
       if (opts.loginStatus) return new Response("{}", { status: opts.loginStatus });
       const b = JSON.parse(init.body);
-      if (b.username !== "owner" || b.password !== "pw") return new Response(JSON.stringify(["Wrong username or password."]), { status: 401 });
+      if (!((b.username === "owner" && b.password === "pw") || (b.username === "owner2" && b.password === "Secret-Pass-77"))) return new Response(JSON.stringify(["Wrong username or password."]), { status: 401 });
       sessions++;
-      const sid = "sid" + sessions;
+      const sid = "sid" + sessions + "-" + b.username;
       valid.add(sid);
       return new Response(JSON.stringify({ sessid: sid, session_name: "SSESSabc", token: "t5_" + sessions, user: {} }), { status: 200 });
     }
@@ -128,7 +128,7 @@ await check("logs in once and reuses the session", async () => {
   await pdga.searchPlayers(env, "McBeth", T0 + 2000);
   eq(fake.log.filter((x) => x.path.endsWith("/user/login")).length, 1, "logins");
   const call = fake.log.find((x) => x.path.endsWith("/players"));
-  eq(call.headers.cookie, "SSESSabc=sid1", "cookie");
+  eq(call.headers.cookie, "SSESSabc=sid1-owner", "cookie");
   eq(call.headers["x-csrf-token"], "t5_1", "token header");
   if (!/disc-golf-scoreboard/.test(call.headers["user-agent"])) throw new Error("no User-Agent");
   const login = fake.log.find((x) => x.path.endsWith("/user/login"));
@@ -156,6 +156,42 @@ await check("a refused login is not retried for 10 minutes", async () => {
   const r = await pdga.searchPlayers(env, "McBeth", T0 + 10 * 60000 + 1);
   eq(r.players.length, 3, "works again after he fixes it");
   eq(fake.log.filter((x) => x.path.endsWith("/user/login")).length, 2, "logins");
+});
+
+await check("a changed login is used at once, without waiting for PDGA to reject the old session", async () => {
+  const { env, fake } = setup();
+  await pdga.searchPlayers(env, "McBeth", T0);
+  env.PDGA_USERNAME = "owner2";
+  env.PDGA_PASSWORD = "Secret-Pass-77";
+  await pdga.searchPlayers(env, "McBeth", T0 + 1000);
+  const logins = fake.log.filter((x) => x.path.endsWith("/user/login"));
+  eq(logins.length, 2, "logins");
+  eq(JSON.parse(logins[1].body).username, "owner2", "second login");
+  const last = fake.log.filter((x) => x.path.endsWith("/players")).pop();
+  eq(last.headers.cookie, "SSESSabc=sid2-owner2", "new session used");
+  await pdga.searchPlayers(env, "McBeth", T0 + 2000);
+  eq(fake.log.filter((x) => x.path.endsWith("/user/login")).length, 2, "then reused");
+});
+
+await check("after a refused login, a corrected login is tried at once", async () => {
+  const { env, fake } = setup();
+  env.PDGA_PASSWORD = "wrong";
+  try { await pdga.searchPlayers(env, "McBeth", T0); } catch (err) { eq(err.kind, "login"); }
+  env.PDGA_USERNAME = "owner2";
+  env.PDGA_PASSWORD = "Secret-Pass-77";
+  eq((await pdga.searchPlayers(env, "McBeth", T0 + 1000)).players.length, 3, "works right away");
+  eq(fake.log.filter((x) => x.path.endsWith("/user/login")).length, 2, "logins");
+});
+
+await check("the password is never saved, only a fingerprint", async () => {
+  const { env } = setup();
+  env.PDGA_USERNAME = "owner2";
+  env.PDGA_PASSWORD = "Secret-Pass-77";
+  await pdga.searchPlayers(env, "McBeth", T0);
+  const saved = [...env.DB.rows.values()].join(" ");
+  if (/Secret-Pass-77/.test(saved)) throw new Error("password saved");
+  const who = JSON.parse(env.DB.rows.get("pdga_rest_session")).who;
+  if (!/^[0-9a-f]{24}$/.test(who)) throw new Error("no fingerprint: " + who);
 });
 
 await check("PDGA busy or down gives a clear kind of error, and keeps the session", async () => {

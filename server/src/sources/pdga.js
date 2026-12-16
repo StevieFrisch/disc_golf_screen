@@ -399,8 +399,10 @@ export async function lookUpOne(env, id) {
  * https://api.pdga.com/services/json (PDGA Developer Program, owner cleared with PDGA 2026-12-15).
  * Needs the owner's PDGA login as Cloudflare secrets PDGA_USERNAME and PDGA_PASSWORD (he stores
  * them himself with `wrangler secret put`; never in the repo). One session is kept in D1
- * ("pdga_rest_session") and reused; a new login only when PDGA rejects it. After a failed login
- * no new try for LOGIN_RETRY_AFTER, so a wrong password can never hammer his account.
+ * ("pdga_rest_session") and reused; a new login only when PDGA rejects it or the login secrets
+ * changed (the session carries a SHA-256 fingerprint of username and password, never the
+ * password itself). After a failed login no new try for LOGIN_RETRY_AFTER with the same login,
+ * so a wrong password can never hammer his account; a changed login is tried at once.
  * PDGA limit: 70 requests every 10 s per IP; the phone is held far below that (index.js).
  * Search results are shown, never stored.
  */
@@ -464,6 +466,13 @@ export function mapRestPlayer(p) {
   };
 }
 
+/* Fingerprint of the stored login, so a changed secret is noticed. Not reversible. */
+async function loginPrint(env) {
+  const bytes = new TextEncoder().encode("pdga-login\n" + env.PDGA_USERNAME + "\n" + env.PDGA_PASSWORD);
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 class RestError extends Error {
   constructor(message, kind) {
     super(message);
@@ -471,9 +480,9 @@ class RestError extends Error {
   }
 }
 
-async function restLogin(env, now) {
+async function restLogin(env, now, who) {
   const failed = await getValue(env, "pdga_rest_login_failed");
-  if (failed && now - failed.at < LOGIN_RETRY_AFTER) throw new RestError("PDGA login failed recently", "login");
+  if (failed && failed.who === who && now - failed.at < LOGIN_RETRY_AFTER) throw new RestError("PDGA login failed recently", "login");
   const res = await fetch(restBase(env) + "/user/login", {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json", "user-agent": env.PDGA_USER_AGENT || DEFAULT_USER_AGENT },
@@ -484,10 +493,10 @@ async function restLogin(env, now) {
   try { body = await res.json(); } catch (e) { /* not JSON */ }
   if (!res.ok || !body || !body.session_name || !body.sessid) {
     if (res.status >= 500) throw new RestError("PDGA login returned HTTP " + res.status, "down");
-    await putValue(env, "pdga_rest_login_failed", { at: now, status: res.status });
+    await putValue(env, "pdga_rest_login_failed", { at: now, status: res.status, who });
     throw new RestError("PDGA login was refused (HTTP " + res.status + ")", "login");
   }
-  const session = { session_name: body.session_name, sessid: body.sessid, token: body.token || null, at: now };
+  const session = { session_name: body.session_name, sessid: body.sessid, token: body.token || null, at: now, who };
   await putValue(env, "pdga_rest_session", session);
   await putValue(env, "pdga_rest_login_failed", null);
   return session;
@@ -495,9 +504,11 @@ async function restLogin(env, now) {
 
 /* GET a REST service with the saved session; logs in (once more) when there is none or it was rejected. */
 async function restGet(env, path, params, now) {
+  const who = await loginPrint(env);
   let session = await getValue(env, "pdga_rest_session");
+  if (session && session.who !== who) session = null;  // the login secrets changed: log in with the new ones
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (!session) session = await restLogin(env, now);
+    if (!session) session = await restLogin(env, now, who);
     const headers = {
       accept: "application/json",
       "user-agent": env.PDGA_USER_AGENT || DEFAULT_USER_AGENT,
