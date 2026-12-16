@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v12"
+FIRMWARE = "py-v13"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -82,6 +82,7 @@ class Board:
         self._spotify_pos = 0     # song position for the screen being drawn
         self.transit = None     # (the reply's transit, board ms of that reply) in the Transit state
         self._transit = None    # (rows, elapsed ms) of the Transit screen being drawn
+        self._clock_ms = 0      # the time the Clock screen was drawn for
         self.one_mem = None     # one train, platform view: the train it is drawing (screens.transit_one_step)
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
@@ -109,6 +110,8 @@ class Board:
         report = None
         if self.pages and self.page_started is not None:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
+        elif self.clock_shown():
+            report = {"page": "clock", "age": 0}
         elif self.spotify_shown():
             report = {"page": "spotify", "age": now - self.spotify[1]}
         elif self.transit_shown(now):
@@ -219,6 +222,16 @@ class Board:
                     nxt = end
         self.next_checkin_at = nxt
 
+    def clock_shown(self):
+        """The Clock state (it needs the server's time to draw)."""
+        d = self.display
+        return (d is not None and self.is_on() and bool(self.snapshot) and d.get("state") == "clock"
+                and isinstance(d.get("clock"), dict) and self.time_base is not None)
+
+    def clock_ms(self, now):
+        """The time now on the server's clock (ms; only the time of day counts)."""
+        return self.time_base[0] + ((now if now is not None else self.time_base[1]) - self.time_base[1])
+
     def spotify_shown(self):
         return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
 
@@ -260,7 +273,7 @@ class Board:
 
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
-        if not (self.is_on() and self.snapshot and not self.pages and not self.spotify_shown()
+        if not (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
                 and not self.transit_shown(now) and self.idle_screen() == "life"):
             self.life = None
             return
@@ -288,6 +301,11 @@ class Board:
             return ("off",)
         if not self.snapshot:
             return ("loading",)
+        if self.clock_shown():
+            # Changes each second for the styles that show seconds, else each minute.
+            ms = self.clock_ms(now)
+            self._clock_ms = ms
+            return ("clock", screens.clock_state(self.display["clock"], ms, self.display.get("utcOffset") or 0), self.fb.brightness)
         if self.spotify_shown():
             # Changes when the song, the second or a scrolling line changes (draw() redraws only those parts).
             sp = self.spotify[0]
@@ -333,6 +351,13 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "clock":
+            fb.clear()
+            screens.draw_clock(fb, self.display["clock"], self._clock_ms, self.display.get("utcOffset") or 0)
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started

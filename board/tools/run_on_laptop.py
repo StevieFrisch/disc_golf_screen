@@ -143,7 +143,7 @@ def main():
                                     "screen": s["screen"], "frame": app.frame, "pageKey": s["pageKey"],
                                     "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"],
                                     "life": list(shown["life"]) if shown.get("life") else None,
-                                    "spotify": shown.get("spotify"), "transit": shown.get("transit")})
+                                    "spotify": shown.get("spotify"), "transit": shown.get("transit"), "clock": shown.get("clock")})
                 elif self.path.startswith("/art"):
                     art = app.art
                     self.send_json(None if not art else {"id": art["id"], "size": art["size"], "palette": art["palette"],
@@ -189,6 +189,7 @@ def main():
                     # song, position drawn, cover id (the cover itself from GET /art)
                     shown["spotify"] = [app.spotify[0], app._spotify_pos, art["id"] if art else None] if d and d[0] == "spotify" else None
                     # arrivals, ms since their reply, clock (and the one-train memory): what the browser needs to draw the same screen
+                    shown["clock"] = [app.display["clock"], app._clock_ms, app.display.get("utcOffset") or 0] if d and d[0] == "clock" else None
                     shown["transit"] = ([app.transit[0], app._transit[1], d[2]] if d and d[0] == "transit"
                                         else [app.transit[0], app._transit[1], d[2], app.one_mem] if d and d[0] == "transit1" else None)
                 s = app.status(t)

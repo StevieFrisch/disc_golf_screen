@@ -99,6 +99,16 @@ def main():
         if hexof(fb) != case["pixels"]:
             transit_failures += 1
             print("FAIL  transit %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    clock_failures = 0
+    for case in js["clock"]:
+        fb = pixels.Framebuffer(128, 64)
+        screens.draw_clock(fb, case["clock"], case["ms"], case["offset"])
+        if hexof(fb) != case["pixels"]:
+            clock_failures += 1
+            if clock_failures <= 5:
+                print("FAIL  clock %r at %d ms, offset %d: %s" % (case["clock"], case["ms"], case["offset"], first_diff(case["pixels"], hexof(fb))))
+    print(("PASS" if not clock_failures else "FAIL") + "  clocks                               %d screens" % len(js["clock"]))
+    failures += clock_failures
     for c in js["transitLabels"]:
         got = screens.transit_label(c["a"], c["el"])
         if got != c["want"]:

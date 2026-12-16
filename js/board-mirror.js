@@ -131,7 +131,11 @@ var BoardMirror = (function () {
       if (!d.on) screen = "off";
       else {
         at = where();
-        if (!at && view.spotify && view.spotify.item && Screens.drawSpotify) {
+        if (!at && d.state === "clock" && d.clock && Screens.drawClock) {
+          /* Clock state: the board's clock, from the server's time like the board. */
+          screen = "clock";
+          Screens.drawClock(fb, d.clock, Date.now() + clockOffset, d.utcOffset || 0);
+        } else if (!at && view.spotify && view.spotify.item && Screens.drawSpotify) {
           /* Spotify state: the song where it is now (Spotify's reading moved on by the time since, whole seconds like the board). */
           screen = "spotify";
           var sp = view.spotify.item;

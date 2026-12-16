@@ -32,7 +32,11 @@ const MAX_TAGS = TAG_COLORS.length;
 /* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time,
    what he plays on Spotify (idle screen when nothing plays; spotify.js), the next MBTA arrivals at
    his stops (idle screen when nothing is coming; mbta.js), or nothing. */
-export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "off"];
+export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock", "off"];
+/* Clock state (Clock tab): the styles the board draws (screens.js drawClock). The phone offers Clock in place of Off; "off" stays valid. */
+export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
+/* Where sunrise and sunset are worked out for the sun clock: Boston (the MBTA area). */
+export const CLOCK_PLACE = { lat: 42.3601, lon: -71.0589 };
 
 /* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
 export const IDLE_SCREENS = ["basket", "life"];
@@ -74,6 +78,7 @@ export function defaultSettings(roster) {
     state: "golf",
     idleScreen: "basket",
     lifeColor: "red",
+    clockStyle: "digits",
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
@@ -154,6 +159,8 @@ export function cleanSettings(input, current) {
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
+  if ("clockStyle" in input && CLOCK_STYLES.includes(input.clockStyle)) out.clockStyle = input.clockStyle;
+  if (!CLOCK_STYLES.includes(out.clockStyle)) out.clockStyle = "digits";
   if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
   /* Transit: older settings kept stops without directions; they start empty. */
   const t = out.transit && typeof out.transit === "object" ? out.transit : {};
@@ -207,11 +214,41 @@ export function utcOffset(timeZone, now) {
   }
 }
 
+/*
+ * Sunrise and sunset in minutes after local midnight (NOAA's general solar position formulas,
+ * accurate to a minute or two), or null in polar day or night. offset: minutes from UTC.
+ */
+export function sunTimes(year, month, day, lat, lon, offset) {
+  const rad = Math.PI / 180;
+  const doy = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(year, 0, 0)) / 86400000);
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const g = (2 * Math.PI / (leap ? 366 : 365)) * (doy - 1);
+  const eq = 229.18 * (0.000075 + 0.001868 * Math.cos(g) - 0.032077 * Math.sin(g) - 0.014615 * Math.cos(2 * g) - 0.040849 * Math.sin(2 * g));
+  const decl = 0.006918 - 0.399912 * Math.cos(g) + 0.070257 * Math.sin(g) - 0.006758 * Math.cos(2 * g) + 0.000907 * Math.sin(2 * g)
+    - 0.002697 * Math.cos(3 * g) + 0.00148 * Math.sin(3 * g);
+  const c = Math.cos(90.833 * rad) / (Math.cos(lat * rad) * Math.cos(decl)) - Math.tan(lat * rad) * Math.tan(decl);
+  if (c < -1 || c > 1) return null;
+  const ha = Math.acos(c) / rad;
+  const at = (m) => Math.round(((m + offset) % 1440 + 1440) % 1440);
+  return { rise: at(720 - 4 * (lon + ha) - eq), set: at(720 - 4 * (lon - ha) - eq) };
+}
+
+/* The clock state's part of the reply: the style, his date and weekday, today's sunrise and sunset. */
+export function clockFor(settings, now, offset) {
+  const local = new Date(now.getTime() + offset * 60000);
+  const y = local.getUTCFullYear(), m = local.getUTCMonth() + 1, d = local.getUTCDate();
+  const sun = sunTimes(y, m, d, CLOCK_PLACE.lat, CLOCK_PLACE.lon, offset);
+  return { style: CLOCK_STYLES.includes(settings.clockStyle) ? settings.clockStyle : "digits",
+    date: y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"), wd: local.getUTCDay(),
+    rise: sun ? sun.rise : null, set: sun ? sun.set : null };
+}
+
 /* What the board should do right now. The board just follows this. */
 export function displayFor(settings, now) {
   const quiet = isQuietNow(settings, now);
   let brightness = settings.brightness;
   if (quiet && settings.quiet.mode === "dim") brightness = Math.min(brightness, DIM_BRIGHTNESS);
+  const offset = utcOffset(settings.timeZone, now);
   return {
     on: settings.state !== "off" && !(quiet && settings.quiet.mode === "off"),
     state: settings.state || "golf",
@@ -221,7 +258,8 @@ export function displayFor(settings, now) {
     idle: settings.idleScreen || "basket",
     lifeColor: (LIFE_COLORS.find((c) => c.id === settings.lifeColor) || LIFE_COLORS[0]).rgb,
     /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
-    utcOffset: utcOffset(settings.timeZone, now),
+    utcOffset: offset,
+    ...(settings.state === "clock" ? { clock: clockFor(settings, now, offset) } : {}),
     quiet
   };
 }

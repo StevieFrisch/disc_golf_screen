@@ -217,15 +217,15 @@
       position: fixed; left: 50%; transform: translateX(-50%);
       bottom: calc(10px + env(safe-area-inset-bottom));
       width: min(528px, calc(100% - 24px)); height: var(--tabbar);
-      display: flex; gap: 4px; padding: 6px;
+      display: flex; gap: 2px; padding: 6px 4px;
       background: rgba(28, 29, 33, 0.96); border: 1px solid var(--line); border-radius: 20px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       z-index: 10;
     }
     .tabbar button {
-      flex: 1; min-height: 0; height: 100%; padding: 0 6px;
-      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.875rem;
+      flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; padding: 0; white-space: nowrap; letter-spacing: -0.02em;
+      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.75rem;
       border-radius: 14px;
     }
     .tabbar button[aria-selected="true"] { background: #2c2e33; color: #fff; font-weight: 700; }
@@ -622,6 +622,18 @@
       </section>
     </div>
 
+    <!-- ================= Clock ================= -->
+    <div role="tabpanel" id="panel-clock" aria-labelledby="tab-clock" tabindex="-1" hidden>
+      <section aria-labelledby="clock-title">
+        <h2 id="clock-title">Clock style</h2>
+        <fieldset>
+          <legend class="sr-legend">Clock style</legend>
+          <div class="group options" id="clock-styles"></div>
+        </fieldset>
+        <p class="foot" id="clock-note"></p>
+      </section>
+    </div>
+
     <!-- ================= Transit ================= -->
     <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
       <section aria-labelledby="tr-mode-title" id="tr-mode-section">
@@ -726,6 +738,7 @@
     <button type="button" role="tab" id="tab-golf" aria-controls="panel-golf" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Disc golf</button>
     <button type="button" role="tab" id="tab-spotify" aria-controls="panel-spotify" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Spotify</button>
     <button type="button" role="tab" id="tab-transit" aria-controls="panel-transit" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Transit</button>
+    <button type="button" role="tab" id="tab-clock" aria-controls="panel-clock" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Clock</button>
   </nav>
 
   <dialog id="tr-card" aria-labelledby="tr-card-name">
@@ -778,6 +791,7 @@
         idle: ["Idle", "The idle screen all the time (chosen on the Idle tab)."],
         spotify: ["Spotify", "What you play on Spotify; the idle screen when nothing plays."],
         transit: ["Transit", "The next MBTA departures in the directions you follow (Transit tab); the idle screen when nothing is coming."],
+        clock: ["Clock", "A clock all the time, in the style chosen on the Clock tab. For a dark board, use quiet hours set to Off."],
         off: ["Off", "The panels stay dark."]
       };
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
@@ -859,7 +873,7 @@
 
       /* ---------- tabs ---------- */
 
-      var TABS = ["board", "idle", "golf", "spotify", "transit"];
+      var TABS = ["board", "idle", "golf", "spotify", "transit", "clock"];
 
       function showTab(name) {
         if (TABS.indexOf(name) === -1) name = "board";
@@ -1636,6 +1650,45 @@
         renderTags();
         renderSpotify();
         renderTransit();
+        renderClock();
+      }
+
+      /* ---------- Clock tab ---------- */
+
+      var CLOCK_NAMES = {
+        digits: ["Big digits", "The time in large warm digits, the day and date under it."],
+        analog: ["Analog", "A round face with hour, minute and second hands, the time and date beside it."],
+        words: ["Word clock", "A grid of letters that spells the time: \"It is twenty minutes to four\". Dots count the minutes in between."],
+        binary: ["Binary", "Hours, minutes and seconds as columns of lit dots (1, 2, 4, 8 from the bottom), the digits under them."],
+        sun: ["Sun arc", "The sun moves across today's arc from sunrise to sunset (Boston), with the time until sunset or the next sunrise."],
+        edge: ["Minutes around the edge", "One dot around the border lights up each minute, a moving dot counts the seconds, the time in the middle."],
+        corner: ["Time in the corner", "Just the time, small and dim, in the bottom right corner."]
+      };
+      function renderClock() {
+        var box = $("clock-styles"), style = data.settings.clockStyle || "digits";
+        if (!box.children.length) {
+          (data.options.clockStyles || Object.keys(CLOCK_NAMES)).forEach(function (id) {
+            var lab = el("label"), input = el("input"), span = el("span");
+            input.type = "radio";
+            input.name = "clock-style";
+            input.value = id;
+            input.addEventListener("change", function () {
+              if (!this.checked) return;
+              var me = this;
+              save({ clockStyle: id }).then(function () { me.focus(); });
+            });
+            span.appendChild(el("strong", null, (CLOCK_NAMES[id] || [id])[0]));
+            span.appendChild(el("span", null, (CLOCK_NAMES[id] || ["", ""])[1]));
+            lab.appendChild(input);
+            lab.appendChild(document.createTextNode(" "));
+            lab.appendChild(span);
+            box.appendChild(lab);
+          });
+        }
+        box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === style; });
+        $("clock-note").textContent = data.settings.state === "clock"
+          ? "The board shows the clock now (board state: Clock). Board now on the Board tab shows it live."
+          : "The board shows the clock when its state is Clock (Board tab).";
       }
 
       /* ---------- Transit (MBTA) ---------- */
@@ -2324,6 +2377,7 @@ function spotifyLine(sp) {
         if (info.screen === "off") text = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
         else if (info.screen === "spotify") text = spotifyLine(info.spotify);
         else if (info.screen === "transit") text = transitLine(info.transit);
+        else if (info.screen === "clock") text = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits");
         else if (info.screen === "idle") text = d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen";
         else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (info.screen !== "off") text += " (" + (info.screen === "page" ? (LAYOUT_NAMES[d.layout] || d.layout) + ", " : "") + Math.round(d.brightness * 100) + "%)";

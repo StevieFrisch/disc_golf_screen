@@ -1280,3 +1280,243 @@ def draw_transit(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
     draw_transit_band(fb, clock)
     for i in range(TRANSIT_ROWS):
         draw_transit_row(fb, i, rows[i] if i < len(rows) else None)
+
+
+# ---------- Clock (port of the clock part of js/screens.js; pixel map there) ----------
+
+SIN120 = (0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,809,839,866,891,914,934,951,966,978,988,995,999,1000,999,995,988,978,966,951,934,914,891,866,839,809,777,743,707,669,629,588,545,500,454,407,358,309,259,208,156,105,52,0,-52,-105,-156,-208,-259,-309,-358,-407,-454,-500,-545,-588,-629,-669,-707,-743,-777,-809,-839,-866,-891,-914,-934,-951,-966,-978,-988,-995,-999,-1000,-999,-995,-988,-978,-966,-951,-934,-914,-891,-866,-839,-809,-777,-743,-707,-669,-629,-588,-545,-500,-454,-407,-358,-309,-259,-208,-156,-105,-52)
+CLOCK_STYLES = ("digits", "analog", "words", "binary", "sun", "edge", "corner")
+DAYS = ("SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY")
+MONTHS3 = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
+CK = {"warm": (255, 214, 160), "gray": (120, 120, 120), "amber": (255, 176, 0), "white": (255, 255, 255)}
+WORDS = ("ITLISBAMPMHALFE", "QUARTERTWENTYAK", "FIVETENMINUTESR", "PASTGTOONETWOLZ", "THREEFOURFIVEMQ", "SIXSEVENEIGHTUY",
+         "NINETENELEVENWD", "TWELVEOCLOCKPNA")
+WORD_AT = {"IT": (0, 0, 2), "IS": (0, 3, 2), "AM": (0, 6, 2), "PM": (0, 8, 2), "HALF": (0, 10, 4), "QUARTER": (1, 0, 7),
+           "TWENTY": (1, 7, 6), "FIVE_M": (2, 0, 4), "TEN_M": (2, 4, 3), "MINUTES": (2, 7, 7), "PAST": (3, 0, 4), "TO": (3, 5, 2),
+           "ONE": (3, 7, 3), "TWO": (3, 10, 3), "THREE": (4, 0, 5), "FOUR": (4, 5, 4), "FIVE": (4, 9, 4), "SIX": (5, 0, 3),
+           "SEVEN": (5, 3, 5), "EIGHT": (5, 8, 5), "NINE": (6, 0, 4), "TEN": (6, 4, 3), "ELEVEN": (6, 7, 6), "TWELVE": (7, 0, 6),
+           "OCLOCK": (7, 6, 6)}
+HOUR_WORDS = ("TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN")
+_MINS = {5: ("FIVE_M", "MINUTES"), 10: ("TEN_M", "MINUTES"), 15: ("QUARTER",), 20: ("TWENTY", "MINUTES"),
+         25: ("TWENTY", "FIVE_M", "MINUTES"), 30: ("HALF",)}
+
+
+def clock_at(ms_utc, offset):
+    """His time of day: (h 0-23, m, s)."""
+    t = (ms_utc // 1000 + (offset or 0) * 60) % 86400
+    return (t // 3600, t // 60 % 60, t % 60)
+
+
+def _hm12(t):
+    return "%d:%02d" % (t[0] % 12 or 12, t[1])
+
+
+def _ampm(t):
+    return "AM" if t[0] < 12 else "PM"
+
+
+def _min_text(m):
+    return "%d:%02d" % ((m // 60) % 12 or 12, m % 60)
+
+
+def _clock_date(clock):
+    p = str(clock.get("date") or "").split("-")
+    try:
+        mo, d = int(p[1]), int(p[2])
+    except (IndexError, ValueError):
+        mo, d = 0, 0
+    wd = clock.get("wd")
+    wd = wd if _num(wd) and wd == int(wd) and 0 <= wd < 7 else None
+    day = "" if wd is None else DAYS[int(wd)]
+    return day, day[:3], (MONTHS3[mo - 1] + " " + str(d)) if 1 <= mo <= 12 and 1 <= d <= 31 else ""
+
+
+def _join(a, b):
+    return a + " " + b if a and b else a or b
+
+
+def clock_style(clock):
+    return clock.get("style") if clock and clock.get("style") in CLOCK_STYLES else "digits"
+
+
+def _has_sun(clock):
+    r, s = clock.get("rise"), clock.get("set")
+    return _num(r) and _num(s) and s > r
+
+
+def clock_state(clock, ms_utc, offset):
+    """What the clock shows, as a tuple: the board redraws only when it changes."""
+    st = clock_style(clock)
+    t = clock_at(ms_utc, offset)
+    secs = st in ("analog", "binary", "edge")
+    return (st, t[0], t[1], t[2] if secs else -1, str(clock.get("date") or ""), clock.get("wd"), clock.get("rise"), clock.get("set"))
+
+
+def _clock_line(fb, x0, y0, x1, y1, c, w):
+    dx, dy = abs(x1 - x0), -abs(y1 - y0)
+    sx = 1 if x0 < x1 else -1
+    sy = 1 if y0 < y1 else -1
+    err = dx + dy
+    while True:
+        fb.fill_rect(x0, y0, w, w, c)
+        if x0 == x1 and y0 == y1:
+            return
+        e2 = 2 * err
+        if e2 >= dy:
+            err += dy
+            x0 += sx
+        if e2 <= dx:
+            err += dx
+            y0 += sy
+
+
+def _clock_point(cx, cy, r, k):
+    k %= 120
+    return cx + (r * SIN120[k] + 500) // 1000, cy - (r * SIN120[(k + 30) % 120] + 500) // 1000
+
+
+def _clock_digits(fb, t, dt):
+    txt = _hm12(t)
+    w = scaled_width(fb, txt, 5)
+    draw_scaled(fb, txt, (fb.width - w) // 2 - 6, 10, CK["warm"], 5)
+    fb.draw_text(_ampm(t), (fb.width + w) // 2 - 3, 30, scale(CK["warm"], 0.6))
+    fb.draw_text_center(_join(dt[0], dt[2]), 46, CK["gray"])
+
+
+def _clock_analog(fb, t, dt):
+    cx, cy = 31, 31
+    for k in range(0, 120, 2):
+        x, y = _clock_point(cx, cy, 29, k)
+        fb.set_pixel(x, y, (70, 70, 76))
+    for k in range(12):
+        x, y = _clock_point(cx, cy, 26, k * 10)
+        if k % 3:
+            fb.set_pixel(x, y, CK["gray"])
+        else:
+            fb.fill_rect(x - 1, y - 1, 2, 2, CK["white"])
+    x, y = _clock_point(cx, cy, 15, ((t[0] % 12) * 60 + t[1]) // 6)
+    _clock_line(fb, cx, cy, x, y, CK["white"], 2)
+    x, y = _clock_point(cx, cy, 23, (t[1] * 60 + t[2]) // 30)
+    _clock_line(fb, cx, cy, x, y, (210, 210, 210), 1)
+    x, y = _clock_point(cx, cy, 25, t[2] * 2)
+    _clock_line(fb, cx, cy, x, y, (255, 60, 40), 1)
+    fb.fill_rect(cx - 1, cy - 1, 3, 3, CK["amber"])
+    txt = _hm12(t)
+    draw_scaled(fb, txt, 70, 12, CK["white"], 2)
+    fb.draw_text(_ampm(t), 70 + scaled_width(fb, txt, 2) + 4, 17, CK["gray"])
+    fb.draw_text(dt[0], 70, 32, CK["gray"])
+    fb.draw_text(dt[2], 70, 40, CK["gray"])
+
+
+def _clock_words(fb, t):
+    m5 = t[1] - t[1] % 5
+    h = t[0] % 12
+    lit = ["IT", "IS", "AM" if t[0] < 12 else "PM"]
+    if m5 == 0:
+        lit += [HOUR_WORDS[h], "OCLOCK"]
+    elif m5 <= 30:
+        lit += list(_MINS[m5]) + ["PAST", HOUR_WORDS[h]]
+    else:
+        lit += list(_MINS[60 - m5]) + ["TO", HOUR_WORDS[(h + 1) % 12]]
+    on = set()
+    for w in lit:
+        r, c, n = WORD_AT[w]
+        for i in range(n):
+            on.add(r * 15 + c + i)
+    for r in range(len(WORDS)):
+        for i in range(15):
+            fb.draw_text(WORDS[r][i], 5 + i * 8, 2 + r * 7, CK["warm"] if (r * 15 + i) in on else (34, 30, 26))
+    for k in range(4):
+        fb.fill_rect(52 + k * 7, 60, 3, 2, CK["amber"] if k < t[1] % 5 else (34, 30, 26))
+
+
+def _clock_binary(fb, t):
+    digits = (t[0] // 10, t[0] % 10, t[1] // 10, t[1] % 10, t[2] // 10, t[2] % 10)
+    cols = (CK["amber"], CK["amber"], (80, 200, 255), (80, 200, 255), (255, 80, 120), (255, 80, 120))
+    for i in range(6):
+        x = 14 + i * 17 + (i >> 1) * 6
+        for b in range(4):
+            y = 40 - b * 10
+            on = digits[i] & (1 << b)
+            fb.fill_rect(x, y, 7, 7, cols[i] if on else (30, 30, 34))
+            if on:
+                for px, py in ((x, y), (x + 6, y), (x, y + 6), (x + 6, y + 6)):
+                    fb.set_pixel(px, py, (0, 0, 0))
+        fb.draw_text(str(digits[i]), x + 2, 52, scale(cols[i], 0.7))
+
+
+def _clock_sun(fb, t, clock):
+    x0, N, base, hgt = 8, 112, 40, 30
+    now = t[0] * 60 + t[1]
+    orange = (255, 120, 20)
+    rise, sset = clock["rise"], clock["set"]
+    for n in range(N + 1):
+        fb.set_pixel(x0 + n, base - 4 * hgt * n * (N - n) // (N * N), (70, 50, 20) if (x0 + n) % 3 else (120, 90, 30))
+    fb.fill_rect(0, base + 1, fb.width, 1, (60, 60, 70))
+    if rise <= now < sset:
+        sn = N * (now - rise) // (sset - rise)
+        sx = x0 + sn
+        sy = base - 4 * hgt * sn * (N - sn) // (N * N)
+        for dy in range(-3, 4):
+            for dx in range(-3, 4):
+                d = dx * dx + dy * dy
+                if d <= 9:
+                    fb.set_pixel(sx + dx, sy + dy, (255, 200, 60) if d <= 4 else orange)
+        left = sset - now
+        top = ("SUNSET IN " + ("%d MIN" % left if left < 60 else "%dH" % (left // 60) + (" %dM" % (left % 60) if left % 60 else "")),
+               scale(orange, 0.9))
+    else:
+        top = ("SUNRISE " + _min_text(rise) + " AM", CK["gray"])
+    fb.draw_text_center(top[0], 2, top[1])
+    fb.draw_text(_min_text(rise), 2, 44, CK["gray"])
+    fb.draw_text_right(_min_text(sset), fb.width - 3, 44, orange)
+    txt = _hm12(t)
+    w = scaled_width(fb, txt, 2)
+    x = (fb.width - w - 10) // 2
+    draw_scaled(fb, txt, x, 48, CK["white"], 2)
+    fb.draw_text(_ampm(t), x + w + 3, 53, CK["gray"])
+
+
+def _clock_edge(fb, t, dt):
+    pts = []
+    for k in range(60):
+        d = (k * 376 // 60 + 63) % 376
+        if d < 126:
+            pts.append((1 + d, 1))
+        elif d < 188:
+            pts.append((126, 1 + d - 126))
+        elif d < 314:
+            pts.append((126 - (d - 188), 62))
+        else:
+            pts.append((1, 62 - (d - 314)))
+    for k in range(60):
+        c = (CK["white"] if k == t[1] - 1 else (0, 150, 255)) if k < t[1] else (22, 26, 34)
+        fb.fill_rect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, c)
+    fb.fill_rect(pts[t[2]][0] - 1, pts[t[2]][1] - 1, 2, 2, CK["amber"])
+    txt = _hm12(t)
+    w = scaled_width(fb, txt, 3)
+    draw_scaled(fb, txt, (fb.width - w) // 2, 16, CK["white"], 3)
+    fb.draw_text_center(_join(_join(dt[1], dt[2]), _ampm(t)), 40, CK["gray"])
+
+
+def draw_clock(fb, clock, ms_utc, offset):
+    clock = clock or {}
+    st = clock_style(clock)
+    t = clock_at(ms_utc, offset)
+    dt = _clock_date(clock)
+    if st == "sun" and not _has_sun(clock):
+        st = "digits"
+    if st == "digits":
+        _clock_digits(fb, t, dt)
+    elif st == "analog":
+        _clock_analog(fb, t, dt)
+    elif st == "words":
+        _clock_words(fb, t)
+    elif st == "binary":
+        _clock_binary(fb, t)
+    elif st == "sun":
+        _clock_sun(fb, t, clock)
+    elif st == "edge":
+        _clock_edge(fb, t, dt)
+    else:
+        fb.draw_text_right(_hm12(t) + " " + _ampm(t), fb.width - 3, 58, (150, 150, 150))

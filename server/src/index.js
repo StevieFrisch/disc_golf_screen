@@ -40,7 +40,7 @@ import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
 import * as mbta from "./mbta.js";
 import { getValue, putValue } from "./store.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
@@ -148,8 +148,8 @@ function onBoard(snapshot, settings) {
 function forBoard(snapshot, settings, memo, now) {
   /* Idle state: no rounds, so the board shows its idle screen (upcoming events stay for NEXT UP). */
   /* Spotify state: no rounds either; the board shows what he plays (reply.spotify), else its idle screen. */
-  /* Transit state: the same, with the next MBTA arrivals at his stops (reply.transit). */
-  if (settings.state === "idle" || settings.state === "spotify" || settings.state === "transit") {
+  /* Transit state: the same, with the next MBTA arrivals at his stops (reply.transit). Clock state: the same; the board draws display.clock. */
+  if (settings.state === "idle" || settings.state === "spotify" || settings.state === "transit" || settings.state === "clock") {
     return { phase: settings.state, layout: settings.layout, until: null,
       snapshot: { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] } };
   }
@@ -453,7 +453,8 @@ async function settingsPayload(env) {
       ...(settings.state === "transit" ? await mbta.forPhone(env, mbta.boardFollow(settings.transit), settings.transit.order, now.getTime()) : { rows: [], readAt: null }),
       two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false },
     /* Spotify is offered as a board state once the server has the Spotify app's ID and secret. */
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || spotify.ready(env) || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => (s !== "spotify" || spotify.ready(env) || settings.state === "spotify") && (s !== "off" || settings.state === "off")),
+      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }

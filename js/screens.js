@@ -1089,6 +1089,172 @@ var Screens = (function () {
     if (clock) fb.drawTextRight(clock, fb.width - 3, 56, [200, 200, 200]);
   }
 
+  /*
+   * Clock (board state "clock", phone Clock tab). clock = the reply's display.clock: { style, date
+   * ("2026-12-16", his day), wd (0 Sunday to 6), rise, set (sunrise and sunset, minutes after his
+   * midnight, or null) }; msUtc = the time now (ms; only the time of day is used), offset = minutes
+   * from UTC. Everything in whole numbers (the analog hands from a table of sines in thousandths),
+   * so the board's Python draws the same pixels. Styles:
+   *   digits   "3:42" at 5x centered at y 10 (warm white), "PM" small after it, "WEDNESDAY DEC 16" y 46
+   *   analog   a dotted ring (r 29 around 31, 31), 12 ticks, hour, minute and red second hands; the
+   *            time at 2x at x 70, y 12, the weekday and date under it
+   *   words    an 8 x 15 letter grid, the words of the time lit ("IT IS TWENTY MINUTES TO FOUR", to
+   *            the five minutes below, AM or PM), 4 dots at y 60 for the minutes past those five
+   *   binary   15:42:27 as six columns of 4 dots (1, 2, 4, 8 from the bottom), the digit under each
+   *   sun      today's arc from sunrise (left) to sunset (right), the sun on it by the time; "SUNSET
+   *            IN 31 MIN" (at night "SUNRISE 7:08") on top; the time at 2x under the horizon
+   *   edge     60 dots around the edge from the top middle, one lit each minute, an amber dot for the
+   *            seconds; the time at 3x in the middle, the date under it
+   *   corner   just "3:42 PM", small and gray, in the bottom right corner
+   */
+  var SIN120 = [0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,809,839,866,891,914,934,951,966,978,988,995,999,1000,999,995,988,978,966,951,934,914,891,866,839,809,777,743,707,669,629,588,545,500,454,407,358,309,259,208,156,105,52,0,-52,-105,-156,-208,-259,-309,-358,-407,-454,-500,-545,-588,-629,-669,-707,-743,-777,-809,-839,-866,-891,-914,-934,-951,-966,-978,-988,-995,-999,-1000,-999,-995,-988,-978,-966,-951,-934,-914,-891,-866,-839,-809,-777,-743,-707,-669,-629,-588,-545,-500,-454,-407,-358,-309,-259,-208,-156,-105,-52];
+  var CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
+  var DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
+  var MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+  var CK = { warm: [255, 214, 160], gray: [120, 120, 120], amber: [255, 176, 0], white: [255, 255, 255] };
+  var WORDS = ["ITLISBAMPMHALFE", "QUARTERTWENTYAK", "FIVETENMINUTESR", "PASTGTOONETWOLZ", "THREEFOURFIVEMQ", "SIXSEVENEIGHTUY", "NINETENELEVENWD", "TWELVEOCLOCKPNA"];
+  var WORD_AT = { IT: [0, 0, 2], IS: [0, 3, 2], AM: [0, 6, 2], PM: [0, 8, 2], HALF: [0, 10, 4], QUARTER: [1, 0, 7], TWENTY: [1, 7, 6],
+    FIVE_M: [2, 0, 4], TEN_M: [2, 4, 3], MINUTES: [2, 7, 7], PAST: [3, 0, 4], TO: [3, 5, 2], ONE: [3, 7, 3], TWO: [3, 10, 3],
+    THREE: [4, 0, 5], FOUR: [4, 5, 4], FIVE: [4, 9, 4], SIX: [5, 0, 3], SEVEN: [5, 3, 5], EIGHT: [5, 8, 5], NINE: [6, 0, 4], TEN: [6, 4, 3],
+    ELEVEN: [6, 7, 6], TWELVE: [7, 0, 6], OCLOCK: [7, 6, 6] };
+  var HOUR_WORDS = ["TWELVE", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN"];
+
+  function mod(a, n) { return ((a % n) + n) % n; }
+  /* His time of day: { h (0-23), m, s }. */
+  function clockAt(msUtc, offset) {
+    var t = mod(Math.floor(msUtc / 1000) + (offset || 0) * 60, 86400);
+    return { h: Math.floor(t / 3600), m: Math.floor(t / 60) % 60, s: t % 60 };
+  }
+  function hm12(t) { return (t.h % 12 || 12) + ":" + (t.m < 10 ? "0" : "") + t.m; }
+  function ampm(t) { return t.h < 12 ? "AM" : "PM"; }
+  function minText(min) { var h = Math.floor(min / 60), m = min % 60; return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m; }
+  function clockDate(clock) {
+    var p = String(clock.date || "").split("-"), mo = Number(p[1]), d = Number(p[2]);
+    var wd = typeof clock.wd === "number" && Math.floor(clock.wd) === clock.wd && clock.wd >= 0 && clock.wd < 7 ? clock.wd : null;
+    return { day: wd === null ? "" : DAYS[wd], short: wd === null ? "" : DAYS[wd].slice(0, 3),
+      md: mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? MONTHS3[mo - 1] + " " + d : "" };
+  }
+  function joinText(a, b) { return a && b ? a + " " + b : a || b; }
+  function clockStyle(clock) { return clock && CLOCK_STYLES.indexOf(clock.style) !== -1 ? clock.style : "digits"; }
+  function hasSun(clock) { return typeof clock.rise === "number" && typeof clock.set === "number" && clock.set > clock.rise; }
+  /* What the clock shows, as plain values: the board redraws only when they change. */
+  function clockState(clock, msUtc, offset) {
+    var st = clockStyle(clock), t = clockAt(msUtc, offset);
+    var secs = st === "analog" || st === "binary" || st === "edge";
+    return [st, t.h, t.m, secs ? t.s : -1, String(clock.date || ""), clock.wd, clock.rise, clock.set].join("|");
+  }
+
+  function clockLine(fb, x0, y0, x1, y1, c, w) {
+    var dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (;;) {
+      fb.fillRect(x0, y0, w, w, c);
+      if (x0 === x1 && y0 === y1) return;
+      var e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+  }
+  /* A point at angle k (0 to 119, 3 degrees each, clockwise from 12) and radius r around cx, cy. */
+  function clockPoint(cx, cy, r, k) {
+    k = mod(k, 120);
+    return [cx + Math.floor((r * SIN120[k] + 500) / 1000), cy - Math.floor((r * SIN120[mod(k + 30, 120)] + 500) / 1000)];
+  }
+
+  function drawClockDigits(fb, t, dt) {
+    var txt = hm12(t), w = scaledWidth(fb, txt, 5);
+    drawScaled(fb, txt, Math.floor((fb.width - w) / 2) - 6, 10, CK.warm, 5);
+    fb.drawText(ampm(t), Math.floor((fb.width + w) / 2) - 3, 30, scale(CK.warm, 0.6));
+    fb.drawTextCenter(joinText(dt.day, dt.md), 46, CK.gray);
+  }
+  function drawClockAnalog(fb, t, dt) {
+    var cx = 31, cy = 31, k, p;
+    for (k = 0; k < 120; k += 2) { p = clockPoint(cx, cy, 29, k); fb.setPixel(p[0], p[1], [70, 70, 76]); }
+    for (k = 0; k < 12; k++) {
+      p = clockPoint(cx, cy, 26, k * 10);
+      if (k % 3) fb.setPixel(p[0], p[1], CK.gray); else fb.fillRect(p[0] - 1, p[1] - 1, 2, 2, CK.white);
+    }
+    p = clockPoint(cx, cy, 15, Math.floor(((t.h % 12) * 60 + t.m) / 6)); clockLine(fb, cx, cy, p[0], p[1], CK.white, 2);
+    p = clockPoint(cx, cy, 23, Math.floor((t.m * 60 + t.s) / 30)); clockLine(fb, cx, cy, p[0], p[1], [210, 210, 210], 1);
+    p = clockPoint(cx, cy, 25, t.s * 2); clockLine(fb, cx, cy, p[0], p[1], [255, 60, 40], 1);
+    fb.fillRect(cx - 1, cy - 1, 3, 3, CK.amber);
+    var txt = hm12(t);
+    drawScaled(fb, txt, 70, 12, CK.white, 2);
+    fb.drawText(ampm(t), 70 + scaledWidth(fb, txt, 2) + 4, 17, CK.gray);
+    fb.drawText(dt.day, 70, 32, CK.gray);
+    fb.drawText(dt.md, 70, 40, CK.gray);
+  }
+  function drawClockWords(fb, t) {
+    var m5 = t.m - t.m % 5, h = t.h % 12, lit = ["IT", "IS", t.h < 12 ? "AM" : "PM"];
+    var mins = { 5: ["FIVE_M", "MINUTES"], 10: ["TEN_M", "MINUTES"], 15: ["QUARTER"], 20: ["TWENTY", "MINUTES"], 25: ["TWENTY", "FIVE_M", "MINUTES"], 30: ["HALF"] };
+    if (m5 === 0) lit.push(HOUR_WORDS[h], "OCLOCK");
+    else if (m5 <= 30) lit = lit.concat(mins[m5], ["PAST", HOUR_WORDS[h]]);
+    else lit = lit.concat(mins[60 - m5], ["TO", HOUR_WORDS[(h + 1) % 12]]);
+    var on = {};
+    lit.forEach(function (w) { var a = WORD_AT[w]; for (var i = 0; i < a[2]; i++) on[a[0] * 15 + a[1] + i] = true; });
+    for (var r = 0; r < WORDS.length; r++) for (var i = 0; i < 15; i++) fb.drawText(WORDS[r].charAt(i), 5 + i * 8, 2 + r * 7, on[r * 15 + i] ? CK.warm : [34, 30, 26]);
+    for (var k = 0; k < 4; k++) fb.fillRect(52 + k * 7, 60, 3, 2, k < t.m % 5 ? CK.amber : [34, 30, 26]);
+  }
+  function drawClockBinary(fb, t) {
+    var digits = [Math.floor(t.h / 10), t.h % 10, Math.floor(t.m / 10), t.m % 10, Math.floor(t.s / 10), t.s % 10];
+    var cols = [CK.amber, CK.amber, [80, 200, 255], [80, 200, 255], [255, 80, 120], [255, 80, 120]];
+    for (var i = 0; i < 6; i++) {
+      var x = 14 + i * 17 + (i >> 1) * 6;
+      for (var b = 0; b < 4; b++) {
+        var y = 40 - b * 10, on = digits[i] & (1 << b);
+        fb.fillRect(x, y, 7, 7, on ? cols[i] : [30, 30, 34]);
+        if (on) { fb.setPixel(x, y, [0, 0, 0]); fb.setPixel(x + 6, y, [0, 0, 0]); fb.setPixel(x, y + 6, [0, 0, 0]); fb.setPixel(x + 6, y + 6, [0, 0, 0]); }
+      }
+      fb.drawText(String(digits[i]), x + 2, 52, scale(cols[i], 0.7));
+    }
+  }
+  function drawClockSun(fb, t, clock) {
+    var x0 = 8, N = 112, base = 40, hgt = 30, now = t.h * 60 + t.m, orange = [255, 120, 20];
+    for (var n = 0; n <= N; n++) fb.setPixel(x0 + n, base - Math.floor(4 * hgt * n * (N - n) / (N * N)), (x0 + n) % 3 ? [70, 50, 20] : [120, 90, 30]);
+    fb.fillRect(0, base + 1, fb.width, 1, [60, 60, 70]);
+    var top;
+    if (now >= clock.rise && now < clock.set) {
+      var sn = Math.floor(N * (now - clock.rise) / (clock.set - clock.rise)), sx = x0 + sn, sy = base - Math.floor(4 * hgt * sn * (N - sn) / (N * N));
+      for (var dy = -3; dy <= 3; dy++) for (var dx = -3; dx <= 3; dx++) {
+        var d = dx * dx + dy * dy;
+        if (d <= 9) fb.setPixel(sx + dx, sy + dy, d <= 4 ? [255, 200, 60] : orange);
+      }
+      var left = clock.set - now;
+      top = ["SUNSET IN " + (left < 60 ? left + " MIN" : Math.floor(left / 60) + "H" + (left % 60 ? " " + (left % 60) + "M" : "")), scale(orange, 0.9)];
+    } else top = ["SUNRISE " + minText(clock.rise) + " AM", CK.gray];
+    fb.drawTextCenter(top[0], 2, top[1]);
+    fb.drawText(minText(clock.rise), 2, 44, CK.gray);
+    fb.drawTextRight(minText(clock.set), fb.width - 3, 44, orange);
+    var txt = hm12(t), w = scaledWidth(fb, txt, 2), x = Math.floor((fb.width - w - 10) / 2);
+    drawScaled(fb, txt, x, 48, CK.white, 2);
+    fb.drawText(ampm(t), x + w + 3, 53, CK.gray);
+  }
+  function drawClockEdge(fb, t, dt) {
+    var pts = [];
+    for (var k = 0; k < 60; k++) {
+      var d = (Math.floor(k * 376 / 60) + 63) % 376, x, y;
+      if (d < 126) { x = 1 + d; y = 1; } else if (d < 188) { x = 126; y = 1 + d - 126; } else if (d < 314) { x = 126 - (d - 188); y = 62; } else { x = 1; y = 62 - (d - 314); }
+      pts.push([x, y]);
+    }
+    for (k = 0; k < 60; k++) fb.fillRect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, k < t.m ? (k === t.m - 1 ? CK.white : [0, 150, 255]) : [22, 26, 34]);
+    fb.fillRect(pts[t.s][0] - 1, pts[t.s][1] - 1, 2, 2, CK.amber);
+    var txt = hm12(t), w = scaledWidth(fb, txt, 3);
+    drawScaled(fb, txt, Math.floor((fb.width - w) / 2), 16, CK.white, 3);
+    fb.drawTextCenter(joinText(joinText(dt.short, dt.md), ampm(t)), 40, CK.gray);
+  }
+
+  function drawClock(fb, clock, msUtc, offset) {
+    clock = clock || {};
+    var st = clockStyle(clock), t = clockAt(msUtc, offset), dt = clockDate(clock);
+    if (st === "sun" && !hasSun(clock)) st = "digits";
+    if (st === "digits") drawClockDigits(fb, t, dt);
+    else if (st === "analog") drawClockAnalog(fb, t, dt);
+    else if (st === "words") drawClockWords(fb, t);
+    else if (st === "binary") drawClockBinary(fb, t);
+    else if (st === "sun") drawClockSun(fb, t, clock);
+    else if (st === "edge") drawClockEdge(fb, t, dt);
+    else fb.drawTextRight(hm12(t) + " " + ampm(t), fb.width - 3, 58, [150, 150, 150]);
+  }
+
   /* mem: the platform's memory after this frame's transitOneStep (undefined: worked out with no memory). */
   function drawTransitOne(fb, transit, elapsedMs, clock, mem) {
     if ((transit.one || {}).view === "platform") {
@@ -1107,6 +1273,10 @@ var Screens = (function () {
     drawTransit: drawTransit,
     transitOneState: transitOneState,
     transitOneStep: transitOneStep,
+    drawClock: drawClock,
+    clockState: clockState,
+    clockAt: clockAt,
+    CLOCK_STYLES: CLOCK_STYLES,
     drawTransitBand: drawTransitBand,
     drawTransitRow: drawTransitRow,
     transitRows: transitRows,

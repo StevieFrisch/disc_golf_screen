@@ -307,5 +307,24 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   for (const sIn of [-100, 0, 29, 30, 31, 89, 90, 91, 149, 150, 3569, 3570, 3600, 7199, 7230])
     for (const el of [0, 500, 1000, 30500]) for (const bus of [false, true]) for (const boarding of [false, true])
       labels.push({ a: { in: sIn, out: sIn + 40, bus, boarding }, el, want: Screens.transitLabel({ in: sIn, out: sIn + 40, bus, boarding }, el) });
-  process.stdout.write(JSON.stringify({ transit: transitCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+  /* Clocks: every style through a day (every minute of some hours, every second of a few minutes), odd data. */
+  const clockCases = [];
+  const ccase = (clock, ms, offset) => { const fb = fresh(); Screens.drawClock(fb, clock, ms, offset); clockCases.push({ clock, ms, offset, pixels: hex(fb) }); };
+  const CL = (style, extra) => ({ style, date: "2026-12-16", wd: 3, rise: 428, set: 973, ...extra });
+  for (const style of Screens.CLOCK_STYLES) {
+    for (let min = 0; min < 1440; min += 7) ccase(CL(style), (min * 60 + 13) * 1000, 0);
+    for (let sec = 0; sec < 180; sec += 1) ccase(CL(style), (15 * 3600 + 41 * 60 + sec) * 1000 + 999, -300);
+    ccase(CL(style, { date: "2027-01-01", wd: 5 }), 0, -300);
+  }
+  for (const m of [0, 4, 5, 9, 15, 29, 30, 31, 35, 44, 45, 50, 55, 59]) for (const h of [0, 11, 12, 23]) ccase(CL("words"), ((h * 60 + m) * 60) * 1000, 0);
+  for (const min of [0, 427, 428, 429, 700, 972, 973, 974, 1439]) ccase(CL("sun"), min * 60000, 0);
+  ccase(CL("sun", { rise: 300, set: 1300 }), 1299 * 60000, 0);
+  ccase(CL("sun", { rise: null }), 0, 0);
+  ccase(CL("sun", { rise: 900, set: 800 }), 850 * 60000, 0);
+  ccase(CL("nope"), 5000000, 60);
+  ccase(CL("analog", { wd: 9, date: "bad" }), 5000000, -720);
+  ccase(CL("digits", { wd: 2.5, date: "2026-13-40" }), -5000, 840);
+  ccase({ style: "edge" }, 86399999, 0);
+  ccase(null, 1234567, -300);
+  process.stdout.write(JSON.stringify({ transit: transitCases, clock: clockCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
 })();

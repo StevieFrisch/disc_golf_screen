@@ -13,6 +13,7 @@ Being built in steps:
 6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it), and the Game of Life idle screen (`lib/life.py`, checked by `tests/test_life.py`).
 7. Version 4 (done, "py-v4"): the Spotify "now playing" screen in the Spotify board state (`draw_spotify` in `lib/screens.py`, checked by `tests/test_screens.py`; the board moves the progress bar itself between check-ins).
 8. Version 5 (done, "py-v5"): faster check-ins when the server asks (`display.checkinSeconds`, never under 5 s; the server asks for 5 s in the Spotify state), plus one just after a playing song should end.
+16. Version 13 (done, "py-v13"): the Clock board state (`draw_clock`, `clock_state`; seven styles).
 15. Version 12 (done, "py-v12"): Transit "One train": the line strip or the platform (`draw_transit_one`, `transit_one_state`; full redraws while a train moves).
 14. Version 11 (done, "py-v11"): a Transit row can combine lines (each departure brings its own badge); optional next two departures per row ("3, 12 MIN"); the live icon can be switched off (color only).
 13. Version 10 (done, "py-v10"): Transit shows one row per followed direction (its next departure; starred rows first when more than 6, in his order or soonest on top), live times white with the live icon, timetable times gray.

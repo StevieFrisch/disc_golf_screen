@@ -690,7 +690,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v12"
+    assert board_app.FIRMWARE == "py-v13"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
@@ -743,6 +743,30 @@ def one_train_redraws_as_the_train_comes_and_matches_a_full_drawing():
             assert b.one_mem is None, b.one_mem  # pulled in, boarded, left
         # Platform: the train pulls in over 30 s (a redraw for each step it moves), not every frame.
         assert (60 <= redraws <= 200) if view == "platform" else (10 <= redraws <= 120), (view, redraws)
+
+
+@test
+def clock_state_draws_the_clock_each_second_or_minute():
+    for style, most in (("analog", 70), ("digits", 3)):
+        b, s = make()
+        r = reply([], events=UPCOMING, idle="basket", state="clock", utcOffset=-300,
+                  clock={"style": style, "date": "2026-12-16", "wd": 3, "rise": 427, "set": 973})
+        r["serverTime"] = "2026-12-16T20:42:00.000Z"
+        s.answer = (200, r)
+        b.checkin_ms = 600000
+        t, redraws = 0, 0
+        while t < 61000:
+            if b.step(t):
+                redraws += 1
+                if b._drawn[0] == "clock":
+                    fb = pixels.Framebuffer(128, 64)
+                    screens.draw_clock(fb, r["display"]["clock"], b.clock_ms(t), -300)
+                    assert b.fb.canvas.pixels == fb.canvas.pixels, (style, t)
+            t += board_app.FRAME_MS
+        assert b._drawn[0] == "clock", b._drawn
+        assert redraws <= most, (style, redraws)  # once a second (analog), once a minute (digits)
+        assert b.life is None
+    assert b.status(61000)["screen"] == "clock"
 
 
 @test
