@@ -28,7 +28,7 @@
   <!--
     Live mirror of the real board, over the cloud. The mirror itself is a page on the server
     (<settings link>/board); this page shows it, using the settings link pasted here once.
-    The link is kept only in this browser (localStorage) and never shown in full.
+    The link is kept only in this browser (localStorage) and shown in full (owner's choice).
     The browser copy of the board software moved to board-sim.html.
   -->
   <main class="mirror-page">
@@ -46,7 +46,7 @@
       <p>Paste your phone settings link once (it is in <code>server/PRODUCTION-SECRETS.local.md</code>). It is kept only in this browser.</p>
       <form id="connect-form" novalidate>
         <label for="link">Settings link</label>
-        <input type="password" id="link" autocomplete="off" spellcheck="false" placeholder="https://...workers.dev/s/..." aria-describedby="link-error">
+        <input type="url" id="link" autocomplete="off" spellcheck="false" placeholder="https://...workers.dev/s/..." aria-describedby="link-error">
         <button type="submit">Show the mirror</button>
         <p class="error" id="link-error" role="alert"></p>
       </form>
@@ -76,7 +76,7 @@
         if (link) {
           $("frame").src = link + "/board";
           $("open-tab").href = link + "/board";
-          $("where").textContent = "Mirror from " + link.split("/")[2];
+          $("where").textContent = "Settings link: " + link;
         } else {
           $("frame").removeAttribute("src");
           $("where").textContent = "";
