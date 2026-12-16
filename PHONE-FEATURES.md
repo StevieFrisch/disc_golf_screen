@@ -310,7 +310,7 @@ Still open:
   pixels and 5-bit color is not mentioned. Spotify answered quickly about the text attribution;
   the owner may want to ask the same about the cover.
 
-## Feature 4: MBTA next arrivals (planned 2026-12-16; step 1 built)
+## Feature 4: MBTA next arrivals (planned 2026-12-16; steps 1 and 2 built)
 
 Owner's choices (2026-12-16):
 - Plan for subway and bus stops (which ones is not known yet; he picks them on the phone).
@@ -383,6 +383,19 @@ Steps:
 2. Board: the chosen screen in `js/screens.js` and `board/lib/screens.py`, pixel tests, the loop
    counting down, the mirror drawing it, a new board version. Older boards show their idle
    screen in the Transit state.
+   Built 2026-12-16, board version 9 ("py-v9", "web-v9"): `Screens.drawTransit` /
+   `screens.draw_transit` (pixel map in screens.js): dim gray band "NEXT ARRIVALS" with the clock,
+   6 rows 9 px apart from y 9 (badge x 0-14 in the route's colors, where it goes at x 18 cut to
+   fit, the time right edge x 126). Times count down on the board from the reply's time: "BRD"
+   while a subway train boards, "ARR" or "NOW" (bus) at 30 s or less, else minutes rounded half up
+   ("1H 5M" from an hour); amber for ARR, BRD and NOW; a trip is dropped once its departure has
+   passed; no arrivals left: the idle screen. Every arrival is listed soonest first (as sketched),
+   empty rows stay blank. The board reports its page as "transit" and redraws only the rows that
+   changed and the band when the clock's minute changes. The mirror and the phone's "Board now"
+   draw it too. board-sim `?transit=1` shows made-up arrivals. Tests: `test_screens.py` checks 18
+   Transit screens and 240 time labels against the browser; `test_loop.py` 4 rules. Checked on the
+   laptop board against a fake MBTA: 10 of 10 frames identical, check-ins every 20 s, the mirror
+   showing the same rows and clock.
 3. Phone: a Transit tab (or a section on the Board tab): find stops near him (the phone asks
    for its location once, or he types an address or a stop name), pick the lines and directions
    at each, see the next arrivals in full; Transit on the Board tab's switch; MassDOT credit and

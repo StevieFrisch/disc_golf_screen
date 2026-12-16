@@ -69,7 +69,7 @@
   <script>
     (function () {
       var BASE = location.pathname.replace(/\/board\/?$/, "");
-      var CURRENT = ["py-v8", "web-v8"];
+      var CURRENT = ["py-v9", "web-v9"];
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
       var $ = function (id) { return document.getElementById(id); };
       $("settings-link").href = BASE;
@@ -192,6 +192,9 @@
 
       /* Ten times a second, from the mirror's drawing loop. */
       var lastScreen = "";
+      function transitLine(rows) {
+        return rows && rows.length ? "Next arrivals: " + rows.slice(0, 3).map(function (r) { return r.badge + " to " + r.headsign + " " + r.label.toLowerCase(); }).join(", ") : "Next arrivals";
+      }
 function spotifyLine(sp) {
         return (sp.playing ? "Now playing on Spotify: " : "Paused on Spotify: ") + sp.title + (sp.artists.length ? " by " + sp.artists.join(", ") : "");
       }
@@ -199,6 +202,7 @@ function spotifyLine(sp) {
         var d = info.view.display, line;
         if (info.screen === "off") line = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
         else if (info.screen === "spotify") line = spotifyLine(info.spotify);
+        else if (info.screen === "transit") line = transitLine(info.transit);
         else if (info.screen === "idle") line = (d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen") +
           (info.life ? ": Game of Life, generation " + info.life.gen + (info.life.fading ? ", fading for a fresh start" : "") + " (run " + info.life.seed + ")" : "");
         else line = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
@@ -212,7 +216,7 @@ function spotifyLine(sp) {
         fillKv("dbg-screen", [
           ["Layout", LAYOUT_NAMES[d.layout] || d.layout],
           ["Page", info.pages.length ? (info.index + 1) + " of " + info.pages.length : "none"],
-          ["Showing", info.screen === "page" ? BoardMirror.describe(info.page) : info.screen === "idle" ? "idle screen" : info.screen === "spotify" ? "Spotify, now playing" : "nothing (off)"],
+          ["Showing", info.screen === "page" ? BoardMirror.describe(info.page) : info.screen === "idle" ? "idle screen" : info.screen === "spotify" ? "Spotify, now playing" : info.screen === "transit" ? "MBTA next arrivals" : "nothing (off)"],
           ["Next page in", info.screen === "page" && info.pages.length > 1 ? Math.ceil(info.nextInMs / 1000) + " s" : "stays"],
           ["Mirror", info.following ? "following the page the board reported" : "the board has not reported this page: cycling on its own",
             info.following ? "ok" : "warn"]

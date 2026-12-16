@@ -135,6 +135,12 @@ var BoardMirror = (function () {
           var sp = view.spotify.item;
           var pos = Screens.spotifyPosition(sp, Date.parse(view.spotify.readAt), Date.now() + clockOffset);
           Screens.drawSpotify(fb, sp, pos, coverFor(sp));
+        } else if (!at && view.transit && Screens.drawTransit &&
+            Screens.transitRows(view.transit, Date.now() + clockOffset - Date.parse(view.serverTime)).length) {
+          /* Transit state: the MBTA arrivals counted down from the reply's time, like the board. */
+          screen = "transit";
+          var nowS = Date.now() + clockOffset;
+          Screens.drawTransit(fb, view.transit, nowS - Date.parse(view.serverTime), typeof Life !== "undefined" ? Life.clockText(nowS, d.utcOffset) : "");
         } else if (!at) {
           screen = "idle";
           if (d.idle === "life" && typeof Life !== "undefined") {
@@ -155,6 +161,7 @@ var BoardMirror = (function () {
         opts.onFrame({
           view: view, pages: pages, screen: screen,
           spotify: screen === "spotify" ? view.spotify.item : null,
+          transit: screen === "transit" ? Screens.transitRows(view.transit, Date.now() + clockOffset - Date.parse(view.serverTime)) : null,
           life: shownLife ? { seed: shownLife.seed, tick: shownLife.tick, gen: shownLife.gen, fading: shownLife.fade >= 0 } : null,
           index: at ? at.index : -1, page: at ? pages[at.index] : null,
           nextInMs: at ? at.nextInMs : null, following: at ? at.following : false

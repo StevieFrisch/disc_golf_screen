@@ -649,6 +649,107 @@ def token_never_in_status():
     assert "secret-token" not in json.dumps(b.status(100))
 
 
+# ---------- MBTA next arrivals (Transit state) ----------
+
+def arrival(badge, sin, sout, headsign, bus=False, boarding=False, color=(218, 41, 28)):
+    return {"in": sin, "out": sout, "badge": badge, "color": list(color), "textColor": [255, 255, 255],
+            "headsign": headsign, "bus": bus, "boarding": boarding}
+
+
+TRAINS = [arrival("RED", 14, 54, "Ashmont"), arrival("OR", 40, 80, "Oak Grove", boarding=True, color=(237, 139, 0)),
+          arrival("39", 89, 89, "Forest Hills", bus=True, color=(255, 199, 44)), arrival("RED", 129, 169, "Alewife"),
+          arrival("OR", 189, 229, "Forest Hills", color=(237, 139, 0)), arrival("RED", 374, 414, "Ashmont"),
+          arrival("RED", 600, 640, "Alewife")]
+
+
+def transit_reply(arrivals=TRAINS, **display):
+    d = {"idle": "basket", "state": "transit", "checkinSeconds": 20, "utcOffset": -300}
+    d.update(display)
+    r = reply([], events=UPCOMING, **d)
+    r["serverTime"] = "2026-12-16T12:42:00.000Z"
+    r["transit"] = {"arrivals": arrivals, "readAt": "2026-12-16T12:41:55.000Z"}
+    return r
+
+
+def transit_screen(arrivals, elapsed, clock):
+    fb = pixels.Framebuffer(128, 64)
+    screens.draw_transit(fb, {"arrivals": arrivals}, elapsed, clock)
+    return fb.canvas.pixels
+
+
+@test
+def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
+    b, s = make()
+    s.answer = (200, transit_reply())
+    run(b, 0, 100)
+    assert b.screen(0)[0] == "transit"
+    assert b.fb.canvas.pixels == transit_screen(TRAINS, 0, "7:42 AM")
+    assert b.checkin_every == 20000
+    run(b, 100, 20100)
+    assert b.check_ins == 2
+    assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
+    assert board_app.FIRMWARE == "py-v9"
+    # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
+    b2, s2 = make()
+    s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
+    run(b2, 0, 100)
+    assert [r["label"] for r in b2.transit_rows(1000)] == ["2 MIN"]
+    assert [r["label"] for r in b2.transit_rows(1100)] == ["1 MIN"]
+
+
+@test
+def transit_counts_down_and_partial_redraws_match_a_full_drawing():
+    b, s = make()
+    s.answer = (200, transit_reply(checkinSeconds=600))  # no new reply: the board counts down alone
+    b.checkin_ms = 600000
+    t, redraws, partial = 0, 0, 0
+    while t < 240000:
+        before = b._drawn
+        if b.step(t):
+            redraws += 1
+            if before and before[0] == "transit" and b._drawn[0] == "transit":
+                partial += 1
+                el = t - b.transit[1]
+                assert b.fb.canvas.pixels == transit_screen(TRAINS, el, b.clock_text(t)), t
+        t += board_app.FRAME_MS
+    assert 5 <= partial <= 20, partial  # only when a time, a train or the minute changes, not every frame
+    assert b._drawn[0] == "transit"
+    labels = [r["label"] for r in b._transit[0]]
+    assert labels == ["2 MIN", "6 MIN"], labels  # the others have left
+
+
+@test
+def transit_with_nothing_left_shows_the_idle_screen():
+    b, s = make()
+    s.answer = (200, transit_reply([arrival("RED", 10, 30, "Ashmont")], checkinSeconds=600))
+    b.checkin_ms = 600000
+    run(b, 0, 100)
+    assert b.screen(0)[0] == "transit"
+    run(b, 100, 31000)
+    assert b.screen(31000)[0] == "idle", b.screen(31000)
+    b2, s2 = make()
+    s2.answer = (200, transit_reply([], idle="life"))
+    run(b2, 0, 1000)
+    assert b2.screen(1000)[0] == "life"
+    b3, s3 = make()
+    s3.answer = (200, transit_reply(on=False))
+    run(b3, 0, 1000)
+    assert b3.screen(1000)[0] == "off"
+
+
+@test
+def transit_new_reply_replaces_the_old_arrivals():
+    b, s = make()
+    s.answer = (200, transit_reply())
+    run(b, 0, 100)
+    s.answer = (200, transit_reply([arrival("BL", 300, 340, "Wonderland", color=(0, 61, 165))]))
+    run(b, 100, 20100)
+    assert [r["badge"] for r in b._transit[0]] == ["BL"]
+    s.answer = (200, reply([player(1, 1)]))  # back to disc golf
+    run(b, 20100, 80100)
+    assert b.transit is None and b.screen(80100)[0] == "page"
+
+
 def main():
     failed = 0
     for fn in TESTS:

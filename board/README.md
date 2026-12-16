@@ -1,7 +1,7 @@
 # Board software (CircuitPython, Matrix Portal S3)
 
 The code that will run on the board. `board-sim.html` in the repo root is the same software
-running in a browser ("web-v8"); this code must behave and draw exactly like it.
+running in a browser ("web-v9"); this code must behave and draw exactly like it.
 
 Being built in steps:
 
@@ -13,6 +13,7 @@ Being built in steps:
 6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it), and the Game of Life idle screen (`lib/life.py`, checked by `tests/test_life.py`).
 7. Version 4 (done, "py-v4"): the Spotify "now playing" screen in the Spotify board state (`draw_spotify` in `lib/screens.py`, checked by `tests/test_screens.py`; the board moves the progress bar itself between check-ins).
 8. Version 5 (done, "py-v5"): faster check-ins when the server asks (`display.checkinSeconds`, never under 5 s; the server asks for 5 s in the Spotify state), plus one just after a playing song should end.
+12. Version 9 (done, "py-v9"): the MBTA Transit screen (layout A: one list, soonest first, counting down between check-ins; only changed rows are redrawn).
 11. Version 8 (done, "py-v8"): without a cover, titles too wide for 2x go on two lines again (only the second scrolls, if still too wide), and the record sits over the right end of the bar.
 10. Version 7 (done, "py-v7"): a small turning record in the bottom right of the Spotify screen without a cover.
 9. Version 6 (done, "py-v6"): the album cover on the Spotify screen (downloaded once per album from `/api/board/art`), and scrolling for text too wide for its space; only the parts that change are redrawn.
@@ -30,7 +31,7 @@ Being built in steps:
 - `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
   failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
   tests run exactly what the board runs.
-- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v8&rssi=...&rel=...` with the board
+- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v9&rssi=...&rel=...` with the board
   token) and release file downloads.
 - `lib/app.py`: hardware setup (panels, Wi-Fi, watchdog), the 10 frames a second loop, and the
   update hooks (install after a check-in, trial timer). Run by the starter as `versions/<n>/app.py`.

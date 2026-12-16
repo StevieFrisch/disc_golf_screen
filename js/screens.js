@@ -803,7 +803,75 @@ var Screens = (function () {
     drawSpotifyRecord(fb, lay, positionMs);
   }
 
+  /*
+   * MBTA next arrivals (feature 4, the owner's layout A: one list, soonest first).
+   * transit = the reply's transit: { arrivals: [{ in, out, badge, color, textColor, headsign, bus,
+   * boarding }] } with in and out in seconds after the reply's serverTime; elapsedMs = time since
+   * that reply; clock = "7:42 AM" or "". Pixel map:
+   *   y 0-6    dim gray band, "NEXT ARRIVALS" at x 2, y 1; the clock right edge x 125
+   *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (7 tall, the route's color, its text
+   *            centered at y + 1), where it goes at x 18, and the time with its right edge at x 126
+   * Time (the MBTA's display guidelines): "BRD" while a subway train boards, else "ARR" (subway) or
+   * "NOW" (bus) at 30 s or less, else whole minutes rounded half up ("4 MIN"; "1H 5M" from an
+   * hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
+   */
+  var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], time: [170, 170, 170], soon: [255, 176, 0] };
+  var TRANSIT_ROWS = 6;
+
+  /* The time shown for one arrival, elapsedMs after the reply; null once it has left. */
+  function transitLabel(a, elapsedMs) {
+    var leave = a.out * 1000 - elapsedMs, come = a.in * 1000 - elapsedMs;
+    if (leave < 0) return null;
+    if (a.boarding && !a.bus) return "BRD";
+    if (come <= 30000) return a.bus ? "NOW" : "ARR";
+    var m = Math.floor((come + 30000) / 60000);
+    if (m < 60) return m + " MIN";
+    return Math.floor(m / 60) + "H" + (m % 60 ? " " + (m % 60) + "M" : "");
+  }
+
+  /* The rows on screen now: the first TRANSIT_ROWS arrivals that have not left, soonest first. */
+  function transitRows(transit, elapsedMs) {
+    var rows = [], list = (transit && transit.arrivals) || [];
+    for (var i = 0; i < list.length && rows.length < TRANSIT_ROWS; i++) {
+      var a = list[i], label = transitLabel(a, elapsedMs);
+      if (label === null) continue;
+      rows.push({ badge: String(a.badge || "?"), color: a.color || [120, 120, 120], textColor: a.textColor || [255, 255, 255],
+        headsign: String(a.headsign || ""), label: label, soon: label === "ARR" || label === "BRD" || label === "NOW" });
+    }
+    return rows;
+  }
+
+  function drawTransitBand(fb, clock) {
+    fb.fillRect(0, 0, fb.width, 7, scale(TRANSIT.band, 0.25));
+    fb.drawText("NEXT ARRIVALS", 2, 1, TRANSIT.band);
+    if (clock) fb.drawTextRight(clock, fb.width - 3, 1, TRANSIT.band);
+  }
+
+  /* Row i (0 to 5): its 8 rows of pixels cleared, then drawn (row null: left empty). */
+  function drawTransitRow(fb, i, row) {
+    var y = 9 + i * 9, right = fb.width - 2;
+    fb.fillRect(0, y, fb.width, 8, [0, 0, 0]);
+    if (!row) return;
+    var b = row.badge.slice(0, 3);
+    fb.fillRect(0, y, 15, 7, row.color);
+    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, row.textColor);
+    var lw = fb.textWidth(row.label);
+    fb.drawText(fb.fit(row.headsign, right - lw + 1 - 4 - 18), 18, y + 1, TRANSIT.head);
+    fb.drawTextRight(row.label, right, y + 1, row.soon ? TRANSIT.soon : TRANSIT.time);
+  }
+
+  function drawTransit(fb, transit, elapsedMs, clock) {
+    var rows = transitRows(transit, elapsedMs);
+    drawTransitBand(fb, clock);
+    for (var i = 0; i < TRANSIT_ROWS; i++) drawTransitRow(fb, i, rows[i] || null);
+  }
+
   return {
+    drawTransit: drawTransit,
+    drawTransitBand: drawTransitBand,
+    drawTransitRow: drawTransitRow,
+    transitRows: transitRows,
+    transitLabel: transitLabel,
     drawSpotify: drawSpotify,
     spotifyPosition: spotifyPosition,
     spotifyScroll: spotifyScroll,

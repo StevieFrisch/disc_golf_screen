@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list|results, ?idle=basket|life and ?spotify=1 (sample data only; with a server the phone decides).
+ * ?layout=events|highlights|list|results, ?idle=basket|life, ?spotify=1 and ?transit=1 (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
  * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
@@ -30,13 +30,30 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v8";
+  var FIRMWARE = "web-v9";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
   var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
     album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
   var LAYOUTS_SUPPORTED = ["events", "highlights", "list", "results"];
+  /* ?transit=1 (sample data only): made-up MBTA arrivals that repeat, as in the Transit board state. */
+  var SAMPLE_LINES = [["RED", [218, 41, 28], "Ashmont", 25, 360, false], ["OR", [237, 139, 0], "Oak Grove", 70, 300, false],
+    ["39", [255, 199, 44], "Forest Hills via Huntington Ave", 100, 600, true], ["RED", [218, 41, 28], "Alewife", 140, 420, false],
+    ["OR", [237, 139, 0], "Forest Hills", 200, 330, false]];
+  function sampleTransit(nowMs) {
+    var s = Math.floor(nowMs / 1000), arrivals = [];
+    SAMPLE_LINES.forEach(function (l) {
+      var next = (l[4] - ((s - l[3]) % l[4] + l[4]) % l[4]) % l[4];
+      for (var k = 0; k < 3; k++) {
+        var at = next + k * l[4];
+        arrivals.push({ in: at, out: at + (l[5] ? 0 : 40), badge: l[0], color: l[1], textColor: l[5] ? [0, 0, 0] : [255, 255, 255],
+          headsign: l[2], bus: l[5], boarding: !l[5] && at <= 30 });
+      }
+    });
+    arrivals.sort(function (a, b) { return a.in - b.in; });
+    return { arrivals: arrivals };
+  }
   var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
   var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
   var DEFAULT_PAGE_MS = 8000;        /* until the first check-in says otherwise */
@@ -64,7 +81,7 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, timeBase: null, spotify: null, art: null, artFailed: null };
+      life: null, lifeAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
     fb.brightness = 1;
   }
 
@@ -81,6 +98,7 @@
     var page = state.pages[state.pageIndex];
     if (page) return { page: page.key, age: Date.now() - state.pageStarted };
     if (spotifyShown()) return { page: "spotify", age: Date.now() - state.spotify.base };
+    if (transitShown(Date.now())) return { page: "transit", age: Date.now() - state.transit.base };
     if (state.life) return { page: "life:" + state.life.seed + ":" + state.life.tick, age: Date.now() - state.lifeAt };
     return null;
   }
@@ -101,9 +119,21 @@
     return Boolean(state.spotify && !(state.display && !state.display.on) && state.snapshot && !state.pages.length);
   }
 
+  /* Transit state: the reply's arrivals and the board time of that reply (their seconds count from it). */
+  function transitRows(now) {
+    return state.transit ? Screens.transitRows(state.transit.data, now - state.transit.base) : [];
+  }
+  function transitShown(now) {
+    return Boolean(state.transit && !(state.display && !state.display.on) && state.snapshot && !state.pages.length &&
+      !spotifyShown() && transitRows(now).length);
+  }
+  function transitText(rows) {
+    return rows && rows.length ? "MBTA arrivals: " + rows.map(function (r) { return r.badge + " " + r.headsign + " " + r.label; }).join(", ") : "MBTA arrivals";
+  }
+
   /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
   function stepLife(now) {
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || spotifyShown() || idleScreen() !== "life") {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || spotifyShown() || transitShown(now) || idleScreen() !== "life") {
       state.life = null;
       return;
     }
@@ -176,6 +206,10 @@
       else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
       else state.spotify = null;
       if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
+      if (reply && reply.transit && Array.isArray(reply.transit.arrivals)) state.transit = { data: reply.transit, base: Date.now() };
+      else if (mode === "sample" && params.get("transit") && !state.spotify) state.transit = { data: sampleTransit(Date.now()), base: Date.now() };
+      else state.transit = null;
+      if (state.transit && mode === "sample") snap = { updatedAt: snap.updatedAt, events: snap.events.filter(function (e) { return e.status === "upcoming"; }), players: [] };
       planNextCheckIn(started);
       checking = false;
       state.snapshot = snap;
@@ -235,6 +269,7 @@
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
     else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Screens.spotifyPosition(state.spotify.item, state.spotify.base, now), shownArt());
+    else if (transitShown(now)) Screens.drawTransit(fb, state.transit.data, now - state.transit.base, lifeClock(now));
     else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
@@ -344,6 +379,7 @@
     var what = st.screen === "loading" ? "loading screen" : st.screen === "off" ? "nothing (board off)"
       : st.screen === "idle" ? "idle screen (nobody followed is at a live event)"
       : st.screen === "spotify" ? spotifyText(py.status.reply && py.status.reply.spotify && py.status.reply.spotify.item)
+      : st.screen === "transit" ? "MBTA arrivals (Transit state)"
       : page ? describe(page) : st.pageKey;
     fillKv("dbg-page", [
       ["Layout", st.layout],
@@ -372,7 +408,7 @@
     fillKv("dbg-connection", [
       ["Source", mode === "server" ? "Server (like the real board)" : "Built-in sample data" + (params.get("source") === "sample" ? " (?source=sample)" : " (no server token saved)")],
       ["Server", mode === "server" ? ServerSource.config().url : "none"],
-      ["Check-in every", (dbg.every || POLL_MS) / 1000 + " s" + (dbg.every && dbg.every < POLL_MS ? " (the server asked: Spotify)" : "")],
+      ["Check-in every", (dbg.every || POLL_MS) / 1000 + " s" + (dbg.every && dbg.every < POLL_MS ? " (the server asked)" : "")],
       ["Last check-in", time(dbg.lastOk), dbg.lastOk ? "ok" : "warn"],
       ["Took", dbg.lastMs == null ? "-" : dbg.lastMs + " ms"],
       ["Next check-in", "in " + secs + " s"],
@@ -386,6 +422,7 @@
     var what = !state.snapshot ? "loading screen"
       : state.display && !state.display.on ? "nothing (board off)"
       : spotifyShown() ? spotifyText(state.spotify.item)
+      : transitShown(Date.now()) ? transitText(transitRows(Date.now()))
       : !page ? "idle screen (nobody followed is at a live event)"
       : describe(page);
     var left = page ? Math.max(0, Math.round((pageMs() - (Date.now() - state.pageStarted)) / 1000)) : 0;
@@ -438,6 +475,7 @@
       if (f.spotify[2] && (!py.art || py.art.id !== f.spotify[2])) { loadPyArt(); return; }  /* cover not here yet */
       Screens.drawSpotify(ref, f.spotify[0], f.spotify[1], f.spotify[2] ? py.art : null);
     }
+    else if (f.screen === "transit" && f.transit) Screens.drawTransit(ref, f.transit[0], f.transit[1], f.transit[2]);
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {

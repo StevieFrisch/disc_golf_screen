@@ -1639,6 +1639,9 @@
 
       function refreshView() { if (mirror) mirror.refresh(); }
 
+      function transitLine(rows) {
+        return rows && rows.length ? "Next arrivals: " + rows.slice(0, 3).map(function (r) { return r.badge + " to " + r.headsign + " " + r.label.toLowerCase(); }).join(", ") : "Next arrivals";
+      }
 function spotifyLine(sp) {
         return (sp.playing ? "Now playing on Spotify: " : "Paused on Spotify: ") + sp.title + (sp.artists.length ? " by " + sp.artists.join(", ") : "");
       }
@@ -1646,6 +1649,7 @@ function spotifyLine(sp) {
         var d = info.view.display, text;
         if (info.screen === "off") text = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
         else if (info.screen === "spotify") text = spotifyLine(info.spotify);
+        else if (info.screen === "transit") text = transitLine(info.transit);
         else if (info.screen === "idle") text = d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen";
         else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (info.screen !== "off") text += " (" + (info.screen === "page" ? (LAYOUT_NAMES[d.layout] || d.layout) + ", " : "") + Math.round(d.brightness * 100) + "%)";

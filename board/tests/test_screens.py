@@ -84,6 +84,21 @@ def main():
         if hexof(fb) != case["pixels"]:
             failures += 1
             print("FAIL  spotify %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    transit_failures = 0
+    for case in js["transit"]:
+        fb = fresh()
+        screens.draw_transit(fb, case["t"], case["el"], case["clock"])
+        screens_checked += 1
+        if hexof(fb) != case["pixels"]:
+            transit_failures += 1
+            print("FAIL  transit %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    for c in js["transitLabels"]:
+        got = screens.transit_label(c["a"], c["el"])
+        if got != c["want"]:
+            transit_failures += 1
+            print("FAIL  transit label %r at %d ms: browser %r, Python %r" % (c["a"], c["el"], c["want"], got))
+    failures += transit_failures
+    print("%s  %-36s %d screens, %d labels" % ("PASS" if not transit_failures else "FAIL", "mbta next arrivals", len(js["transit"]), len(js["transitLabels"])))
     for c in js["positions"]:
         got = screens.spotify_position(c["sp"], c["readAt"], c["now"])
         if got != c["want"]:

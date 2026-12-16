@@ -958,3 +958,73 @@ def draw_spotify(fb, sp, position_ms, art=None):
         draw_spotify_line(fb, line, position_ms)
     draw_spotify_progress(fb, sp, position_ms, lay)
     draw_spotify_record(fb, lay, position_ms)
+
+
+# ---------- MBTA next arrivals (feature 4, layout A; pixel map in js/screens.js) ----------
+
+TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "time": (170, 170, 170), "soon": (255, 176, 0)}
+TRANSIT_ROWS = 6
+
+
+def transit_label(a, elapsed_ms):
+    """The time shown for one arrival, elapsed_ms after the reply; None once it has left."""
+    leave = a.get("out", 0) * 1000 - elapsed_ms
+    come = a.get("in", 0) * 1000 - elapsed_ms
+    if leave < 0:
+        return None
+    if a.get("boarding") and not a.get("bus"):
+        return "BRD"
+    if come <= 30000:
+        return "NOW" if a.get("bus") else "ARR"
+    m = int((come + 30000) // 60000)
+    if m < 60:
+        return "%d MIN" % m
+    return "%dH" % (m // 60) + (" %dM" % (m % 60) if m % 60 else "")
+
+
+def _color(c, fallback):
+    return tuple(c) if isinstance(c, (list, tuple)) and len(c) == 3 else fallback
+
+
+def transit_rows(transit, elapsed_ms):
+    """The rows on screen now: the first TRANSIT_ROWS arrivals that have not left, soonest first."""
+    rows = []
+    for a in (transit or {}).get("arrivals") or []:
+        if len(rows) >= TRANSIT_ROWS:
+            break
+        label = transit_label(a, elapsed_ms)
+        if label is None:
+            continue
+        rows.append({"badge": str(a.get("badge") or "?"), "color": _color(a.get("color"), (120, 120, 120)),
+                     "textColor": _color(a.get("textColor"), (255, 255, 255)), "headsign": str(a.get("headsign") or ""),
+                     "label": label, "soon": label in ("ARR", "BRD", "NOW")})
+    return rows
+
+
+def draw_transit_band(fb, clock):
+    fb.fill_rect(0, 0, fb.width, 7, scale(TRANSIT["band"], 0.25))
+    fb.draw_text("NEXT ARRIVALS", 2, 1, TRANSIT["band"])
+    if clock:
+        fb.draw_text_right(clock, fb.width - 3, 1, TRANSIT["band"])
+
+
+def draw_transit_row(fb, i, row):
+    """Row i (0 to 5): its 8 rows of pixels cleared, then drawn (row None: left empty)."""
+    y = 9 + i * 9
+    right = fb.width - 2
+    fb.fill_rect(0, y, fb.width, 8, BLACK)
+    if not row:
+        return
+    b = row["badge"][:3]
+    fb.fill_rect(0, y, 15, 7, row["color"])
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, row["textColor"])
+    lw = fb.text_width(row["label"])
+    fb.draw_text(fb.fit(row["headsign"], right - lw + 1 - 4 - 18), 18, y + 1, TRANSIT["head"])
+    fb.draw_text_right(row["label"], right, y + 1, TRANSIT["soon"] if row["soon"] else TRANSIT["time"])
+
+
+def draw_transit(fb, transit, elapsed_ms, clock):
+    rows = transit_rows(transit, elapsed_ms)
+    draw_transit_band(fb, clock)
+    for i in range(TRANSIT_ROWS):
+        draw_transit_row(fb, i, rows[i] if i < len(rows) else None)

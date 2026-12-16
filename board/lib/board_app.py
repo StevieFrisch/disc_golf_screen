@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v8"
+FIRMWARE = "py-v9"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -80,6 +80,8 @@ class Board:
         self.art_failed = None  # (id, ms, why) of a cover that could not be downloaded
         self._spotify_lay = None  # (key, layout) of the Spotify screen
         self._spotify_pos = 0     # song position for the screen being drawn
+        self.transit = None     # (the reply's transit, board ms of that reply) in the Transit state
+        self._transit = None    # (rows, elapsed ms) of the Transit screen being drawn
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
@@ -108,6 +110,8 @@ class Board:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
         elif self.spotify_shown():
             report = {"page": "spotify", "age": now - self.spotify[1]}
+        elif self.transit_shown(now):
+            report = {"page": "transit", "age": now - self.transit[1]}
         elif self.life is not None:
             report = {"page": "life:%d:%d" % (self.life.seed, self.life.tick), "age": now - self.life_at}
         try:
@@ -191,6 +195,9 @@ class Board:
             if age > 86400000 - 60000:  # read a moment after the reply's time (not a day ago)
                 age = 0
             self.spotify = (sp["item"], now - age)
+        tr = reply.get("transit")
+        # MBTA arrivals: their seconds count from the reply's time, which is now on our clock.
+        self.transit = (tr, now) if isinstance(tr, dict) and isinstance(tr.get("arrivals"), list) else None
         self.plan_next_checkin(now)
 
     def plan_next_checkin(self, now):
@@ -213,6 +220,16 @@ class Board:
 
     def spotify_shown(self):
         return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
+
+    def transit_rows(self, now):
+        if self.transit is None:
+            return []
+        return screens.transit_rows(self.transit[0], (now if now is not None else self.transit[1]) - self.transit[1])
+
+    def transit_shown(self, now):
+        """The Transit state with arrivals still to come (none left: the idle screen)."""
+        return (self.transit is not None and self.is_on() and bool(self.snapshot) and not self.pages
+                and not self.spotify_shown() and bool(self.transit_rows(now)))
 
     # ---------- the loop ----------
 
@@ -242,7 +259,8 @@ class Board:
 
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
-        if not (self.is_on() and self.snapshot and not self.pages and not self.spotify_shown() and self.idle_screen() == "life"):
+        if not (self.is_on() and self.snapshot and not self.pages and not self.spotify_shown()
+                and not self.transit_shown(now) and self.idle_screen() == "life"):
             self.life = None
             return
         if self.life is None:
@@ -278,6 +296,13 @@ class Board:
             self._spotify_pos = pos
             step = screens.spotify_record_step(pos) if lay.get("record") else None
             return ("spotify", key, pos // 1000, screens.spotify_scrolls(self.fb, lay, pos), self.fb.brightness, step)
+        if self.transit_shown(now):
+            # Changes when a row's time or a train comes or goes, or the clock's minute (draw() redraws only those).
+            t = now if now is not None else self.transit[1]
+            rows = self.transit_rows(t)
+            self._transit = (rows, t - self.transit[1])
+            return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"]) for r in rows),
+                    self.clock_text(t), self.fb.brightness)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -297,6 +322,25 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "transit":
+            before = self._drawn
+            rows = self._transit[0]
+            if before and before[0] == "transit" and before[3] == want[3]:
+                # Same brightness: only the rows that changed, and the band when the clock's minute changes.
+                for i in range(screens.TRANSIT_ROWS):
+                    old = before[1][i] if i < len(before[1]) else None
+                    new = want[1][i] if i < len(want[1]) else None
+                    if old != new:
+                        screens.draw_transit_row(fb, i, rows[i] if i < len(rows) else None)
+                if before[2] != want[2]:
+                    screens.draw_transit_band(fb, want[2])
+            else:
+                fb.clear()
+                screens.draw_transit(fb, self.transit[0], self._transit[1], want[2])
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started
