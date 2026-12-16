@@ -16,6 +16,9 @@
  *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
  *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
  *   GET  /s/<SETTINGS_TOKEN>/spotify/signin    starts the Spotify sign-in (needs SPOTIFY_CLIENT_ID/SECRET)
+ *   GET  /s/<SETTINGS_TOKEN>/api/mbta/near?lat=&lon=   MBTA stops near a place (rounded to ~100 m, not stored)
+ *   GET  /s/<SETTINGS_TOKEN>/api/mbta/find?q=   a subway station by name, or a stop by the number on its sign
+ *   GET  /s/<SETTINGS_TOKEN>/api/mbta/stop?id=  the lines at one stop and where each direction goes
  *   GET  /spotify/setup                  public setup steps for the Spotify app (no secrets; holds the callback address)
  *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
  *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
@@ -304,6 +307,7 @@ async function boardReply(env, settings, snapshot, now) {
  */
 const LOOKUPS_PER_HOUR = 30;
 const SEARCHES_PER_HOUR = 60;  // name searches (PDGA REST API), counted apart from lookups
+const MBTA_LOOKUPS_PER_HOUR = 120;  // the phone's stop finding (MBTA), counted apart
 
 function todayUtc(now) {
   return now.toISOString().slice(0, 10);
@@ -376,6 +380,32 @@ async function handleSearch(env, url) {
   }
 }
 
+const MBTA_ERRORS = {
+  outside: "That place is outside the MBTA area.",
+  busy: "The MBTA is busy. Try again in a minute.",
+  bad: "That is not a stop.",
+  down: "The MBTA did not answer. Try again in a minute."
+};
+
+/* The phone's Transit tab: stops near a place, a station by name or a stop by number, one stop's lines. Nothing is stored. */
+async function handleMbta(env, url, what) {
+  const now = new Date();
+  if (!(await allowLookup(env, now, "mbta_lookup_count", MBTA_LOOKUPS_PER_HOUR))) return json({ error: "Too many stop searches this hour. Try again later." }, 429);
+  try {
+    if (what === "near") return json(await mbta.nearby(env, url.searchParams.get("lat"), url.searchParams.get("lon"), now.getTime()));
+    if (what === "find") {
+      const q = (url.searchParams.get("q") || "").trim();
+      if (!q) return json({ error: "Type a station name or a bus stop number." }, 400);
+      return json(await mbta.find(env, q, now.getTime()));
+    }
+    const stop = await mbta.stopLines(env, url.searchParams.get("id") || "", now.getTime());
+    return stop ? json(stop) : json({ error: "No stop with that number." }, 404);
+  } catch (err) {
+    console.warn("mbta lookup failed:", err.message);
+    return json({ error: MBTA_ERRORS[err.kind] || MBTA_ERRORS.down }, err.kind === "outside" || err.kind === "bad" ? 400 : err.kind === "busy" ? 429 : 502);
+  }
+}
+
 async function handleLookup(env, url) {
   const id = (url.searchParams.get("pdga") || "").trim();
   if (!/^\d{1,9}$/.test(id)) return json({ error: "Enter the player's PDGA number (digits only)." }, 400);
@@ -415,8 +445,11 @@ async function settingsPayload(env) {
     roster: source.roster,
     nameSearch: source === pdga && pdga.restReady(env),
     spotify: await spotify.status(env, now.getTime()),
+    /* MBTA: the arrivals as the board has them (Transit state only), with full destinations. */
+    transit: { ...(await mbta.status(env, now.getTime())),
+      ...(settings.state === "transit" ? await mbta.forPhone(env, settings.transit.stops, now.getTime()) : { arrivals: [], readAt: null }) },
     /* Spotify is offered as a board state once the server has the Spotify app's ID and secret. */
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => (s !== "spotify" || spotify.ready(env) || settings.state === "spotify") && (s !== "transit" || settings.state === "transit")), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || spotify.ready(env) || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }
@@ -476,6 +509,11 @@ async function handleSettings(request, env, url, token) {
   if (rest === "/api/search") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return handleSearch(env, url);
+  }
+
+  if (rest === "/api/mbta/near" || rest === "/api/mbta/find" || rest === "/api/mbta/stop") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return handleMbta(env, url, rest.slice("/api/mbta/".length));
   }
 
   if (rest === "/api/lookup") {

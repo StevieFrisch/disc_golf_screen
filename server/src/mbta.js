@@ -25,6 +25,11 @@
  * shows "ARR" (subway) or "NOW" (bus) at 30 s or less, and "BRD" while a subway train is stopped
  * at the platform ("boarding", decided here from the vehicle).
  *
+ * Finding stops (the phone's Transit tab): stops near a place (the phone's location, rounded to
+ * about 100 m and never stored), a subway station by name (the MBTA has no name search, so the
+ * list of stations is kept in D1 "mbta_stations" for a day), or a bus stop by the number on its
+ * sign; then the lines at one stop with where each direction goes. Results are not stored.
+ *
  * Local testing only (needs DEV=1): MBTA_API_BASE points at a fake MBTA.
  */
 import { getValue, putValue } from "./store.js";
@@ -101,7 +106,7 @@ export function mapPredictions(body, stops, now) {
     return d ? d.id : null;
   };
   /* The stop he picked that this prediction belongs to (a station id covers its platforms). */
-  const stopOf = (stopId, parentId) => stops.find((s) => s.id === stopId || s.id === parentId) || (stops.length === 1 ? stops[0] : null);
+  const stopOf = (stopId, parentId) => stops.find((s) => s.id === stopId || (parentId !== null && s.id === parentId)) || null;
   const out = [];
   for (const p of (body && body.data) || []) {
     const a = p.attributes || {};
@@ -132,6 +137,7 @@ export function mapPredictions(body, stops, now) {
       at, dep, route: route.id, badge: badgeFor(route),
       color: hexColor(ra.color, [120, 120, 120]), textColor: hexColor(ra.text_color, [255, 255, 255]),
       headsign: forFont((trip && trip.attributes && trip.attributes.headsign) || ra.long_name || route.id),
+      fullHead: String((trip && trip.attributes && trip.attributes.headsign) || ra.long_name || route.id).slice(0, 80),
       bus, boarding, stop: stop.id, direction: a.direction_id === 1 ? 1 : 0
     });
   }
@@ -212,7 +218,132 @@ export async function forBoard(env, stops, now = Date.now()) {
   return { arrivals, readAt: fresh ? new Date(saved.at).toISOString() : null };
 }
 
-/* For the phone page (step 3): whether the key is stored, when it last read, whether it is waiting. */
+/* The phone's "Next arrivals": like the board's, with the full destination and the stop's name. */
+export async function forPhone(env, stops, now = Date.now()) {
+  stops = cleanStops(stops);
+  const saved = await getValue(env, "mbta_now");
+  const fresh = saved && saved.key === stopsKey(stops) && now - saved.at < STALE_MS;
+  if (!fresh) return { arrivals: [], readAt: null };
+  const names = new Map(stops.map((s) => [s.id, s.name]));
+  return {
+    readAt: new Date(saved.at).toISOString(),
+    arrivals: saved.arrivals.filter((x) => x.dep >= now).slice(0, MAX_ARRIVALS).map((x) => ({
+      in: Math.round((x.at - now) / 1000), out: Math.round((x.dep - now) / 1000), badge: x.badge, color: x.color,
+      textColor: x.textColor, headsign: x.fullHead || x.headsign, bus: x.bus, boarding: x.boarding, stop: names.get(x.stop) || x.stop
+    }))
+  };
+}
+
+/* ---------- finding stops (phone) ---------- */
+
+export const MBTA_AREA = { latMin: 41.0, latMax: 43.5, lonMin: -72.5, lonMax: -69.5 };
+const NEAR_RADIUS = 0.006;   // degrees, about 400 to 650 m
+const NEAR_MOST = 15;
+const STATIONS_MS = 24 * 60 * 60 * 1000;
+
+async function get(env, path, now) {
+  const backoff = await getValue(env, "mbta_backoff");
+  if (backoff && now < backoff.until) { const e = new Error("waiting"); e.kind = "busy"; throw e; }
+  const headers = { accept: "application/vnd.api+json", "accept-encoding": "gzip", "user-agent": USER_AGENT };
+  if (env.MBTA_API_KEY) headers["x-api-key"] = env.MBTA_API_KEY;
+  const res = await fetch(base(env) + path, { headers });
+  if (res.status === 404) return null;
+  if (res.status === 429) {
+    await putValue(env, "mbta_backoff", { until: now + MIN_BACKOFF_MS, why: "rate" });
+    const e = new Error("429"); e.kind = "busy"; throw e;
+  }
+  if (!res.ok) { const e = new Error("MBTA answered " + res.status); e.kind = "down"; throw e; }
+  return res.json();
+}
+
+function meters(lat1, lon1, lat2, lon2) {
+  const k = Math.PI / 180, x = (lon2 - lon1) * k * Math.cos(((lat1 + lat2) / 2) * k), y = (lat2 - lat1) * k;
+  return Math.round(Math.sqrt(x * x + y * y) * 6371000);
+}
+
+const KINDS = { 0: "Light rail", 1: "Subway", 3: "Bus" };
+
+/* Stops near a place: stations (their platforms grouped) and bus stops, nearest first. */
+export async function nearby(env, lat, lon, now = Date.now()) {
+  lat = Math.round(Number(lat) * 1000) / 1000;
+  lon = Math.round(Number(lon) * 1000) / 1000;
+  if (!(lat >= MBTA_AREA.latMin && lat <= MBTA_AREA.latMax && lon >= MBTA_AREA.lonMin && lon <= MBTA_AREA.lonMax)) {
+    const e = new Error("outside"); e.kind = "outside"; throw e;
+  }
+  const q = new URLSearchParams({ "filter[latitude]": String(lat), "filter[longitude]": String(lon), "filter[radius]": String(NEAR_RADIUS),
+    "filter[route_type]": "0,1,3", include: "parent_station", "fields[stop]": "name,latitude,longitude,platform_name,vehicle_type" });
+  const body = await get(env, "/stops?" + q.toString(), now);
+  const parents = new Map(((body && body.included) || []).map((x) => [x.id, x]));
+  const places = new Map();
+  for (const s of (body && body.data) || []) {
+    const a = s.attributes || {};
+    const pd = s.relationships && s.relationships.parent_station && s.relationships.parent_station.data;
+    const parent = pd ? parents.get(pd.id) : null;
+    const id = parent ? parent.id : s.id;
+    const d = meters(lat, lon, Number(a.latitude), Number(a.longitude));
+    const kind = parent ? "station" : "stop";
+    const was = places.get(id);
+    if (!was || d < was.distance) {
+      places.set(id, { id, name: String((parent ? parent.attributes.name : a.name) || id).slice(0, 60), kind,
+        detail: parent ? "Station" : (KINDS[a.vehicle_type] || "Stop") + " stop " + s.id, distance: Number.isFinite(d) ? d : null });
+    }
+  }
+  return { places: [...places.values()].sort((x, y) => (x.distance ?? 1e9) - (y.distance ?? 1e9)).slice(0, NEAR_MOST) };
+}
+
+/* Subway and light rail stations (kept a day): [{ id, name }]. */
+async function stations(env, now) {
+  const saved = await getValue(env, "mbta_stations");
+  if (saved && now - saved.at < STATIONS_MS && Array.isArray(saved.list)) return saved.list;
+  const body = await get(env, "/stops?" + new URLSearchParams({ "filter[route_type]": "0,1", include: "parent_station", "fields[stop]": "name" }).toString(), now);
+  const seen = new Map();
+  for (const p of (body && body.included) || []) if (p.type === "stop") seen.set(p.id, String((p.attributes && p.attributes.name) || p.id).slice(0, 60));
+  const list = [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  if (list.length) await putValue(env, "mbta_stations", { at: now, list });
+  return list;
+}
+
+const fold = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+/* A station by name (every word typed must start a word of its name), or a stop by its number. */
+export async function find(env, text, now = Date.now()) {
+  text = String(text || "").trim().slice(0, 60);
+  if (/^\d{1,8}$/.test(text)) {
+    const body = await get(env, "/stops/" + text + "?" + new URLSearchParams({ "fields[stop]": "name,vehicle_type,location_type" }).toString(), now);
+    if (!body || !body.data) return { places: [] };
+    const a = body.data.attributes || {};
+    return { places: [{ id: body.data.id, name: String(a.name || text).slice(0, 60), kind: "stop", detail: (KINDS[a.vehicle_type] || "Stop") + " stop " + body.data.id, distance: null }] };
+  }
+  const words = fold(text).split(" ").filter(Boolean);
+  if (!words.length) return { places: [] };
+  const list = await stations(env, now);
+  const places = list.filter((s) => {
+    const name = fold(s.name).split(" ");
+    return words.every((w) => name.some((n) => n.startsWith(w)));
+  }).slice(0, 10).map((s) => ({ id: s.id, name: s.name, kind: "station", detail: "Station", distance: null }));
+  return { places };
+}
+
+/* The lines at one stop, each with where its two directions go. */
+export async function stopLines(env, id, now = Date.now()) {
+  if (typeof id !== "string" || !STOP_ID.test(id)) { const e = new Error("bad"); e.kind = "bad"; throw e; }
+  const stop = await get(env, "/stops/" + encodeURIComponent(id) + "?" + new URLSearchParams({ "fields[stop]": "name" }).toString(), now);
+  if (!stop || !stop.data) return null;
+  const body = await get(env, "/routes?" + new URLSearchParams({ "filter[stop]": id,
+    "fields[route]": "type,short_name,long_name,color,text_color,direction_destinations,direction_names" }).toString(), now);
+  const routes = ((body && body.data) || []).filter((r) => [0, 1, 3].includes(r.attributes && r.attributes.type)).map((r) => {
+    const a = r.attributes;
+    return {
+      id: r.id, badge: badgeFor(r), color: hexColor(a.color, [120, 120, 120]), textColor: hexColor(a.text_color, [255, 255, 255]),
+      name: a.type === 3 ? ("Bus " + (a.short_name || r.id) + (a.long_name ? ": " + a.long_name : "")) : (a.long_name || r.id),
+      bus: a.type === 3,
+      directions: [0, 1].map((d) => String((a.direction_destinations && a.direction_destinations[d]) || (a.direction_names && a.direction_names[d]) || (d ? "Inbound" : "Outbound")))
+    };
+  });
+  return { id: stop.data.id, name: String((stop.data.attributes && stop.data.attributes.name) || id).slice(0, 60), routes };
+}
+
+/* For the phone page: whether the key is stored, when it last read, whether it is waiting. */
 export async function status(env, now = Date.now()) {
   const saved = await getValue(env, "mbta_now");
   const backoff = await getValue(env, "mbta_backoff");

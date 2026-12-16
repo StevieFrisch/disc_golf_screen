@@ -80,12 +80,16 @@ function answer(preds) {
 
 /* Fake MBTA: answers /predictions from state.body; honors If-Modified-Since; can answer 429. */
 function fakeMbta() {
-  const state = { body: answer([]), lastModified: "Wed, 16 Dec 2026 13:00:00 GMT", status: 200, reset: null };
+  const state = { body: answer([]), lastModified: "Wed, 16 Dec 2026 13:00:00 GMT", status: 200, reset: null, paths: {} };
   const log = [];
   const fake = async (url, init = {}) => {
     const u = new URL(url);
     log.push({ host: u.host, path: u.pathname, query: Object.fromEntries(u.searchParams), headers: init.headers || {} });
-    if (u.pathname !== "/predictions") return new Response("{}", { status: 404 });
+    if (state.status === 429) return new Response("{}", { status: 429, headers: state.reset ? { "x-ratelimit-reset": String(state.reset) } : {} });
+    if (u.pathname !== "/predictions") {
+      const body = state.paths[u.pathname] && state.paths[u.pathname](u.searchParams);
+      return body ? new Response(JSON.stringify(body), { status: 200 }) : new Response(JSON.stringify({ errors: [{ status: "404" }] }), { status: 404 });
+    }
     if (state.status === 429) return new Response("{}", { status: 429, headers: state.reset ? { "x-ratelimit-reset": String(state.reset) } : {} });
     if ((init.headers || {})["if-modified-since"] === state.lastModified) return new Response(null, { status: 304 });
     return new Response(JSON.stringify(state.body), { status: 200, headers: { "content-type": "application/vnd.api+json", "last-modified": state.lastModified } });
@@ -182,6 +186,15 @@ await check("a real MBTA answer (Downtown Crossing): every prediction shown, soo
   eq(got.every((x, i) => i === 0 || got[i - 1].at <= x.at), true, "sorted");
   eq([...new Set(got.map((x) => x.badge))].sort(), ["OR", "RED"]);
   for (const x of got) if (!x.headsign || x.headsign === "Red" || x.headsign === "Orange") throw new Error("no headsign: " + JSON.stringify(x));
+});
+
+await check("an arrival must belong to one of his stops, even with only one stop", async () => {
+  const body = answer([
+    { route: "Red", arr: T0 + 60 * S, dep: T0 + 70 * S, headsign: "Ashmont", stop: "70077" },
+    { route: "39", arr: T0 + 90 * S, dep: T0 + 90 * S, headsign: "Back Bay", stop: "1234" }
+  ]);
+  eq(mbta.mapPredictions(body, [{ id: "1234" }], T0).map((x) => x.headsign), ["Back Bay"]);
+  eq(mbta.mapPredictions(body, DTX, T0).map((x) => x.headsign), ["Ashmont"]);
 });
 
 await check("headsigns and badges in the board's font: accents dropped", async () => {
@@ -299,6 +312,110 @@ await check("the key never reaches the board, the phone or the saved reading", a
   const out = JSON.stringify([await mbta.forBoard(env, DTX, T0), await mbta.status(env, T0), [...env.DB.rows.values()]]);
   eq(out.includes(KEY), false);
   eq((await mbta.status(env, T0)).key, true);
+});
+
+/* ---------- finding stops (phone) ---------- */
+
+const platform = (id, name, parent, lat, lon, vt = 1) => ({ type: "stop", id, attributes: { name, latitude: lat, longitude: lon, platform_name: null, vehicle_type: vt },
+  relationships: { parent_station: { data: parent ? { type: "stop", id: parent } : null } } });
+const station = (id, name) => ({ type: "stop", id, attributes: { name, latitude: 0, longitude: 0 } });
+function stopsFake(fake) {
+  fake.state.paths["/stops"] = (q) => q.get("filter[latitude]") ? {
+    data: [platform("70077", "Downtown Crossing", "place-dwnxg", 42.3555, -71.0605), platform("70078", "Downtown Crossing", "place-dwnxg", 42.3556, -71.0603),
+      platform("16538", "Chauncy St @ Summer St", null, 42.3540, -71.0590, 3), platform("70075", "Park Street", "place-pktrm", 42.3564, -71.0624)],
+    included: [station("place-dwnxg", "Downtown Crossing"), station("place-pktrm", "Park Street")]
+  } : {
+    data: [platform("70077", "Downtown Crossing", "place-dwnxg", 0, 0), platform("70075", "Park Street", "place-pktrm", 0, 0), platform("70061", "Alewife", "place-alfcl", 0, 0)],
+    included: [station("place-dwnxg", "Downtown Crossing"), station("place-pktrm", "Park Street"), station("place-alfcl", "Alewife"), station("place-sstat", "South Station")]
+  };
+  fake.state.paths["/stops/16538"] = () => ({ data: { type: "stop", id: "16538", attributes: { name: "Chauncy St @ Summer St", vehicle_type: 3 } } });
+  fake.state.paths["/stops/place-dwnxg"] = () => ({ data: { type: "stop", id: "place-dwnxg", attributes: { name: "Downtown Crossing" } } });
+  fake.state.paths["/routes"] = (q) => q.get("filter[stop]") === "place-dwnxg" ? { data: [
+    { type: "route", id: "Red", attributes: { type: 1, short_name: "", long_name: "Red Line", color: "DA291C", text_color: "FFFFFF", direction_destinations: ["Ashmont/Braintree", "Alewife"], direction_names: ["South", "North"] } },
+    { type: "route", id: "Orange", attributes: { type: 1, short_name: "", long_name: "Orange Line", color: "ED8B00", text_color: "FFFFFF", direction_destinations: ["Forest Hills", "Oak Grove"] } },
+    { type: "route", id: "CR-Foxboro", attributes: { type: 2, short_name: "", long_name: "Foxboro", color: "80276C", text_color: "FFFFFF", direction_destinations: ["Foxboro", "South Station"] } },
+    { type: "route", id: "39", attributes: { type: 3, short_name: "39", long_name: "Forest Hills - Back Bay", color: "FFC72C", text_color: "000000", direction_destinations: null, direction_names: ["Outbound", "Inbound"] } }
+  ] } : { data: [] };
+}
+
+await check("near me: platforms grouped into their station, bus stops apart, nearest first; the place rounded to about 100 m", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  const r = await mbta.nearby(env, "42.35554321", "-71.06034567", T0);
+  eq(r.places.map((p) => [p.id, p.name, p.kind]), [["place-dwnxg", "Downtown Crossing", "station"], ["place-pktrm", "Park Street", "station"], ["16538", "Chauncy St @ Summer St", "stop"]]);
+  eq(r.places.map((p) => p.distance), [51, 202, 237], "meters from the rounded place");
+  eq(r.places[2].detail, "Bus stop 16538");
+  eq([fake.log[0].query["filter[latitude]"], fake.log[0].query["filter[longitude]"]], ["42.356", "-71.06"], "only rounded coordinates leave the server");
+  eq(JSON.stringify([...env.DB.rows]).includes("42.35"), false, "the place is not stored");
+});
+
+await check("near me: outside the MBTA area is refused without asking the MBTA", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  let kind = null;
+  await mbta.nearby(env, "40.7128", "-74.0060", T0).catch((e) => { kind = e.kind; });
+  await mbta.nearby(env, "nope", "1", T0).catch(() => {});
+  eq([kind, fake.log.length], ["outside", 0]);
+});
+
+await check("find: a station by the start of each word; the station list fetched once a day", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  eq((await mbta.find(env, "park st", T0)).places.map((p) => p.id), ["place-pktrm"]);
+  eq((await mbta.find(env, "  STATION south ", T0 + S)).places.map((p) => p.name), ["South Station"]);
+  eq((await mbta.find(env, "downtown x", T0 + 2 * S)).places, []);
+  eq((await mbta.find(env, "Alewife", T0 + 3 * S)).places[0].kind, "station");
+  eq(fake.log.length, 1, "one request for the station list");
+  await mbta.find(env, "park", T0 + 25 * 3600 * S);
+  eq(fake.log.length, 2, "fetched again after a day");
+});
+
+await check("find: a bus stop by the number on its sign; an unknown number finds nothing", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  eq((await mbta.find(env, "16538", T0)).places, [{ id: "16538", name: "Chauncy St @ Summer St", kind: "stop", detail: "Bus stop 16538", distance: null }]);
+  eq((await mbta.find(env, "99999", T0)).places, []);
+});
+
+await check("a stop's lines: subway, light rail and bus only, with where each direction goes", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  const s = await mbta.stopLines(env, "place-dwnxg", T0);
+  eq(s.name, "Downtown Crossing");
+  eq(s.routes.map((r) => [r.id, r.badge, r.name, r.directions]), [
+    ["Red", "RED", "Red Line", ["Ashmont/Braintree", "Alewife"]], ["Orange", "OR", "Orange Line", ["Forest Hills", "Oak Grove"]],
+    ["39", "39", "Bus 39: Forest Hills - Back Bay", ["Outbound", "Inbound"]]]);
+  eq(await mbta.stopLines(env, "70999", T0), null, "no such stop");
+  let kind = null;
+  await mbta.stopLines(env, "bad id!", T0).catch((e) => { kind = e.kind; });
+  eq(kind, "bad");
+});
+
+await check("finding stops waits too while the MBTA asks us to (429)", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  fake.state.status = 429;
+  let kind = null;
+  await mbta.find(env, "16538", T0).catch((e) => { kind = e.kind; });
+  fake.state.status = 200;
+  await mbta.find(env, "16538", T0 + 30 * S).catch((e) => { kind = kind + "," + e.kind; });
+  eq([kind, fake.log.length], ["busy,busy", 1]);
+});
+
+await check("phone: full destinations and stop names; the board gets the font's version", async () => {
+  const env = env0();
+  globalThis.fetch = fakeMbta();
+  globalThis.fetch.state.body = answer([{ route: "Red", arr: T0 + 60 * S, dep: T0 + 70 * S, headsign: "Ashmont – Café" }]);
+  await mbta.poll(env, DTX, T0);
+  const p = await mbta.forPhone(env, DTX, T0);
+  eq([p.arrivals[0].headsign, p.arrivals[0].stop, p.arrivals[0].in], ["Ashmont – Café", "Downtown Crossing", 60]);
+  eq((await mbta.forBoard(env, DTX, T0)).arrivals[0].headsign, "Ashmont - Cafe");
+  eq((await mbta.forPhone(env, [{ id: "1234" }], T0)).arrivals, [], "other stops");
 });
 
 console.log(count + " MBTA rules: " + (failures ? failures + " FAILED" : "all passed"));

@@ -310,7 +310,7 @@ Still open:
   pixels and 5-bit color is not mentioned. Spotify answered quickly about the text attribution;
   the owner may want to ask the same about the cover.
 
-## Feature 4: MBTA next arrivals (planned 2026-12-16; steps 1 and 2 built)
+## Feature 4: MBTA next arrivals (planned 2026-12-16; all three steps built)
 
 Owner's choices (2026-12-16):
 - Plan for subway and bus stops (which ones is not known yet; he picks them on the phone).
@@ -400,6 +400,28 @@ Steps:
    for its location once, or he types an address or a stop name), pick the lines and directions
    at each, see the next arrivals in full; Transit on the Board tab's switch; MassDOT credit and
    a link to mbta.com.
+   Built 2026-12-16: a fifth tab, Transit (like Spotify's own tab). "Your stops" (up to 3, each
+   with Change); "Add a stop": "Find stops near me" (the phone's location, rounded to about
+   100 m on the phone and again on the server, never stored; stations group their platforms,
+   nearest first, at most 15 within about half a kilometer; outside the MBTA area is refused
+   without asking the MBTA), or one box for a subway station name (every word typed must start a
+   word of the name; the MBTA has no name search, so the station list is kept a day in D1
+   `mbta_stations`) or a bus stop number (on every MBTA bus stop sign). A card for the stop: its
+   subway, light rail and bus lines as switches (all on = no filter, so new lines are included),
+   and Both directions or one, named by where the chosen lines go ("Toward Alewife"); Remove
+   when changing. "Next arrivals" in full (destination, stop, minutes, the same rules as the
+   board), counting down, refreshed every 30 s. Transit is now on the Board tab's switch (five
+   choices with Spotify; fits at 375 px). MassDOT credit, link to mbta.com, "not made or endorsed
+   by the MBTA or MassDOT", and the location note. Routes `GET /s/<token>/api/mbta/near`,
+   `/find`, `/stop` (120 an hour, D1 `mbta_lookup_count`; nothing stored). An arrival must belong
+   to one of his stops or its station (a fallback that credited everything to a single stop was
+   found on the phone and removed). Test: `test_mbta.mjs` now 25 rules. Checked at 375 px against
+   a fake MBTA: near me, search by name and number, the card with keyboard, Escape, Change keeps
+   the choices, Remove moves focus to the heading, Transit on the Board tab. Checked on production
+   against the real MBTA (2026-12-16): near Downtown Crossing gave 15 places (the station at 13 m,
+   then bus stops and Park Street), "park st" found Park Street, "harvard" found Harvard and
+   Harvard Avenue, bus stop 16538 found Chauncy St @ Summer St, Park Street's lines were Red and
+   Green B to E with their destinations, and New York was refused as outside the MBTA area.
 
 Still open:
 - Fewer than 6 arrivals coming (one quiet bus stop): blank rows, or larger rows.
