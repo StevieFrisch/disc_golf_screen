@@ -49,6 +49,15 @@
  * matches several towns asks for the town. The address and its place are not stored, and only the
  * place rounded to about 100 m goes to the MBTA.
  *
+ * One train (settings.transit.one = { on, key, view }): instead of his rows, the board follows one
+ * direction he follows (key "stop|route|dir"; not followed: his first) with a fun view: "strip" (the
+ * line as a strip of 7 stations with its trains moving along it) or "platform" (a train pulling
+ * into his platform). Then each reading also asks where that direction's trains are:
+ *   /vehicles?filter[route]=..&filter[direction_id]=..   (one more request per reading, D1 "mbta_trains")
+ * and, once a day, the order of its stations (D1 "mbta_line"):
+ *   /route_patterns?filter[route]=..&filter[direction_id]=..&filter[stop]=..&include=representative_trip.stops
+ * A train between two stations is placed by projecting its position on the line between them.
+ *
  * Local testing only (needs DEV=1): MBTA_API_BASE points at a fake MBTA.
  */
 import { getValue, putValue } from "./store.js";
@@ -61,6 +70,10 @@ export const NEXT_PER_ROW = 3;           // departures sent per row, so the boar
 export const FRESH_MS = 20 * 1000;       // a check-in reads the MBTA again when the reading is this old
 export const CHECKIN_SECONDS = 20;       // how often the board checks in while it shows Transit
 export const ORDERS = ["fixed", "soonest"];
+export const VIEWS = ["strip", "platform"];  // one-train views: the line with its trains, or the platform
+const LINE_MS = 24 * 60 * 60 * 1000;     // a line's stations are read again after a day
+const WINDOW = 7;                         // stations on the line strip
+const BEFORE = 4;                         // of which at most this many come before his stop
 const STALE_MS = 10 * 60 * 1000;         // a reading older than this is not shown
 const SCHED_MS = 10 * 60 * 1000;
 const SCHED_WINDOW_H = 3;
@@ -119,6 +132,14 @@ export function allDirs(follow) {
 }
 
 export function cleanOrder(v) { return ORDERS.includes(v) ? v : "fixed"; }
+
+/* The one-train choice, cleaned against his (cleaned) rows: a direction he follows, else his first. */
+export function cleanOne(v, follow) {
+  v = v && typeof v === "object" ? v : {};
+  const keys = allDirs(follow).map(keyOf);
+  return { on: v.on === true && keys.length > 0, key: keys.includes(v.key) ? v.key : keys[0] || null, view: VIEWS.includes(v.view) ? v.view : "strip" };
+}
+const oneDir = (follow, one) => (one && one.on ? allDirs(cleanFollow(follow)).find((d) => keyOf(d) === one.key) || null : null);
 
 const keyOf = (f) => f.stop + "|" + f.route + "|" + f.dir;
 function followKey(follow) { return [...new Set(allDirs(follow).map(keyOf))].sort().join(","); }
@@ -190,7 +211,7 @@ export function mapPredictions(body, follow, now) {
     const boarding = !bus && va.current_status === "STOPPED_AT" && vStop !== null && vStop === stopId &&
       (t.at - now <= 90 * 1000 || (t.arr !== null && t.arr < now && t.dep > now));
     const head = (trip && trip.attributes && trip.attributes.headsign) || f.to || route.id;
-    out.push({ f: keyOf(f), at: t.at, dep: t.dep, headsign: forFont(head), fullHead: String(head).slice(0, 80), boarding, live: true });
+    out.push({ f: keyOf(f), at: t.at, dep: t.dep, headsign: forFont(head), fullHead: String(head).slice(0, 80), boarding, live: true, v: vehicle ? vehicle.id : null });
   }
   out.sort((x, y) => x.at - y.at || x.f.localeCompare(y.f));
   return out;
@@ -297,8 +318,55 @@ async function pollSchedules(env, follow, key, now) {
   return reading;
 }
 
+/* The stations of one direction, in order (its most typical pattern through his stop), read once a day. */
+export function mapLine(body, d) {
+  const inc = new Map();
+  for (const x of (body && body.included) || []) inc.set(x.type + ":" + x.id, x);
+  const pats = ((body && body.data) || []).slice().sort((a, b) => ((a.attributes || {}).typicality || 9) - ((b.attributes || {}).typicality || 9));
+  for (const p of pats) {
+    const tr = p.relationships && p.relationships.representative_trip && p.relationships.representative_trip.data;
+    const trip = tr ? inc.get("trip:" + tr.id) : null;
+    const ss = trip && trip.relationships && trip.relationships.stops && trip.relationships.stops.data;
+    if (!ss || !ss.length) continue;
+    const stops = ss.map((s) => {
+      const x = inc.get("stop:" + s.id) || { attributes: {}, relationships: {} };
+      const a = x.attributes || {}, par = x.relationships && x.relationships.parent_station && x.relationships.parent_station.data;
+      return { id: s.id, parent: par ? par.id : null, name: String(a.name || s.id), lat: Number(a.latitude), lon: Number(a.longitude) };
+    });
+    if (stops.some((s) => s.id === d.stop || s.parent === d.stop)) return stops;
+  }
+  return [];
+}
+
+/* Where that direction's trains are: { id, stop, status, lat, lon }. */
+export function mapTrains(body) {
+  return ((body && body.data) || []).map((v) => {
+    const a = v.attributes || {}, s = v.relationships && v.relationships.stop && v.relationships.stop.data;
+    return { id: v.id, stop: s ? s.id : null, status: a.current_status || "", lat: Number(a.latitude), lon: Number(a.longitude) };
+  }).filter((t) => t.stop);
+}
+
+async function pollOne(env, d, now) {
+  const k = keyOf(d);
+  let line = await getValue(env, "mbta_line");
+  if (!line || line.key !== k || !(now - line.at >= 0 && now - line.at < LINE_MS)) {
+    const q = new URLSearchParams({ "filter[route]": d.route, "filter[direction_id]": String(d.dir), "filter[stop]": d.stop,
+      include: "representative_trip.stops", "fields[route_pattern]": "typicality", "fields[trip]": "headsign", "fields[stop]": "name,latitude,longitude" });
+    const res = await fetch(base(env) + "/route_patterns?" + q.toString(), { headers: headersFor(env) });
+    if (res.status === 429) { await rateLimited(env, res, now); throw new Error("MBTA asked to wait (429)"); }
+    if (!res.ok) throw new Error("MBTA line answered " + res.status);
+    line = { key: k, at: now, stops: mapLine(await res.json(), d) };
+    await putValue(env, "mbta_line", line);
+  }
+  const q = new URLSearchParams({ "filter[route]": d.route, "filter[direction_id]": String(d.dir), "fields[vehicle]": "current_status,latitude,longitude" });
+  const res = await fetch(base(env) + "/vehicles?" + q.toString(), { headers: headersFor(env) });
+  if (res.status === 429) { await rateLimited(env, res, now); throw new Error("MBTA asked to wait (429)"); }
+  if (!res.ok) throw new Error("MBTA trains answered " + res.status);
+  await putValue(env, "mbta_trains", { key: k, at: now, list: mapTrains(await res.json()) });
+}
+
 /* Read the predictions for what he follows now (unless the MBTA asked us to wait), and the timetable when it is due. */
-export async function poll(env, follow, now = Date.now()) {
+export async function poll(env, follow, now = Date.now(), one = null) {
   follow = cleanFollow(follow);
   const key = followKey(follow);
   const saved = await getValue(env, "mbta_now");
@@ -326,23 +394,25 @@ export async function poll(env, follow, now = Date.now()) {
   await putValue(env, "mbta_now", reading);
   if (backoff) await putValue(env, "mbta_backoff", null);
   await pollSchedules(env, follow, key, now).catch((err) => console.warn("mbta timetable failed:", err.message));
+  const d = oneDir(follow, one);
+  if (d) await pollOne(env, d, now).catch((err) => console.warn("mbta trains failed:", err.message));
   return reading;
 }
 
 /* A check-in's or the mirror's reading: the saved one while it is fresh, else a new one (shared). */
-export async function pollIfOld(env, follow, now = Date.now(), olderThan = FRESH_MS) {
+export async function pollIfOld(env, follow, now = Date.now(), olderThan = FRESH_MS, one = null) {
   const saved = await getValue(env, "mbta_now");
   if (saved && saved.key === followKey(cleanFollow(follow)) && now - saved.at >= 0 && now - saved.at < olderThan) return saved;
-  return poll(env, follow, now);
+  return poll(env, follow, now, one);
 }
 
 /*
  * His rows, in his order: each row's next NEXT_PER_ROW departures across its directions. A
  * direction gives its live predictions, or the timetable when it has no prediction at all.
  */
-async function rows(env, follow, now) {
+async function rows(env, follow, now, keyFollow = null) {
   follow = cleanFollow(follow);
-  const key = followKey(follow);
+  const key = followKey(keyFollow || follow);
   const saved = await getValue(env, "mbta_now");
   const fresh = saved && saved.key === key && now - saved.at < STALE_MS;
   const sched = await getValue(env, "mbta_sched");
@@ -378,6 +448,66 @@ export async function forBoard(env, follow, order, now = Date.now()) {
     order: cleanOrder(order), readAt: r.readAt,
     rows: r.rows.map(({ row, next }) => ({ ...lineOf(row.dirs[0]), star: row.star,
       next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...lineOf(x.d) })) }))
+  };
+}
+
+/* Three letters for a station on the strip: "Kendall/MIT" KEN, "JFK/UMass" JFK. */
+export function stationCode(name) {
+  return forFont(String(name || "")).replace(/[^A-Za-z0-9]/g, "").slice(0, 3).toUpperCase() || "?";
+}
+
+/* Where a train is on the line, in stations from the first (1.5: halfway from the second to the third); null when not on it. */
+export function trainPlace(stops, t) {
+  const k = stops.findIndex((s) => s.id === t.stop);
+  if (k < 0) return null;
+  if (t.status === "STOPPED_AT" || k === 0) return k;
+  const a = stops[k - 1], b = stops[k];
+  const dx = b.lon - a.lon, dy = b.lat - a.lat, len = dx * dx + dy * dy;
+  let f = len > 0 && Number.isFinite(t.lat) && Number.isFinite(t.lon) ? ((t.lon - a.lon) * dx + (t.lat - a.lat) * dy) / len : 0.5;
+  f = Math.min(0.95, Math.max(0.05, Number.isFinite(f) ? f : 0.5));
+  return k - 1 + f;
+}
+
+/*
+ * The one-train part of the board's reply: { view, stop, to, stations: [codes], here (its index),
+ * trains: [{ p (hundredths of a station from the first shown, may be below 0), go (seconds until it
+ * is at his stop, or null), mine (the next departure's train) }] }. The departures are the reply's
+ * single row. Without the stations (not read yet): no stations and no trains.
+ */
+async function oneFor(env, d, one, next, now) {
+  const out = { view: one.view, stop: forFont(d.stopName).toUpperCase(), to: forFont(d.to || "").toUpperCase(), stations: [], here: 0, trains: [] };
+  const k = keyOf(d);
+  const line = await getValue(env, "mbta_line");
+  if (!line || line.key !== k || !line.stops.length) return out;
+  const stops = line.stops, here = stops.findIndex((s) => s.id === d.stop || s.parent === d.stop);
+  if (here < 0) return out;
+  const start = Math.max(0, Math.min(here - BEFORE, stops.length - WINDOW)), end = Math.min(stops.length, start + WINDOW);
+  out.stations = stops.slice(start, end).map((s) => stationCode(s.name));
+  out.here = here - start;
+  out.more = { before: start > 0, after: end < stops.length };
+  const tr = await getValue(env, "mbta_trains");
+  if (!tr || tr.key !== k || !(now - tr.at >= 0 && now - tr.at < STALE_MS)) return out;
+  const first = next.find((x) => x.live && x.v);
+  for (const t of tr.list) {
+    const at = trainPlace(stops, t);
+    if (at === null || at < start - 1.5 || at > end - 0.5) continue;
+    const pred = t.id ? next.find((x) => x.live && x.v === t.id) : null;
+    out.trains.push({ p: Math.round((at - start) * 100), go: pred && at < here ? Math.max(0, secs(pred.at, now)) : null, mine: Boolean(first && first.v === t.id) });
+  }
+  out.trains.sort((a, b) => a.p - b.p);
+  return out;
+}
+
+/* The board's reply in one-train mode: his chosen direction as the single row, plus the view's part. */
+export async function forBoardOne(env, follow, one, now = Date.now()) {
+  const d = oneDir(follow, one);
+  if (!d) return null;
+  const r = await rows(env, [{ star: false, dirs: [d] }], now, cleanFollow(follow));
+  const next = r.rows[0].next;
+  return {
+    order: "fixed", readAt: r.readAt,
+    rows: [{ ...lineOf(d), star: false, next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...lineOf(x.d) })) }],
+    one: await oneFor(env, d, one, next, now)
   };
 }
 

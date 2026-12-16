@@ -12,7 +12,7 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES } from "./phases.js";
-import { cleanFollow, cleanOrder } from "./mbta.js";
+import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -76,7 +76,7 @@ export function defaultSettings(roster) {
     lifeColor: "red",
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
-    transit: { follow: [], order: "fixed", two: false, liveIcon: true },
+    transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip" } },
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -161,6 +161,7 @@ export function cleanSettings(input, current) {
   out.transit = { follow: cleanFollow("follow" in ti ? ti.follow : t.follow), order: cleanOrder("order" in ti ? ti.order : t.order),
     two: "two" in ti ? ti.two === true : t.two === true,
     liveIcon: "liveIcon" in ti ? ti.liveIcon !== false : t.liveIcon !== false };
+  out.transit.one = cleanOne({ ...(t.one || {}), ...(ti.one && typeof ti.one === "object" ? ti.one : {}) }, out.transit.follow);
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);

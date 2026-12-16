@@ -619,6 +619,31 @@
 
     <!-- ================= Transit ================= -->
     <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
+      <section aria-labelledby="tr-mode-title" id="tr-mode-section" hidden>
+        <h2 id="tr-mode-title">What the board shows</h2>
+        <fieldset>
+          <legend class="sr-legend">What the board shows</legend>
+          <div class="segmented" id="tr-mode">
+            <label><input type="radio" name="tr-mode" value="rows" aria-describedby="tr-mode-note">All rows</label>
+            <label><input type="radio" name="tr-mode" value="one" aria-describedby="tr-mode-note">One train</label>
+          </div>
+        </fieldset>
+        <div id="tr-one" hidden>
+          <fieldset>
+            <legend class="sr-legend">Which direction to follow</legend>
+            <div class="group options" id="tr-one-pick" style="margin-top: 12px"></div>
+          </fieldset>
+          <fieldset>
+            <legend class="sr-legend">How it looks</legend>
+            <div class="segmented" id="tr-view" style="margin-top: 12px">
+              <label><input type="radio" name="tr-view" value="strip" aria-describedby="tr-mode-note">Line</label>
+              <label><input type="radio" name="tr-view" value="platform" aria-describedby="tr-mode-note">Platform</label>
+            </div>
+          </fieldset>
+        </div>
+        <p class="foot" id="tr-mode-note"></p>
+      </section>
+
       <section aria-labelledby="tr-follow-title">
         <div class="section-head">
           <h2 id="tr-follow-title" tabindex="-1">Following</h2>
@@ -628,7 +653,7 @@
         <p class="foot" id="tr-follow-note"></p>
       </section>
 
-      <section aria-labelledby="tr-order-title">
+      <section aria-labelledby="tr-order-title" id="tr-rows-section">
         <h2 id="tr-order-title">On the board</h2>
         <fieldset>
           <legend class="sr-legend">Row order on the board</legend>
@@ -1722,6 +1747,7 @@
           ? "Drag a row by its handle to move it. Drop it onto another row to combine them: the board row then shows whichever leaves next. With a keyboard: arrow keys on the handle move a row; Shift and an arrow combine it with the row above or below."
           : n + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " + MAX_STARS + ") get a row first, then the soonest of the rest.";
 
+        renderOne(list);
         $("tr-two").checked = Boolean(data.settings.transit && data.settings.transit.two);
         $("tr-icon").checked = !(data.settings.transit && data.settings.transit.liveIcon === false);
         $("tr-live-note").hidden = !$("tr-icon").checked;
@@ -1830,6 +1856,55 @@
 
       $("tr-two").addEventListener("change", function () { save({ transit: { two: this.checked } }); });
       $("tr-icon").addEventListener("change", function () { save({ transit: { liveIcon: this.checked } }); });
+
+      /* One train: which of his directions, and the view (Line or Platform). */
+      function renderOne(list) {
+        var one = (data.settings.transit && data.settings.transit.one) || { on: false, key: null, view: "strip" };
+        var on = Boolean(one.on && list.length);
+        $("tr-mode-section").hidden = !list.length;
+        $("tr-rows-section").hidden = on;
+        $("tr-one").hidden = !on;
+        $("tr-mode").querySelectorAll("input").forEach(function (x) { x.checked = x.value === (on ? "one" : "rows"); });
+        $("tr-view").querySelectorAll("input").forEach(function (x) { x.checked = x.value === one.view; });
+        var box = $("tr-one-pick");
+        box.textContent = "";
+        list.forEach(function (r) {
+          r.dirs.forEach(function (d) {
+            var label = el("label"), input = el("input");
+            input.type = "radio";
+            input.name = "tr-one";
+            input.value = dirKey(d);
+            input.checked = input.value === one.key;
+            label.appendChild(input);
+            label.appendChild(document.createTextNode(" "));
+            var span = el("span"), strong = el("strong");
+            strong.appendChild(badgeEl(d));
+            strong.appendChild(document.createTextNode(" " + (d.to ? "to " + d.to : "")));
+            span.appendChild(strong);
+            span.appendChild(el("span", null, d.stopName));
+            label.appendChild(span);
+            box.appendChild(label);
+          });
+        });
+        $("tr-mode-note").textContent = !on ? "One row for each row you follow below, up to 6 at a time."
+          : one.view === "platform" ? "Your platform: a train pulls in as it arrives, opens its doors while it boards, and pulls out again. The next times are on the wall."
+          : "The line around your stop, with its trains moving along it (the next one lit), and the next departures underneath.";
+      }
+      function saveOne(part, focusSel) {
+        save({ transit: { one: part } }).then(function () {
+          var x = document.querySelector(focusSel);
+          if (x) x.focus();
+        });
+      }
+      $("tr-mode").addEventListener("change", function (e) {
+        if (e.target.checked) saveOne({ on: e.target.value === "one" }, "#tr-mode input:checked");
+      });
+      $("tr-view").addEventListener("change", function (e) {
+        if (e.target.checked) saveOne({ view: e.target.value }, "#tr-view input:checked");
+      });
+      $("tr-one-pick").addEventListener("change", function (e) {
+        if (e.target.checked) saveOne({ key: e.target.value }, "#tr-one-pick input:checked");
+      });
 
       $("tr-order").addEventListener("change", function (e) {
         if (e.target.checked) save({ transit: { order: e.target.value } }).then(function () {

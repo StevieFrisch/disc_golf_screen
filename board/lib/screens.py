@@ -1069,7 +1069,206 @@ def draw_transit_row(fb, i, row):
     fb.draw_text(fb.fit(row["headsign"], end - 4 - 18), 18, y + 1, TRANSIT["head"])
 
 
+# One train (port of the one-train part of js/screens.js; pixel map there).
+ONE = {"body": (170, 172, 182), "roof": (120, 122, 130), "win": (24, 30, 44), "door": (140, 142, 150), "gap": (8, 8, 10),
+       "wheel": (50, 50, 55), "lamp": (255, 235, 170), "band": (16, 16, 20), "tile": (36, 36, 42), "edge": (45, 40, 35),
+       "floor": (58, 58, 62), "light": (235, 235, 235), "trainWin": (30, 30, 40), "tail": (255, 230, 180)}
+
+
+def _num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def one_next(transit, elapsed_ms):
+    """The single row's departures that have not left, as (departure, label)."""
+    rows = transit.get("rows") or []
+    if not rows:
+        return []
+    r = rows[0]
+    out = []
+    for n in r.get("next") or []:
+        label = transit_label({"in": n.get("in", 0), "out": n.get("out", 0), "boarding": n.get("boarding"),
+                               "bus": n["bus"] if "bus" in n else r.get("bus")}, elapsed_ms)
+        if label is not None:
+            out.append((n, label))
+    return out
+
+
+def one_color(x):
+    return TRANSIT["soon"] if x[1] in SOON_LABELS else TRANSIT["live"] if x[0].get("live") is True else TRANSIT["sched"]
+
+
+def one_big(label):
+    return "BOARDING" if label == "BRD" else "ARRIVING" if label == "ARR" else label
+
+
+def one_then(lst):
+    if not lst:
+        return ""
+    last = lst[-1][1]
+    parts = []
+    for i, x in enumerate(lst):
+        l = x[1]
+        parts.append(l[:-4] if i < len(lst) - 1 and l.endswith(" MIN") and last.endswith(" MIN") else l)
+    return "THEN " + ", ".join(parts)
+
+
+def one_train_at(t, here, elapsed_ms):
+    goal = here * 100
+    p = t.get("p") if _num(t.get("p")) else 0
+    go = t.get("go")
+    if not _num(go) or p >= goal:
+        return p
+    ms = go * 1000
+    if ms <= 0 or elapsed_ms >= ms:
+        return goal
+    if elapsed_ms <= 0:
+        return p
+    return p + (goal - p) * elapsed_ms // ms
+
+
+def transit_one_state(transit, elapsed_ms):
+    """What the one-train screen shows now, as a tuple: the board redraws only when it changes."""
+    one = transit.get("one") or {}
+    lst = one_next(transit, elapsed_ms)
+    labels = tuple(x[1] + ("+" if x[0].get("live") is True else "") for x in lst[:3])
+    if one.get("view") != "platform":
+        here = one.get("here") or 0
+        return ("strip", labels, tuple(one_train_at(t, here, elapsed_ms) for t in (one.get("trains") or [])))
+    train, opened, glow = None, False, 0
+    rows = transit.get("rows") or []
+    for n in (rows[0].get("next") or []) if rows else []:
+        gone = elapsed_ms - n.get("out", 0) * 1000
+        if 0 <= gone < 6000:
+            train = 70 + 160 * gone * gone // 36000000
+            break
+    if train is None and lst:
+        come = lst[0][0].get("in", 0) * 1000 - elapsed_ms
+        if lst[0][0].get("boarding") is True or come <= 0:
+            train, opened = 70, True
+        elif come <= 30000:
+            q = 30000 - come
+            train = -60 + 130 * q * (60000 - q) // 900000000
+        elif come <= 90000:
+            glow = (90000 - come) * 6 // 90000 + 1
+    return ("platform", labels, train, opened, glow)
+
+
+def _one_car(fb, x, y, col, opened, front):
+    fb.fill_rect(x, y, 46, 17, ONE["body"])
+    fb.fill_rect(x, y, 46, 1, ONE["roof"])
+    fb.fill_rect(x, y + 11, 46, 2, col)
+    for w in (3, 15, 27, 39):
+        fb.fill_rect(x + w, y + 3, 5, 5, ONE["win"])
+    for d in (10, 34):
+        if opened:
+            fb.fill_rect(x + d, y + 2, 4, 15, ONE["gap"])
+        else:
+            fb.fill_rect(x + d, y + 2, 4, 15, ONE["door"])
+            fb.fill_rect(x + d + 1, y + 3, 2, 4, ONE["win"])
+    if front:
+        fb.fill_rect(x + 46, y + 2, 3, 15, ONE["body"])
+        fb.fill_rect(x + 46, y + 3, 2, 5, ONE["win"])
+        fb.fill_rect(x + 46, y + 11, 3, 2, col)
+        fb.set_pixel(x + 48, y + 14, ONE["lamp"])
+        fb.fill_rect(x + 49, y + 4, 1, 13, ONE["body"])
+    fb.fill_rect(x + 4, y + 17, 6, 2, ONE["wheel"])
+    fb.fill_rect(x + 36, y + 17, 6, 2, ONE["wheel"])
+
+
+def _one_strip(fb, transit, elapsed_ms, st):
+    one = transit.get("one") or {}
+    r = transit["rows"][0]
+    col = r.get("color") or (120, 120, 120)
+    lst = one_next(transit, elapsed_ms)
+    b = str(r.get("badge") or "?")[:3]
+    fb.fill_rect(0, 0, 15, 7, col)
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, 1, r.get("textColor") or (255, 255, 255))
+    fb.draw_text(fb.fit("TO " + (one.get("to") or ""), fb.width - 2 - 18), 18, 1, TRANSIT["sched"])
+    codes = one.get("stations") or []
+    n = len(codes)
+    here = one.get("here") or 0
+    if n:
+        sp = min(19, 114 // (n - 1)) if n > 1 else 0
+        x0 = 6
+        last = x0 + (n - 1) * sp
+        more = one.get("more") or {}
+        if more.get("before"):
+            fb.fill_rect(0, 30, x0, 2, scale(col, 0.4))
+        fb.fill_rect(x0, 30, last - x0 + 1, 2, col)
+        if more.get("after"):
+            fb.fill_rect(last + 1, 30, fb.width - last - 1, 2, scale(col, 0.4))
+        for i in range(n):
+            x = x0 + i * sp
+            if i == here:
+                fb.fill_rect(x - 2, 28, 5, 6, (255, 255, 255))
+                fb.fill_rect(x - 1, 29, 3, 4, col)
+            else:
+                fb.fill_rect(x - 1, 29, 3, 4, ONE["light"])
+            fb.draw_text(str(codes[i])[:3], x - 5, 37, (255, 255, 255) if i == here else TRANSIT["sched"])
+        trains = one.get("trains") or []
+        for k in range(len(trains)):
+            tx = x0 + st[2][k] * sp // 100 - 4
+            mine = trains[k].get("mine") is True
+            fb.fill_rect(tx, 23, 8, 4, col if mine else scale(col, 0.55))
+            for w in (1, 3, 5):
+                fb.set_pixel(tx + w, 24, ONE["trainWin"])
+            fb.set_pixel(tx + 7, 25, TRANSIT["soon"] if mine else ONE["tail"])
+    if lst:
+        big = one_big(lst[0][1])
+        draw_scaled(fb, big, 2, 46, one_color(lst[0]), 2)
+        left = 2 + scaled_width(fb, big, 2) + 4
+        fb.draw_text_right(fb.fit(one_then(lst[1:3]), fb.width - 2 - left), fb.width - 3, 52, TRANSIT["sched"])
+
+
+def _one_platform(fb, transit, elapsed_ms, st):
+    one = transit.get("one") or {}
+    r = transit["rows"][0]
+    col = r.get("color") or (120, 120, 120)
+    lst = one_next(transit, elapsed_ms)
+    _, _, train, opened, glow = st
+    fb.fill_rect(0, 0, fb.width, 11, ONE["band"])
+    fb.fill_rect(0, 11, fb.width, 1, col)
+    name = fb.fit(one.get("stop") or "", 60)
+    fb.draw_text(name, 3, 3, (255, 255, 255))
+    nw = fb.text_width(name)
+    fb.draw_text_right(fb.fit("TO " + (one.get("to") or ""), fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT["sched"])
+    row = 0
+    while 14 + row * 6 < 46:
+        for x in range(0 if row % 2 else 4, fb.width, 8):
+            fb.fill_rect(x, 14 + row * 6, 6, 1, ONE["tile"])
+        row += 1
+    fb.fill_rect(0, 20, 10, 26, (0, 0, 0))
+    if glow:
+        for k in range(10):
+            fb.fill_rect(k, 41, 1, 3, scale(ONE["lamp"], (k + 1) * glow / 60))
+    if lst:
+        big = one_big(lst[0][1])
+        draw_scaled(fb, big, (fb.width - scaled_width(fb, big, 2)) // 2, 15, one_color(lst[0]), 2)
+    if train is not None:
+        _one_car(fb, train - 50, 27, col, opened, False)
+        _one_car(fb, train, 27, col, opened, True)
+    fb.fill_rect(0, 46, fb.width, 2, ONE["edge"])
+    fb.fill_rect(0, 50, fb.width, 14, ONE["floor"])
+    for dx in range(0, fb.width, 4):
+        fb.fill_rect(dx, 50, 2, 2, TRANSIT["soon"])
+    foot = "MIND THE GAP" if opened else one_then(lst[1:3])
+    if foot:
+        fb.draw_text_center(fb.fit(foot, fb.width - 4), 56, (204, 204, 204) if opened else (200, 200, 200))
+
+
+def draw_transit_one(fb, transit, elapsed_ms):
+    st = transit_one_state(transit, elapsed_ms)
+    if st[0] == "platform":
+        _one_platform(fb, transit, elapsed_ms, st)
+    else:
+        _one_strip(fb, transit, elapsed_ms, st)
+
+
 def draw_transit(fb, transit, elapsed_ms, clock):
+    if transit and transit.get("one") and transit.get("rows"):
+        draw_transit_one(fb, transit, elapsed_ms)
+        return
     rows = transit_rows(transit, elapsed_ms)
     draw_transit_band(fb, clock)
     for i in range(TRANSIT_ROWS):

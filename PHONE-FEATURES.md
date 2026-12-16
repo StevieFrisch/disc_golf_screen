@@ -495,6 +495,31 @@ Editing and combining (owner, 2026-12-16; board version 11, "py-v11" / "web-v11"
   no icon and no space kept for it, live times told apart only by their brighter white (timetable
   gray). The phone's Next departures follows it too. `test_screens.py` 2,730 screens.
 
+One train (owner, 2026-12-16; board version 12, "py-v12" / "web-v12"):
+- Sketches in `single-train-sketches.png` (A big countdown, E split-flap, B line strip, C platform,
+  D map); the owner picked B and C as the two views.
+- Phone: "What the board shows" at the top of the Transit tab: All rows / One train. One train lists
+  every direction he follows (one to pick) and the view: Line (B) or Platform (C). The "On the
+  board" switches (order, two departures, live icon) are for All rows and hide in One train.
+  Settings `transit.one` = { on, key ("stop|route|dir", a followed direction, else his first), view }.
+- Server: the board reply's `transit` has that direction as its only row plus `transit.one`
+  (stations, here, more, trains). Each reading also asks where that direction's trains are
+  (`/vehicles`, one more request, D1 `mbta_trains`); the stations in order come from its most
+  typical route pattern through his stop, once a day (D1 `mbta_line`). A train between stations is
+  placed by projecting its position between them. 7 stations, at most 4 before his.
+- Line view: the strip with his stop outlined, trains as small cars (the next one full color with an
+  amber headlight, others dimmer), a train with a prediction at his stop sliding toward it between
+  check-ins; the next time at 2x, "THEN 9, 16 MIN" after it.
+- Platform view: the stop name and "TO ..." on a dark band, the next time at 2x on a tiled wall, a
+  headlight glowing in the tunnel from 90 s out, the train pulling in over the last 30 s (slowing
+  down), doors open and "MIND THE GAP" while it boards, pulling out over 6 s after it leaves.
+- Found with real data: at Porter (two stops from Alewife) the next trains toward Ashmont/Braintree
+  are often still riding toward Alewife, so they only appear on the strip once they turn around.
+- `test_screens.py` 2,845 screens (123 one-train screens through a whole arrival, buses, odd data);
+  `test_loop.py` checks that the board redraws as the train moves and matches a full drawing;
+  `test_mbta.mjs` 36 rules. Speed on the S3 not measured: the platform redraws the whole screen
+  about 4 times a second while a train pulls in.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

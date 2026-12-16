@@ -247,6 +247,27 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   }
   tcase("icon asked for", { ...busy, liveIcon: true }, 0, "7:42 AM");
   tcase("no icon, combined", { ...combined, liveIcon: false }, 0, "9:00 AM");
+  /* One train: the line strip and the platform, through a whole arrival. */
+  const oneBase = { stop: "PORTER", to: "ASHMONT/BRAINTREE", stations: ["ALE", "DAV", "POR", "HAR", "CEN", "KEN", "CHA"], here: 2, more: { before: false, after: true } };
+  const one = (view, kind, next, trains, extra) => ({ order: "fixed", rows: [row(kind, false, next)], one: { ...oneBase, view, trains: trains || [], ...extra } });
+  const arrNext = [nx(40, 60, "Braintree", true), nx(400, 420, "Ashmont", true), nx(900, 920, "Braintree", false)];
+  const arrTrains = [{ p: -120, go: null, mine: false }, { p: 160, go: 40, mine: true }, { p: 437, go: null, mine: false }, { p: 600, go: 999, mine: false }];
+  for (let el = 0; el <= 70000; el += el < 25000 ? 5000 : 1000) {
+    tcase("one, strip at " + el, one("strip", RED, arrNext, arrTrains), el, "");
+    tcase("one, platform at " + el, one("platform", RED, arrNext), el, "");
+  }
+  for (const el of [0, 300000, 1000000]) tcase("one, platform waiting at " + el, one("platform", OR, [nx(130, 150, "Oak Grove", true), nx(700, 720, "Oak Grove", false)]), el, "");
+  tcase("one, platform boarding", one("platform", RED, [nx(-5, 15, "Braintree", true, { boarding: true }), nx(500, 520, "Ashmont", true)]), 0, "");
+  tcase("one, strip boarding", one("strip", RED, [nx(-5, 15, "Braintree", true, { boarding: true })], [{ p: 200, go: 0, mine: true }]), 0, "");
+  tcase("one, bus strip", one("strip", B77, [nx(300, 300, "Harvard", false), nx(4000, 4000, "Harvard", true)], [{ p: 50, go: 300, mine: true }],
+    { stations: ["MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS"], here: 6, more: { before: true, after: false }, to: "HARVARD STATION VIA MASSACHUSETTS AVE" }), 120000, "");
+  tcase("one, bus platform", one("platform", B77, [nx(20, 20, "Harvard", true)], [], { stop: "MASSACHUSETTS AVE @ PORTER RED LINE STA", to: "HARVARD" }), 0, "");
+  tcase("one, two stations", one("strip", GLB, [nx(60, 70, "Boston College", true)], [{ p: 40, go: 60, mine: true }], { stations: ["BOS", "SOU"], here: 1, more: {} }), 30000, "");
+  tcase("one, one station", one("strip", GLB, [nx(60, 70, "x", true)], [], { stations: ["BOS"], here: 0 }), 0, "");
+  tcase("one, no stations yet", one("strip", CR, [nx(3000, 3000, "Wachusett", false)], [], { stations: [], here: 0, more: null }), 0, "");
+  tcase("one, odd trains", one("strip", RED, arrNext, [{ p: "x", go: "y" }, { go: 10 }, { p: 99999, go: null, mine: true }, { p: -400, go: 5, mine: false }]), 2000, "");
+  tcase("one, nothing left", one("platform", RED, [nx(-100, -50, "Braintree", true)]), 0, "");
+  tcase("one, no row", { order: "fixed", rows: [], one: { ...oneBase, view: "platform" } }, 0, "1:00 PM");
   tcase("odd data", odd, 0, "12:05 PM");
   tcase("odd data, later", odd, 21000, "");
   tcase("odd data, soonest", { ...odd, order: "soonest" }, 0, "");

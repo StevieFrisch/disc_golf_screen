@@ -904,7 +904,186 @@ var Screens = (function () {
     fb.drawText(fb.fit(row.headsign, end - 4 - 18), 18, y + 1, TRANSIT.head);
   }
 
+  /*
+   * One train (transit.one, phone "One train"): one direction he follows, as its single row, with a fun view.
+   * transit.one = { view: "strip" | "platform", stop, to, stations: [3-letter codes], here (index of
+   * his stop), more: { before, after }, trains: [{ p (hundredths of a station from the first shown),
+   * go (seconds until it is at his stop, or null), mine (the next departure's train) }] }.
+   * Departures: the row's, labels as in the rows ("ARR" and "BRD" spelled out: "ARRIVING", "BOARDING").
+   * Strip pixel map:
+   *   y 0-6    badge x 0-14 as in the rows, "TO <where>" gray at x 18
+   *   y 23-26  trains, 8 x 4 at x0 + p * sp / 100 - 4 (whole pixels, rounded down): the line's color,
+   *            dimmer (55%) for others; windows at x + 1, 3, 5, y 24; headlight x + 7, y 25 (amber: the next train)
+   *            a train with go moves toward his stop, reaching it go seconds after the reply
+   *   y 29-32  stations at x0 = 6, sp = 19 apart (less when more than 7): 3 x 4 light dots, his stop
+   *            5 x 6 white with the line color inside; the line (2 px, y 30-31) between them, dimmer
+   *            toward the edge when the line goes on
+   *   y 37     codes, 3 letters centered under each station (his white, others gray)
+   *   y 46-55  the next time at 2x at x 2 in its color; "THEN 9, 16 MIN" gray, right edge x 125, y 52
+   * Platform pixel map:
+   *   y 0-10   dark band: stop name at x 3, y 3, "TO <where>" gray right edge x 125; y 11 the line color
+   *   y 12-45  wall with faint tiles every 6 rows; tunnel x 0-9, y 20-45 (a headlight glow on y 41-43
+   *            from 90 s before the train, brighter as it comes); the next time at 2x centered at y 15
+   *   y 27-45  two cars (body, line-color stripe, windows, two doors each, front nose): pulling in over
+   *            the last 30 s (front car x from -60 to 70, slowing down), standing at 70 with open doors
+   *            while it boards or once it is due, pulling out over 6 s after it leaves (to 230, speeding up)
+   *   y 46-47  platform edge; y 50-63 platform, amber dots every 4 px on y 50-51, then at y 56
+   *            "MIND THE GAP" while the doors are open, else "THEN ..." centered
+   */
+  var ONE = { body: [170, 172, 182], roof: [120, 122, 130], win: [24, 30, 44], door: [140, 142, 150], gap: [8, 8, 10],
+    wheel: [50, 50, 55], lamp: [255, 235, 170], band: [16, 16, 20], tile: [36, 36, 42], edge: [45, 40, 35], floor: [58, 58, 62],
+    light: [235, 235, 235], trainWin: [30, 30, 40], tail: [255, 230, 180] };
+
+  /* The single row's departures that have not left, with their labels. */
+  function oneNext(transit, elapsedMs) {
+    var r = (transit.rows || [])[0], out = [];
+    if (!r) return out;
+    var next = r.next || [];
+    for (var i = 0; i < next.length; i++) {
+      var n = next[i], label = transitLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: "bus" in n ? n.bus : r.bus }, elapsedMs);
+      if (label !== null) out.push({ n: n, label: label });
+    }
+    return out;
+  }
+  function oneColor(x) { return SOON_LABELS.indexOf(x.label) !== -1 ? TRANSIT.soon : x.n.live === true ? TRANSIT.live : TRANSIT.sched; }
+  function oneBig(label) { return label === "BRD" ? "BOARDING" : label === "ARR" ? "ARRIVING" : label; }
+  /* "THEN 9, 16 MIN" for the departures after the next (MIN only on the last when both are minutes). */
+  function oneThen(list) {
+    if (!list.length) return "";
+    var last = list[list.length - 1].label, parts = [];
+    for (var i = 0; i < list.length; i++) {
+      var l = list[i].label;
+      parts.push(i < list.length - 1 && / MIN$/.test(l) && / MIN$/.test(last) ? l.slice(0, -4) : l);
+    }
+    return "THEN " + parts.join(", ");
+  }
+  /* A train's place now (hundredths of a station): one with go moves toward his stop. */
+  function oneTrainAt(t, here, elapsedMs) {
+    var goal = here * 100, p = typeof t.p === "number" ? t.p : 0;
+    if (typeof t.go !== "number" || p >= goal) return p;
+    var ms = t.go * 1000;
+    if (ms <= 0 || elapsedMs >= ms) return goal;
+    if (elapsedMs <= 0) return p;
+    return p + Math.floor((goal - p) * elapsedMs / ms);
+  }
+  function oneStations(fb, n) {
+    var sp = n > 1 ? Math.min(19, Math.floor(114 / (n - 1))) : 0;
+    return { x0: 6, sp: sp };
+  }
+
+  /* What the one-train screen shows now, as plain values: the board redraws only when these change. */
+  function transitOneState(transit, elapsedMs) {
+    var one = transit.one || {}, list = oneNext(transit, elapsedMs), st = { view: one.view === "platform" ? "platform" : "strip",
+      labels: list.slice(0, 3).map(function (x) { return x.label + (x.n.live === true ? "+" : ""); }) };
+    if (st.view === "strip") {
+      st.trains = (one.trains || []).map(function (t) { return oneTrainAt(t, one.here || 0, elapsedMs); });
+    } else {
+      st.train = null; st.open = false; st.glow = 0;
+      var r = (transit.rows || [])[0], next = (r && r.next) || [];
+      for (var i = 0; i < next.length; i++) {
+        var gone = elapsedMs - next[i].out * 1000;
+        if (gone >= 0 && gone < 6000) { st.train = 70 + Math.floor(160 * gone * gone / 36000000); break; }
+      }
+      if (st.train === null && list.length) {
+        var come = list[0].n.in * 1000 - elapsedMs;
+        if (list[0].n.boarding === true || come <= 0) { st.train = 70; st.open = true; }
+        else if (come <= 30000) { var q = 30000 - come; st.train = -60 + Math.floor(130 * q * (60000 - q) / 900000000); }
+        else if (come <= 90000) st.glow = Math.floor((90000 - come) * 6 / 90000) + 1;
+      }
+    }
+    return st;
+  }
+
+  function drawOneCar(fb, x, y, col, open, front) {
+    fb.fillRect(x, y, 46, 17, ONE.body);
+    fb.fillRect(x, y, 46, 1, ONE.roof);
+    fb.fillRect(x, y + 11, 46, 2, col);
+    for (var w = 3; w + 5 <= 46; w += 12) fb.fillRect(x + w, y + 3, 5, 5, ONE.win);
+    for (var d = 10; d <= 34; d += 24) {
+      if (open) fb.fillRect(x + d, y + 2, 4, 15, ONE.gap);
+      else { fb.fillRect(x + d, y + 2, 4, 15, ONE.door); fb.fillRect(x + d + 1, y + 3, 2, 4, ONE.win); }
+    }
+    if (front) {
+      fb.fillRect(x + 46, y + 2, 3, 15, ONE.body);
+      fb.fillRect(x + 46, y + 3, 2, 5, ONE.win);
+      fb.fillRect(x + 46, y + 11, 3, 2, col);
+      fb.setPixel(x + 48, y + 14, ONE.lamp);
+      fb.fillRect(x + 49, y + 4, 1, 13, ONE.body);
+    }
+    fb.fillRect(x + 4, y + 17, 6, 2, ONE.wheel);
+    fb.fillRect(x + 36, y + 17, 6, 2, ONE.wheel);
+  }
+
+  function drawOneStrip(fb, transit, elapsedMs, st) {
+    var one = transit.one || {}, r = transit.rows[0], col = r.color || [120, 120, 120], list = oneNext(transit, elapsedMs);
+    var b = String(r.badge || "?").slice(0, 3);
+    fb.fillRect(0, 0, 15, 7, col);
+    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), 1, r.textColor || [255, 255, 255]);
+    fb.drawText(fb.fit("TO " + (one.to || ""), fb.width - 2 - 18), 18, 1, TRANSIT.sched);
+    var codes = one.stations || [], n = codes.length, here = one.here || 0;
+    if (n) {
+      var g = oneStations(fb, n), x0 = g.x0, sp = g.sp, last = x0 + (n - 1) * sp, more = one.more || {};
+      if (more.before) fb.fillRect(0, 30, x0, 2, scale(col, 0.4));
+      fb.fillRect(x0, 30, last - x0 + 1, 2, col);
+      if (more.after) fb.fillRect(last + 1, 30, fb.width - last - 1, 2, scale(col, 0.4));
+      for (var i = 0; i < n; i++) {
+        var x = x0 + i * sp;
+        if (i === here) { fb.fillRect(x - 2, 28, 5, 6, [255, 255, 255]); fb.fillRect(x - 1, 29, 3, 4, col); }
+        else fb.fillRect(x - 1, 29, 3, 4, ONE.light);
+        fb.drawText(String(codes[i]).slice(0, 3), x - 5, 37, i === here ? [255, 255, 255] : TRANSIT.sched);
+      }
+      var trains = one.trains || [];
+      for (var k = 0; k < trains.length; k++) {
+        var tx = x0 + Math.floor(st.trains[k] * sp / 100) - 4, mine = trains[k].mine === true;
+        fb.fillRect(tx, 23, 8, 4, mine ? col : scale(col, 0.55));
+        for (var w = 1; w <= 5; w += 2) fb.setPixel(tx + w, 24, ONE.trainWin);
+        fb.setPixel(tx + 7, 25, mine ? TRANSIT.soon : ONE.tail);
+      }
+    }
+    if (list.length) {
+      var big = oneBig(list[0].label);
+      drawScaled(fb, big, 2, 46, oneColor(list[0]), 2);
+      var left = 2 + scaledWidth(fb, big, 2) + 4;
+      fb.drawTextRight(fb.fit(oneThen(list.slice(1, 3)), fb.width - 2 - left), fb.width - 3, 52, TRANSIT.sched);
+    }
+  }
+
+  function drawOnePlatform(fb, transit, elapsedMs, st) {
+    var one = transit.one || {}, r = transit.rows[0], col = r.color || [120, 120, 120], list = oneNext(transit, elapsedMs);
+    fb.fillRect(0, 0, fb.width, 11, ONE.band);
+    fb.fillRect(0, 11, fb.width, 1, col);
+    var name = fb.fit(one.stop || "", 60);
+    fb.drawText(name, 3, 3, [255, 255, 255]);
+    var nw = fb.textWidth(name);
+    fb.drawTextRight(fb.fit("TO " + (one.to || ""), fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT.sched);
+    for (var row = 0; 14 + row * 6 < 46; row++) {
+      for (var x = row % 2 ? 0 : 4; x < fb.width; x += 8) fb.fillRect(x, 14 + row * 6, 6, 1, ONE.tile);
+    }
+    fb.fillRect(0, 20, 10, 26, [0, 0, 0]);
+    if (st.glow) for (var k = 0; k < 10; k++) fb.fillRect(k, 41, 1, 3, scale(ONE.lamp, (k + 1) * st.glow / 60));
+    if (list.length) {
+      var big = oneBig(list[0].label);
+      drawScaled(fb, big, Math.floor((fb.width - scaledWidth(fb, big, 2)) / 2), 15, oneColor(list[0]), 2);
+    }
+    if (st.train !== null) {
+      drawOneCar(fb, st.train - 50, 27, col, st.open, false);
+      drawOneCar(fb, st.train, 27, col, st.open, true);
+    }
+    fb.fillRect(0, 46, fb.width, 2, ONE.edge);
+    fb.fillRect(0, 50, fb.width, 14, ONE.floor);
+    for (var dx = 0; dx < fb.width; dx += 4) fb.fillRect(dx, 50, 2, 2, TRANSIT.soon);
+    var foot = st.open ? "MIND THE GAP" : oneThen(list.slice(1, 3));
+    if (foot) fb.drawTextCenter(fb.fit(foot, fb.width - 4), 56, st.open ? [204, 204, 204] : [200, 200, 200]);
+  }
+
+  function drawTransitOne(fb, transit, elapsedMs) {
+    var st = transitOneState(transit, elapsedMs);
+    if (st.view === "platform") drawOnePlatform(fb, transit, elapsedMs, st);
+    else drawOneStrip(fb, transit, elapsedMs, st);
+  }
+
   function drawTransit(fb, transit, elapsedMs, clock) {
+    if (transit && transit.one && transit.rows && transit.rows.length) { drawTransitOne(fb, transit, elapsedMs); return; }
     var rows = transitRows(transit, elapsedMs);
     drawTransitBand(fb, clock);
     for (var i = 0; i < TRANSIT_ROWS; i++) drawTransitRow(fb, i, rows[i] || null);
@@ -912,6 +1091,7 @@ var Screens = (function () {
 
   return {
     drawTransit: drawTransit,
+    transitOneState: transitOneState,
     drawTransitBand: drawTransitBand,
     drawTransitRow: drawTransitRow,
     transitRows: transitRows,

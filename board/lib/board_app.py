@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v11"
+FIRMWARE = "py-v12"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -301,6 +301,9 @@ class Board:
             t = now if now is not None else self.transit[1]
             rows = self.transit_rows(t)
             self._transit = (rows, t - self.transit[1])
+            if self.transit[0].get("one"):
+                # One train: the whole screen again whenever a time, a train's place or the platform changes.
+                return ("transit1", screens.transit_one_state(self.transit[0], t - self.transit[1]), self.fb.brightness)
             return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"], r["live"], r["icon"], r["label2"], r["live2"], r["soon2"]) for r in rows),
                     self.clock_text(t), self.fb.brightness)
         if not self.pages and self.life is not None:
@@ -322,6 +325,13 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "transit1":
+            fb.clear()
+            screens.draw_transit(fb, self.transit[0], self._transit[1], "")
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started

@@ -208,7 +208,7 @@ async function pollTransit(env, settings, olderThan = mbta.FRESH_MS) {
   settings = settings || (await loadSettings(env));
   if (settings.state !== "transit" || !settings.transit.follow.length) return null;
   if (!displayFor(settings, new Date()).on) return null;
-  return mbta.pollIfOld(env, settings.transit.follow, Date.now(), olderThan);
+  return mbta.pollIfOld(env, settings.transit.follow, Date.now(), olderThan, settings.transit.one);
 }
 
 /* Spotify sends the phone back here after the sign-in. Only a sign-in started on the phone page is accepted. */
@@ -283,7 +283,8 @@ async function handleAdmin(request, env, url) {
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
   const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) }
-    : settings.state === "transit" ? { transit: { ...(await mbta.forBoard(env, settings.transit.follow, settings.transit.order, now.getTime())), two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false } } : {};
+    : settings.state === "transit" ? { transit: { ...((settings.transit.one.on && (await mbta.forBoardOne(env, settings.transit.follow, settings.transit.one, now.getTime())))
+      || (await mbta.forBoard(env, settings.transit.follow, settings.transit.order, now.getTime()))), two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false } } : {};
   const display = { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until };
   /* Showing Spotify: check in every few seconds, so a new song or a pause shows soon (boards from version 5). */
   if (settings.state === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
@@ -487,7 +488,7 @@ async function handleSettings(request, env, url, token) {
       /* Switched to Spotify: read what is playing now, not at the next minute. */
       if (saved.state === "spotify" && before.state !== "spotify") await pollSpotify(env, saved);
       /* Switched to Transit or followed other directions: read the departures now (not for a new order, star or combination). */
-      const dirsOf = (t) => mbta.allDirs(t.follow).map((d) => d.stop + "|" + d.route + "|" + d.dir).sort().join(",");
+      const dirsOf = (t) => mbta.allDirs(t.follow).map((d) => d.stop + "|" + d.route + "|" + d.dir).sort().join(",") + (t.one.on ? "#" + t.one.key : "");
       if (saved.state === "transit" && (before.state !== "transit" || dirsOf(saved.transit) !== dirsOf(before.transit))) {
         await pollTransit(env, saved, 0).catch((err) => console.warn("mbta failed:", err.message));
       }
