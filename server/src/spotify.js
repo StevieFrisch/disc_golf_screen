@@ -17,6 +17,11 @@
  * the board is on. Overwritten each time, never kept as a history (Spotify's rules). A 429 answer
  * stops all calls until its Retry-After has passed.
  * Sign out deletes the tokens and what was playing.
+ * A sign-in belongs to the Spotify app it was made with: each one carries a fingerprint of the
+ * app's Client ID ("app"). When the owner stores another app's values, the old sign-in ends at
+ * once (nothing is sent to Spotify) and the phone asks for a new one, whatever order he did it in.
+ * A refused Client ID or secret ("invalid_client") waits CLIENT_RETRY_MS before trying again and
+ * the phone says so; the sign-in itself is kept, since a corrected secret makes it work again.
  *
  * Local testing only (needs DEV=1): SPOTIFY_ACCOUNTS_BASE and SPOTIFY_API_BASE point at a fake Spotify.
  */
@@ -30,6 +35,37 @@ export const SIGNIN_DAYS = 180;
 const DAY = 24 * 60 * 60 * 1000;
 const STALE_MS = 5 * 60 * 1000;      // what was playing, older than this, is not shown
 const MIN_BACKOFF_MS = 60 * 1000;
+const CLIENT_RETRY_MS = 10 * 60 * 1000;
+
+/* Fingerprint of the Spotify app (its Client ID), so a sign-in made with another app is noticed. */
+async function appPrint(env) {
+  const bytes = new TextEncoder().encode("spotify-app\n" + (env.SPOTIFY_CLIENT_ID || ""));
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash.slice(0, 12), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function endSignIn(env, auth, now, why) {
+  const ended = { ended: true, why, endedAt: now, signedInAt: auth.signedInAt, name: auth.name };
+  await putValue(env, "spotify_auth", ended);
+  await putValue(env, "spotify_now", null);
+  await putValue(env, "spotify_backoff", null);
+  return ended;
+}
+
+/* The saved sign-in, ended first if it was made with a different Spotify app than the one stored now. */
+async function loadAuth(env, now) {
+  const auth = await getValue(env, "spotify_auth");
+  if (!auth || !auth.refresh || !ready(env)) return auth;
+  const print = await appPrint(env);
+  if (!auth.app) {
+    /* A sign-in from before fingerprints: it was made with the app stored now, so it gets that one. */
+    const stamped = { ...auth, app: print };
+    await putValue(env, "spotify_auth", stamped);
+    return stamped;
+  }
+  if (auth.app !== print) return endSignIn(env, auth, now, "app");
+  return auth;
+}
 
 function accounts(env) {
   return env.DEV === "1" && env.SPOTIFY_ACCOUNTS_BASE ? env.SPOTIFY_ACCOUNTS_BASE : ACCOUNTS;
@@ -99,7 +135,8 @@ export async function finishSignIn(env, url, redirectUri, now = Date.now()) {
     access: r.body.access_token,
     accessUntil: now + (Number(r.body.expires_in) || 3600) * 1000,
     signedInAt: now,
-    name: null
+    name: null,
+    app: await appPrint(env)
   };
   try {
     const me = await fetch(api(env) + "/me", { headers: { authorization: "Bearer " + auth.access, accept: "application/json" } });
@@ -124,14 +161,18 @@ export async function signOut(env) {
 
 /* A working access token, renewed when it is about to run out; null when signed out or the sign-in ended. */
 async function accessToken(env, now, force) {
-  const auth = await getValue(env, "spotify_auth");
+  const auth = await loadAuth(env, now);
   if (!auth || !auth.refresh) return null;
   if (!force && auth.access && now < auth.accessUntil - 60 * 1000) return auth.access;
   const r = await tokenRequest(env, { grant_type: "refresh_token", refresh_token: auth.refresh });
   if (r.status === 400 && r.body && r.body.error === "invalid_grant") {
     /* The 180 days are over, or he removed the app's access: keep only what the phone shows. */
-    await putValue(env, "spotify_auth", { ended: true, endedAt: now, signedInAt: auth.signedInAt, name: auth.name });
-    await putValue(env, "spotify_now", null);
+    await endSignIn(env, auth, now, "spotify");
+    return null;
+  }
+  if ((r.status === 400 || r.status === 401) && r.body && r.body.error === "invalid_client") {
+    /* Spotify refused the app's Client ID or secret: wait, and tell the phone. */
+    await putValue(env, "spotify_backoff", { until: now + CLIENT_RETRY_MS, why: "client" });
     return null;
   }
   if (r.status === 429) {
@@ -244,9 +285,9 @@ export async function forBoard(env, now = Date.now()) {
 
 /* For the phone page: never a token. */
 export async function status(env, now = Date.now()) {
-  const auth = await getValue(env, "spotify_auth");
+  const auth = await loadAuth(env, now);
   const backoff = await getValue(env, "spotify_backoff");
-  const out = { ready: ready(env), signedIn: false, ended: false, name: null, signedInAt: null, endsAt: null, waitingUntil: null, now: null };
+  const out = { ready: ready(env), signedIn: false, ended: false, endedWhy: null, name: null, signedInAt: null, endsAt: null, waitingUntil: null, waitingWhy: null, now: null };
   if (auth && auth.refresh) {
     out.signedIn = true;
     out.name = auth.name || null;
@@ -254,9 +295,13 @@ export async function status(env, now = Date.now()) {
     out.endsAt = new Date(auth.signedInAt + SIGNIN_DAYS * DAY).toISOString();
   } else if (auth && auth.ended) {
     out.ended = true;
+    out.endedWhy = auth.why || "spotify";
     out.name = auth.name || null;
   }
-  if (backoff && now < backoff.until) out.waitingUntil = new Date(backoff.until).toISOString();
+  if (backoff && now < backoff.until) {
+    out.waitingUntil = new Date(backoff.until).toISOString();
+    out.waitingWhy = backoff.why || "busy";
+  }
   /* What is playing, as Spotify wrote it (the phone shows the whole text), while it is fresh. */
   const saved = out.signedIn ? await getValue(env, "spotify_now") : null;
   if (saved && now - saved.at <= STALE_MS) out.now = { item: saved.item, readAt: new Date(saved.at).toISOString() };

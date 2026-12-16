@@ -289,5 +289,59 @@ await check("only a sign-in started on the phone page may go back to it", async 
   eq([bad.ok, bad.back], [false, "failed"]);
 });
 
+await check("another Spotify app stored while signed in: the old sign-in ends at once, without asking Spotify", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  await spotify.poll(env, T0 + 60000);
+  env.SPOTIFY_CLIENT_ID = "cid2";  // the owner stored the friend's app
+  env.SPOTIFY_CLIENT_SECRET = "csecret2";
+  const before = fake.log.length;
+  const st = await spotify.status(env, T0 + 61000);
+  eq([st.signedIn, st.ended, st.endedWhy, st.name], [false, true, "app", "Krish"]);
+  eq(await spotify.poll(env, T0 + 120000), null);
+  eq(fake.log.length, before, "no calls with the old sign-in");
+  if (/"r\d|"a\d/.test(JSON.stringify([...env.DB.rows.values()]))) throw new Error("old tokens kept");
+  eq((await spotify.forBoard(env, T0 + 121000)).item, null, "nothing on the board");
+});
+
+await check("a sign-in from before fingerprints gets the current app's, so a later swap is still noticed", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  const old = JSON.parse(env.DB.rows.get("spotify_auth"));
+  delete old.app;
+  env.DB.rows.set("spotify_auth", JSON.stringify(old));
+  eq((await spotify.status(env, T0 + 61000)).signedIn, true, "kept");
+  if (!JSON.parse(env.DB.rows.get("spotify_auth")).app) throw new Error("not stamped");
+  env.SPOTIFY_CLIENT_ID = "cid2";
+  eq((await spotify.status(env, T0 + 62000)).endedWhy, "app");
+});
+
+await check("a new secret for the same app keeps the sign-in", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  env.SPOTIFY_CLIENT_SECRET = "rotated";
+  eq((await spotify.status(env, T0 + 61000)).signedIn, true);
+});
+
+await check("a refused Client ID or secret waits 10 minutes, tells the phone, and recovers once fixed", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.expireAccess();
+  env.SPOTIFY_CLIENT_SECRET = "typo";
+  eq(await spotify.poll(env, T0 + 60000), null);
+  const st = await spotify.status(env, T0 + 61000);
+  eq([st.signedIn, st.waitingWhy, st.waitingUntil], [true, "client", new Date(T0 + 60000 + 600000).toISOString()]);
+  const before = fake.log.length;
+  eq(await spotify.poll(env, T0 + 300000), null);
+  eq(fake.log.length, before, "no calls while waiting");
+  env.SPOTIFY_CLIENT_SECRET = "csecret";
+  const got = await spotify.poll(env, T0 + 60000 + 600001);
+  if (!got || !got.item) throw new Error("did not recover after the fix");
+});
+
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));
 process.exit(failures ? 1 : 0);

@@ -1503,13 +1503,18 @@
           note = days <= 14
             ? "Spotify ends a sign-in after 6 months. This one runs out in " + Math.max(days, 0) + (days === 1 ? " day" : " days") + ": sign out and sign in again to start a new 6 months."
             : "Spotify ends a sign-in after 6 months, however often it is used. This page warns two weeks before.";
+        } else if (sp.ended && sp.endedWhy === "app") {
+          note = "The Spotify app on the server changed, so the last sign-in" + (sp.name ? " (" + sp.name + ")" : "") + " ended. Sign in again with the account that made the new app.";
         } else if (sp.ended) {
           note = "The last sign-in" + (sp.name ? " (" + sp.name + ")" : "") + " ended: Spotify's 6 months ran out, or access was removed in Spotify. Sign in again.";
         } else if (sp.ready) {
           note = "Sign in with the Spotify account the music plays on. It must be the account that made the Spotify app.";
         }
         $("sp-account-note").textContent = note;
-        $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14)));
+        if (sp.signedIn && sp.waitingWhy === "client") {
+          note = "Spotify did not accept the app's Client ID and secret stored on the server. Check them in the Spotify dashboard and store them again; the board tries again every 10 minutes.";
+        }
+        $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14) || sp.waitingWhy === "client"));
         $("sp-on").checked = onBoard;
         $("sp-on").disabled = !onBoard && !sp.signedIn;
         $("sp-on-sub").textContent = !onBoard && !sp.signedIn ? "Sign in first." : "Instead of disc golf. Also on the Board tab.";
@@ -1527,7 +1532,7 @@
           if (item.durationMs) pos = Math.min(pos, item.durationMs);
           key = JSON.stringify([item, now.readAt]);
         } else {
-          key = [sp.signedIn, onBoard, Boolean(now), sp.waitingUntil].join("|");
+          key = [sp.signedIn, onBoard, Boolean(now), sp.waitingUntil, sp.waitingWhy].join("|");
         }
         if (key !== spNowKey) {
           spNowKey = key;
@@ -1555,6 +1560,7 @@
             }
           } else {
             box.appendChild(el("p", "muted", !sp.signedIn ? "Not signed in."
+              : sp.waitingWhy === "client" ? "Waiting: Spotify did not accept the app's Client ID and secret (see above)."
               : sp.waitingUntil ? "Spotify asked for a pause; the next read is at " + new Date(sp.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
               : !onBoard ? "Spotify is only read while the board shows it. Switch it on above to see what is playing."
               : now ? "Nothing is playing." : "Nothing is playing, or the board has not read Spotify yet (once a minute)."));

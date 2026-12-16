@@ -231,6 +231,11 @@ To switch it on, the owner:
 2. Stores what the friend sends: `npx wrangler secret put SPOTIFY_CLIENT_ID`, then
    `npx wrangler secret put SPOTIFY_CLIENT_SECRET` (in `server/`, pasting each when asked).
 3. Tells the friend to sign in from the Spotify tab and switch it on.
+
+The order does not matter (2026-12-16): a sign-in belongs to the app it was made with, so storing
+another app's Client ID ends the old sign-in at once and the Spotify tab asks for a new one. The
+owner can test with his own Premium account first, then store the friend's values. A new secret
+for the same app keeps the sign-in; a wrong one shows a note on the Spotify tab.
 Later: album art.
 
 ## Later (not started)
