@@ -68,8 +68,19 @@ var ScoreSource = (function () {
     /* The owner's five test names (2026-12-16); the nine invented players are gone (owner, 2026-12-16). */
     ["p1", "David Fleck", "cedar", "MPO"], ["p2", "Stevie Frisch", "cedar", "MPO"], ["p4", "Andrew Cochran", "cedar", "MPO"],
     ["p10", "Stephen Durning", "lake", "MPO"],
-    ["p14", "Kevin Shields", "granite", "MPO"]
+    ["p14", "Kevin Shields", "granite", "MPO"], ["p15", "Bryan Shields", "granite", "MPO"]
   ];
+
+  /*
+   * Scripted players (owner, 2026-12-16): at Granite Peak, Kevin Shields wins by one over Bryan Shields.
+   * Bryan has finished at -21 (-7, -8, -6); Kevin is at -22 through 11 holes of the last round and
+   * plays his last seven holes as set here (a birdie, a bogey, five pars), so he leads the whole way
+   * and wins by one. holes: each hole to par; rest: the holes still to play.
+   */
+  var SCRIPTED = {
+    p14: { rounds: [-8, -7], holes: [-1, 0, -1, 0, -1, -1, 0, -1, 0, -1, -1], rest: [0, -1, 0, 0, 1, 0, 0] },
+    p15: { rounds: [-7, -8], holes: [-1, 0, 0, -1, 0, 0, -1, 0, 1, 0, -1, 0, 0, -1, 0, -1, -1, 0], rest: [] }
+  };
 
   /* Invented course pars, the same for every sample event (par 61 over 18 holes). */
   var PARS = [3, 4, 3, 3, 5, 3, 4, 3, 3, 4, 3, 3, 5, 3, 4, 3, 3, 4];
@@ -148,6 +159,15 @@ var ScoreSource = (function () {
       if (ev.status !== "live") return;
       var followed = FOLLOWED.filter(function (f) { return f[2] === ev.id; });
       followed.forEach(function (f, i) {
+        var sc = SCRIPTED[f[0]];
+        if (sc) {
+          var done = sc.holes.length >= HOLES;
+          var td = total(sc.holes);
+          entrants.push({ id: f[0], name: f[1], eventId: ev.id, division: f[3], followed: true, thru: sc.holes.length,
+            holes: sc.holes.map(function (d, k) { return PARS[k] + d; }), today: td, rounds: sc.rounds.slice(), toPar: total(sc.rounds) + td,
+            status: done ? "finished" : "playing", rest: sc.rest.slice() });
+          return;
+        }
         var finished = ev.id === "granite" && i === 1;
         var thru = finished ? HOLES : 2 + Math.floor(rand() * 13);
         var holes = [];
@@ -182,7 +202,7 @@ var ScoreSource = (function () {
       }
       if (e.status !== "playing") return;
       if (rand() > (e.followed ? 0.4 : 0.3)) return;
-      var hs = holeScore(rand);
+      var hs = e.rest && e.rest.length ? e.rest.shift() : holeScore(rand);
       if (e.holes) e.holes.push(PARS[e.thru] + hs);
       e.toPar += hs;
       e.today = (e.today || 0) + hs;
@@ -201,7 +221,7 @@ var ScoreSource = (function () {
       field.forEach(function (e) { e.rounds = (e.rounds || []).concat([e.today || 0]); });  // the round just finished
       if (ev.round < ev.totalRounds) {
         ev.round += 1;
-        field.forEach(function (e) { e.thru = 0; e.today = 0; if (e.holes) e.holes = []; e.status = "notStarted"; });
+        field.forEach(function (e) { e.thru = 0; e.today = 0; if (e.holes) e.holes = []; e.status = "notStarted"; e.rest = null; });
       } else {
         ev.status = "complete";
       }
