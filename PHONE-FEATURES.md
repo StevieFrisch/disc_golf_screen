@@ -288,7 +288,7 @@ Owner's choices (2026-12-16): layout A (48 x 48 cover under the full-width band)
 widely used open-source JPEG decoder copied into `server/src` as one file (its license kept with
 it; nothing to install).
 
-Built (2026-12-16), with two more owner's requests: a "Show the album cover" switch on the Spotify
+Built (2026-12-16), with two more owner's requests: a "Show album cover" switch on the Spotify
 tab (`settings.spotifyCover`, on by default; off sends no cover, the board shows the text screen),
 and text too long for its space scrolls instead of being cut: still for 2 s, one pixel every
 100 ms until its end shows, still for 2 s, back to the start, timed by the song's position so the
