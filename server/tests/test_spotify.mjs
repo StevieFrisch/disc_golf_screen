@@ -1,0 +1,248 @@
+/*
+ * Spotify "now playing" (server/src/spotify.js) against a fake Spotify and a fake database:
+ * the sign-in and its one-time state, token renewal (a new refresh token replaces the old one),
+ * the end of a sign-in, what is playing (songs, podcasts, nothing), waiting after a 429, sign out,
+ * and that no token or secret ever reaches the phone or a URL.
+ * Run from the repo root:  node server/tests/test_spotify.mjs
+ */
+import * as spotify from "../src/spotify.js";
+
+let failures = 0;
+let count = 0;
+async function check(name, fn) {
+  count++;
+  try {
+    await fn();
+    console.log("PASS  " + name);
+  } catch (err) {
+    failures++;
+    console.log("FAIL  " + name + "\n      " + (err && err.message));
+  }
+}
+function eq(a, b, what) {
+  if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((what || "value") + ": wanted " + JSON.stringify(b) + ", got " + JSON.stringify(a));
+}
+
+function fakeDb() {
+  const rows = new Map();
+  return {
+    rows,
+    prepare() {
+      return {
+        bind(...args) {
+          return {
+            first: async () => (rows.has(args[0]) ? { value: rows.get(args[0]) } : null),
+            run: async () => { rows.set(args[0], args[1]); }
+          };
+        }
+      };
+    }
+  };
+}
+
+const SONG = {
+  is_playing: true, progress_ms: 61000,
+  item: { type: "track", name: "Everybody Wants to Rule the World", duration_ms: 251000,
+    artists: [{ name: "Tears for Fears" }], album: { name: "Songs from the Big Chair", images: [{ url: "https://i.scdn.co/x" }] }, popularity: 80 }
+};
+const EPISODE = { is_playing: false, progress_ms: 5000, item: { type: "episode", name: "Putting Tips", duration_ms: 1800000, show: { name: "Disc Talk" } } };
+
+/* Fake Spotify: accounts (authorize, token) and the API (me, currently-playing). */
+function fakeSpotify(opts = {}) {
+  const log = [];
+  let n = 0;
+  const live = new Set();
+  const state = { refresh: "r0", playing: SONG };
+  const fake = async (url, init = {}) => {
+    const u = new URL(url);
+    const headers = init.headers || {};
+    log.push({ path: u.pathname, query: Object.fromEntries(u.searchParams), method: init.method || "GET", headers, body: init.body || "" });
+    if (u.pathname === "/api/token") {
+      if (headers.authorization !== "Basic " + btoa("cid:csecret")) return new Response(JSON.stringify({ error: "invalid_client" }), { status: 400 });
+      const f = new URLSearchParams(init.body);
+      if (opts.tokenStatus) return new Response("{}", { status: opts.tokenStatus, headers: { "retry-after": "120" } });
+      if (f.get("grant_type") === "authorization_code") {
+        if (f.get("code") !== "good-code" || f.get("redirect_uri") !== "https://board.example/spotify/callback") return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      } else if (f.get("grant_type") === "refresh_token") {
+        if (opts.ended || f.get("refresh_token") !== state.refresh) return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 });
+      }
+      n++;
+      const access = "a" + n;
+      live.add(access);
+      const body = { access_token: access, token_type: "Bearer", expires_in: 3600 };
+      if (f.get("grant_type") === "authorization_code" || opts.rotate) { state.refresh = "r" + n; body.refresh_token = state.refresh; }
+      return new Response(JSON.stringify(body), { status: 200 });
+    }
+    const token = (headers.authorization || "").replace("Bearer ", "");
+    if (!live.has(token)) return new Response("{}", { status: 401 });
+    if (u.pathname === "/v1/me") return new Response(JSON.stringify({ display_name: "Krish", id: "krish123" }), { status: 200 });
+    if (u.pathname === "/v1/me/player/currently-playing") {
+      if (opts.rateLimited) return new Response("{}", { status: 429, headers: { "retry-after": "300" } });
+      if (!state.playing) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify(state.playing), { status: 200 });
+    }
+    return new Response("{}", { status: 404 });
+  };
+  fake.log = log;
+  fake.state = state;
+  fake.expireAccess = () => live.clear();
+  return fake;
+}
+
+const REDIRECT = "https://board.example/spotify/callback";
+const T0 = Date.UTC(2026, 11, 16, 1, 0, 0);
+const env0 = () => ({ DB: fakeDb(), SPOTIFY_CLIENT_ID: "cid", SPOTIFY_CLIENT_SECRET: "csecret", DEV: "1", SPOTIFY_ACCOUNTS_BASE: "https://accounts.test", SPOTIFY_API_BASE: "https://api.test/v1" });
+
+async function signIn(env, fake, now = T0) {
+  const to = new URL(await spotify.startSignIn(env, REDIRECT, now));
+  const st = to.searchParams.get("state");
+  const back = new URL(REDIRECT + "?code=good-code&state=" + st);
+  return spotify.finishSignIn(env, back, REDIRECT, now + 5000);
+}
+
+await check("not offered until the app's Client ID and secret are stored", async () => {
+  eq(spotify.ready({}), false);
+  eq(spotify.ready({ SPOTIFY_CLIENT_ID: "cid" }), false);
+  eq(spotify.ready({ SPOTIFY_CLIENT_ID: "cid", SPOTIFY_CLIENT_SECRET: "x" }), true);
+  const env = { DB: fakeDb() };
+  eq(await spotify.poll(env, T0), null, "no calls");
+});
+
+await check("sign-in: sends the phone to Spotify with a one-time state and the smallest scope", async () => {
+  const env = env0();
+  globalThis.fetch = fakeSpotify();
+  const to = new URL(await spotify.startSignIn(env, REDIRECT, T0));
+  eq(to.origin + to.pathname, "https://accounts.test/authorize");
+  eq(to.searchParams.get("client_id"), "cid");
+  eq(to.searchParams.get("response_type"), "code");
+  eq(to.searchParams.get("redirect_uri"), REDIRECT);
+  eq(to.searchParams.get("scope"), "user-read-currently-playing");
+  if (!/^[0-9a-f]{48}$/.test(to.searchParams.get("state"))) throw new Error("weak state");
+  if (to.toString().includes("csecret")) throw new Error("secret in the address");
+});
+
+await check("sign-in: finishes, keeps his name, tokens stay on the server", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  eq(await signIn(env, fake), { ok: true });
+  const st = await spotify.status(env, T0 + 10000);
+  eq([st.signedIn, st.name, st.signedInAt, st.endsAt], [true, "Krish", new Date(T0 + 5000).toISOString(), new Date(T0 + 5000 + 180 * 86400000).toISOString()]);
+  if (/"a\d|"r\d/.test(JSON.stringify(st))) throw new Error("a token reached the phone");
+  const tokenCall = fake.log.find((x) => x.path === "/api/token");
+  eq(tokenCall.method, "POST");
+  if (tokenCall.body.includes("csecret") || JSON.stringify(tokenCall.query).includes("csecret")) throw new Error("secret outside the Authorization header");
+});
+
+await check("sign-in: refuses a wrong, reused or old state, and a cancelled sign-in", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  const st = new URL(await spotify.startSignIn(env, REDIRECT, T0)).searchParams.get("state");
+  eq((await spotify.finishSignIn(env, new URL(REDIRECT + "?code=good-code&state=forged"), REDIRECT, T0)).ok, false, "forged");
+  eq((await spotify.finishSignIn(env, new URL(REDIRECT + "?code=good-code&state=" + st), REDIRECT, T0 + 11 * 60000)).ok, false, "too old");
+  const st2 = new URL(await spotify.startSignIn(env, REDIRECT, T0)).searchParams.get("state");
+  eq((await spotify.finishSignIn(env, new URL(REDIRECT + "?code=good-code&state=" + st2), REDIRECT, T0)).ok, true, "good");
+  eq((await spotify.finishSignIn(env, new URL(REDIRECT + "?code=good-code&state=" + st2), REDIRECT, T0)).ok, false, "used twice");
+  const st3 = new URL(await spotify.startSignIn(env, REDIRECT, T0)).searchParams.get("state");
+  const cancelled = await spotify.finishSignIn(env, new URL(REDIRECT + "?error=access_denied&state=" + st3), REDIRECT, T0);
+  eq([cancelled.ok, cancelled.reason], [false, "Sign-in was cancelled on Spotify."]);
+  eq(fake.log.filter((x) => x.path === "/api/token").length, 1, "only the good one reached Spotify");
+});
+
+await check("what is playing: a song, only what the screen shows", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  const got = await spotify.poll(env, T0 + 60000);
+  eq(got.item, { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true });
+  const board = await spotify.forBoard(env, T0 + 70000);
+  eq(board, { item: got.item, readAt: new Date(T0 + 60000).toISOString() });
+  if (/popularity|images|scdn/.test(JSON.stringify([...env.DB.rows.values()]))) throw new Error("kept more than the screen needs");
+});
+
+await check("what is playing: a podcast, paused; nothing playing", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = EPISODE;
+  eq((await spotify.poll(env, T0 + 60000)).item, { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 1800000, progressMs: 5000, playing: false });
+  fake.state.playing = null;
+  eq((await spotify.poll(env, T0 + 120000)).item, null);
+  eq((await spotify.forBoard(env, T0 + 130000)).item, null);
+});
+
+await check("an old reading is not shown (board would show its idle screen)", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  await spotify.poll(env, T0 + 60000);
+  eq((await spotify.forBoard(env, T0 + 60000 + 6 * 60000)).item, null);
+});
+
+await check("access token: reused, renewed before it runs out, and on a 401", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  await spotify.poll(env, T0 + 60000);
+  await spotify.poll(env, T0 + 120000);
+  eq(fake.log.filter((x) => x.path === "/api/token").length, 1, "one token for the first hour");
+  await spotify.poll(env, T0 + 3600000);
+  eq(fake.log.filter((x) => x.path === "/api/token").length, 2, "renewed near the hour");
+  fake.expireAccess();
+  eq((await spotify.poll(env, T0 + 3700000)).item.title, "Everybody Wants to Rule the World", "after a 401");
+  eq(fake.log.filter((x) => x.path === "/api/token").length, 3);
+});
+
+await check("a new refresh token from Spotify replaces the old one", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify({ rotate: true }));
+  await signIn(env, fake);
+  fake.expireAccess();
+  await spotify.poll(env, T0 + 60000);
+  fake.expireAccess();
+  const got = await spotify.poll(env, T0 + 120000);
+  if (!got || !got.item) throw new Error("the second renewal used the old refresh token");
+});
+
+await check("the end of a sign-in (180 days, or access removed): no more calls, phone says so", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify({ ended: true }));
+  await signIn(env, fake);
+  fake.expireAccess();
+  eq(await spotify.poll(env, T0 + 60000), null);
+  const st = await spotify.status(env, T0 + 61000);
+  eq([st.signedIn, st.ended, st.name], [false, true, "Krish"]);
+  const before = fake.log.length;
+  eq(await spotify.poll(env, T0 + 120000), null);
+  eq(fake.log.length, before, "no calls after the end");
+  if (/"r\d/.test(JSON.stringify([...env.DB.rows.values()]))) throw new Error("the old refresh token was kept");
+});
+
+await check("a 429 stops every call until Retry-After has passed", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify({ rateLimited: true }));
+  await signIn(env, fake);
+  eq(await spotify.poll(env, T0 + 60000), null);
+  const before = fake.log.length;
+  eq(await spotify.poll(env, T0 + 120000), null);
+  eq(await spotify.poll(env, T0 + 300000), null);
+  eq(fake.log.length, before, "no calls while waiting");
+  eq((await spotify.status(env, T0 + 120000)).waitingUntil, new Date(T0 + 60000 + 300000).toISOString());
+  await spotify.poll(env, T0 + 60000 + 300001);
+  if (fake.log.length === before) throw new Error("did not ask again after waiting");
+});
+
+await check("sign out forgets the tokens and what was playing", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  await spotify.poll(env, T0 + 60000);
+  await spotify.signOut(env);
+  eq([...env.DB.rows.entries()].filter(([, v]) => v !== "null").map(([k]) => k), [], "all Spotify keys empty");
+  eq((await spotify.status(env, T0)).signedIn, false);
+  const before = fake.log.length;
+  eq(await spotify.poll(env, T0 + 120000), null);
+  eq(fake.log.length, before, "no calls when signed out");
+});
+
+console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));
+process.exit(failures ? 1 : 0);

@@ -28,8 +28,9 @@ export const TAG_COLORS = [
 ];
 const MAX_TAGS = TAG_COLORS.length;
 
-/* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time, or nothing. */
-export const BOARD_STATES = ["golf", "idle", "off"];
+/* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time,
+   what he plays on Spotify (idle screen when nothing plays; spotify.js), or nothing. */
+export const BOARD_STATES = ["golf", "idle", "spotify", "off"];
 
 /* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
 export const IDLE_SCREENS = ["basket", "life"];

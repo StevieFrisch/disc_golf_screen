@@ -14,6 +14,9 @@
  *   GET  /s/<SETTINGS_TOKEN>/api/view       live mirror: the board's reply plus where it last said it was
  *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
  *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
+ *   GET  /s/<SETTINGS_TOKEN>/spotify/signin    starts the Spotify sign-in (needs SPOTIFY_CLIENT_ID/SECRET)
+ *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
+ *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
  *   GET  /api/board/file?v=<n>&name=<file>   one file of a board release (cloud updates), board token
  *   POST /admin/releases             publish a board release (board/tools/publish.py). Header:
  *                                    Authorization: Bearer <PUBLISH_TOKEN>. Body: {mode, title, notes, files}
@@ -27,6 +30,7 @@
  * releases; without it the /admin routes do not exist). Local copies live in .dev.vars.
  */
 import settingsHtml from "./settings.html";
+import * as spotify from "./spotify.js";
 import { getValue, putValue } from "./store.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS } from "./settings.js";
 import * as sample from "./sources/sample.js";
@@ -43,6 +47,7 @@ import { notePhase, boardView, COOLDOWNS } from "./phases.js";
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
 const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "mirror.js": mirrorJs };
 
+const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" };
 const PAGE_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
@@ -133,8 +138,9 @@ function onBoard(snapshot, settings) {
 /* What the board shows now: the board state, then the round, cooldown, between or after phase (phases.js). */
 function forBoard(snapshot, settings, memo, now) {
   /* Idle state: no rounds, so the board shows its idle screen (upcoming events stay for NEXT UP). */
-  if (settings.state === "idle") {
-    return { phase: "idle", layout: settings.layout, until: null,
+  /* Spotify state: no rounds either; the board shows what he plays (reply.spotify), else its idle screen. */
+  if (settings.state === "idle" || settings.state === "spotify") {
+    return { phase: settings.state, layout: settings.layout, until: null,
       snapshot: { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] } };
   }
   return boardView(onBoard(snapshot, settings), settings, memo, now.getTime(), onBoardTest(settings));
@@ -173,6 +179,27 @@ async function handleBoard(request, env, url) {
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
   return json(reply, 200, CORS);
+}
+
+/* What he plays on Spotify, read only while the board shows it (Spotify state, board on). */
+async function pollSpotify(env, settings) {
+  settings = settings || (await loadSettings(env));
+  if (settings.state !== "spotify" || !spotify.ready(env)) return null;
+  if (!displayFor(settings, new Date()).on) return null;
+  return spotify.poll(env);
+}
+
+/* Spotify sends the phone back here after the sign-in. Only a sign-in started on the phone page is accepted. */
+async function handleSpotifyCallback(request, env, url) {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  if (!spotify.ready(env)) return new Response("Not found", { status: 404 });
+  const done = await spotify.finishSignIn(env, url, url.origin + "/spotify/callback");
+  if (!done.ok) {
+    return new Response("Spotify sign-in did not finish. " + done.reason + "\n", { status: 400, headers: TEXT_HEADERS });
+  }
+  const settings = await loadSettings(env);
+  await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
+  return new Response(null, { status: 302, headers: { location: "/s/" + env.SETTINGS_TOKEN + "?spotify=signed-in#spotify", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
 }
 
 function boardAuthorized(request, env) {
@@ -222,7 +249,9 @@ async function handleAdmin(request, env, url) {
 /* The board's reply; the phone's live mirror gets the same. */
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
+  const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime()) } : {};
   return {
+    ...extra,
     v: 1,
     serverTime: now.toISOString(),
     source: activeSource(env, settings).name,
@@ -349,7 +378,9 @@ async function settingsPayload(env) {
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
     nameSearch: source === pdga && pdga.restReady(env),
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+    spotify: await spotify.status(env, now.getTime()),
+    /* Spotify as a board state shows on the phone with its tab (feature 3, step 3). */
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }
@@ -381,11 +412,25 @@ async function handleSettings(request, env, url, token) {
       const before = await loadSettings(env);
       const saved = cleanSettings(input, before);
       await putValue(env, "settings", saved);
+      /* Switched to Spotify: read what is playing now, not at the next minute. */
+      if (saved.state === "spotify" && before.state !== "spotify") await pollSpotify(env, saved);
       /* Switching demo mode changes the data source: get fresh scores now, not at the next minute. */
       if (saved.demo !== before.demo) await refresh(env, saved);
       return json(await settingsPayload(env));
     }
     return json({ error: "Method not allowed" }, 405);
+  }
+
+  if (rest === "/spotify/signin") {
+    if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+    if (!spotify.ready(env)) return new Response("Spotify is not set up on the server yet (SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET).", { status: 400, headers: TEXT_HEADERS });
+    return Response.redirect(await spotify.startSignIn(env, url.origin + "/spotify/callback"), 302);
+  }
+
+  if (rest === "/api/spotify/signout") {
+    if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
+    await spotify.signOut(env);
+    return json(await settingsPayload(env));
   }
 
   if (rest === "/api/search") {
@@ -452,6 +497,7 @@ export default {
         return await handleBoardFile(request, env, url);
       }
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
+      if (url.pathname === "/spotify/callback") return await handleSpotifyCallback(request, env, url);
       const m = url.pathname.match(/^\/s\/([^/]+)/);
       if (m) return await handleSettings(request, env, url, m[1]);
       if (url.pathname.startsWith("/dev/")) {
@@ -468,5 +514,6 @@ export default {
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refresh(env).catch((err) => console.error("refresh failed:", err.message)));
+    ctx.waitUntil(pollSpotify(env).catch((err) => console.error("spotify failed:", err.message)));
   }
 };

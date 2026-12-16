@@ -143,6 +143,65 @@ The owner compared three styles of the Board tab (grouped list, scoreboard, ligh
 grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
 on/off settings, a three-way switch for the board state, menus shown as values on the right.
 
+## Feature 3: Spotify "now playing" (planned 2026-12-15, step 1 built)
+
+Owner's choices (2026-12-15):
+- The friend registers the Spotify developer app on his own Spotify account, which must keep
+  Premium (Spotify's rule for personal apps; the app stops working without it). He signs in
+  with that same account, so nobody has to be added in Spotify's User Management.
+- A new board state next to Disc golf, Idle and Off: Spotify. In that state the board shows what
+  he is playing, and the idle screen when nothing is playing. No golf in that state.
+- Text first: song, artist, album and a progress bar. Album art (about 48 x 48 pixels) is a
+  later step.
+- Its own fourth tab on the phone page: Spotify.
+
+What Spotify allows (checked 2026-12-15 on developer.spotify.com): personal-tier apps keep
+"Get Currently Playing Track" and "Get Playback State"; the Authorization Code flow with the
+client secret on a server is allowed; redirect URIs must be HTTPS (the workers.dev address is);
+sign-ins (refresh tokens) expire 180 days after he signs in, however often they are used, so he
+signs in again twice a year; request limits are not published, and a 429 answer means stop and
+wait for Retry-After.
+
+Board screen (sketch: `spotify-sketches.png`): a dim green band with "NOW PLAYING" (amber
+"PAUSED" when paused), the song at 2x when it fits (16 letters) or on up to two lines at 1x,
+artist, album, a green progress bar and elapsed / total time at the bottom. The bar and time
+move on the board itself between check-ins, from the song's position and length.
+
+Steps:
+1. Server: `server/src/spotify.js` holds every Spotify call (like `sources/pdga.js` for PDGA).
+   Secrets SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET (from his developer app; the owner stores
+   them with `wrangler secret put`, they never go through Claude or the repo). Sign-in: the phone
+   page's button goes to Spotify, which comes back to a fixed address `/spotify/callback` (no
+   secret link in Spotify's dashboard; a one-time code saved in D1 proves the sign-in started on
+   the phone page). The refresh token and its sign-in date stay in D1; the access token is
+   renewed as needed, a new refresh token replaces the old one when Spotify sends one. The
+   every-minute job asks Spotify what is playing only while the board state is Spotify and the
+   board is on (not in quiet hours when off). The board's reply gets `spotify` (song, artists,
+   album, length, position, playing or paused, when it was read) and `display.state` "spotify".
+   Fake-Spotify tests like `test_search.mjs`.
+2. Board: the Spotify screen in `js/screens.js` and `board/lib/screens.py`, pixel tests in
+   `test_screens.py`, the loop moving the progress bar, the mirror drawing it, board version 4.
+   Older boards show their idle screen in the Spotify state.
+3. Phone: the Spotify tab (signed in or not, Sign in / Sign out, when the sign-in runs out with
+   a warning two weeks before, what is playing now) and Spotify as the fourth board state on the
+   Board tab.
+4. A short setup page for the friend: create the developer app, enter the callback address, send
+   the Client ID and secret to the owner.
+
+Rules check (2026-12-15, Spotify's design guidelines, developer policy and terms): Spotify content
+must be shown with the Spotify logo (the icon alone when there is no room, at least 21 px), with
+a link back to Spotify; metadata may be shortened if the whole text can be seen somewhere;
+artwork may be resized but not cropped or changed; nothing may be stored beyond what the screen
+needs right now; sign out must delete his data. The terms license personal use on "Approved
+Devices" (computers, tablets, phones "and other similar devices"), so whether an LED board counts
+is the open question. The owner is asking Spotify (whether the board is allowed, whether the word
+or a small pixel icon is enough on 128 x 64, whether a link on the phone page meets the link
+rule). Step 1 (server only) was built meanwhile; the board screen waits for the answer.
+
+Step 1 built (2026-12-15): `server/src/spotify.js` and the routes above, tested against a fake
+Spotify (`server/tests/test_spotify.mjs`) and end to end on a local server with a fake Spotify.
+Later: album art.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:
