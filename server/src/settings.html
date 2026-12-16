@@ -305,10 +305,11 @@
         <fieldset>
           <legend class="sr-legend">Idle screen</legend>
           <div class="options">
-            <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><span>Conway's Game of Life, cells colored by age (new ones bright, old ones dim), with a clock. A fresh start when it settles down.</span></span></label>
+            <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><span>Conway's Game of Life with a clock: live cells bright, cells that once lived dim. A fresh start when it settles down.</span></span></label>
             <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
           </div>
         </fieldset>
+        <fieldset class="swatches" id="life-colors"><legend>Game of Life color</legend></fieldset>
       </section>
     </div>
 
@@ -1164,6 +1165,31 @@
         });
       });
 
+      /* Game of Life color: one round swatch per color, the saved one checked (default red). */
+      function renderLifeColors() {
+        var fs = $("life-colors");
+        var want = data.settings.lifeColor || "red";
+        if (fs.querySelectorAll("input").length) {
+          fs.querySelectorAll("input").forEach(function (r) { r.checked = r.value === want; });
+          return;
+        }
+        (data.options.lifeColors || []).forEach(function (c) {
+          var lab = el("label");
+          var input = document.createElement("input");
+          input.type = "radio";
+          input.name = "life-color";
+          input.value = c.id;
+          input.checked = c.id === want;
+          input.setAttribute("aria-label", c.name);
+          input.addEventListener("change", function () { if (this.checked) save({ lifeColor: c.id }); });
+          var chip = el("span", "chip");
+          chip.style.background = c.hex;
+          lab.appendChild(input);
+          lab.appendChild(chip);
+          fs.appendChild(lab);
+        });
+      }
+
       /* ---------- render ---------- */
 
       function render() {
@@ -1171,6 +1197,7 @@
         $("sample-banner").hidden = data.source !== "sample";
         renderStates();
         document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) { r.checked = r.value === (data.settings.idleScreen || "basket"); });
+        renderLifeColors();
         renderDisplay();
         renderQuiet();
         renderNotes();

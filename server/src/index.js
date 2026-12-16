@@ -27,7 +27,7 @@
  */
 import settingsHtml from "./settings.html";
 import { getValue, putValue } from "./store.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
@@ -315,7 +315,7 @@ async function settingsPayload(env) {
     players: await playersPayload(env, settings, now),
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }

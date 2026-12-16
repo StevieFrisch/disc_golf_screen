@@ -178,7 +178,7 @@ def main():
                     shown["pixels"] = bytes(fb.canvas.pixels)
                     shown["seq"] += 1
                     d = app._drawn
-                    shown["life"] = (d[1], d[2], d[3]) if d and d[0] == "life" else None  # seed, tick, clock
+                    shown["life"] = (d[1], d[2], d[3], list(d[5])) if d and d[0] == "life" else None  # seed, tick, clock, color
                 s = app.status(t)
             if t - last_report >= 60000:
                 last_report = t

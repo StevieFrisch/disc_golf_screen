@@ -114,7 +114,7 @@ var BoardMirror = (function () {
           if (d.idle === "life" && typeof Life !== "undefined") {
             var serverNow = Date.now() + clockOffset;
             shownLife = lifeNow(serverNow);
-            Life.draw(fb, shownLife, Life.clockText(serverNow, d.utcOffset));
+            Life.draw(fb, shownLife, Life.clockText(serverNow, d.utcOffset), d.lifeColor);
           } else {
             Screens.drawIdle(fb, view.snapshot, frame);
           }

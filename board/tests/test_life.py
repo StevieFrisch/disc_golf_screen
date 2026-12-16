@@ -1,7 +1,7 @@
 """
 Game of Life test: board/lib/life.py (whole rows as bit masks) must run and draw exactly like
 js/life.js (one number per cell). Four seeds, 3,100 ticks each, every tick compared (seed,
-generation, fade step, live cells), pixels compared at the start, every 250 ticks and around
+generation, fade step, live cells, cells that ever lived), in four colors (one bad), pixels compared at the start, every 250 ticks and around
 every fresh start, both drawn in full and drawn by changes only (how the S3 draws it).
 Also the clock text and the time reading the board uses.
 
@@ -21,8 +21,8 @@ import life  # noqa: E402
 import pixels  # noqa: E402
 
 
-def live_cells(g):
-    return sum(bin(r).count("1") for r in g.rows)
+def count(rows):
+    return sum(bin(r).count("1") for r in rows)
 
 
 def first_diff(a, b):
@@ -50,7 +50,7 @@ def main():
                 started = time.time()
                 g.step()
                 step_ms.append((time.time() - started) * 1000)
-            got = [g.seed, g.tick, g.gen, g.fade, live_cells(g)]
+            got = [g.seed, g.tick, g.gen, g.fade, count(g.rows), count(g.seen)]
             if got != want:
                 problems.append("tick %d: browser %s, Python %s" % (t, want, got))
                 break
@@ -58,13 +58,13 @@ def main():
                 restarts += 1
             frame = run["frames"].get(str(t))
             clock = frame["clock"] if frame else "12:00 PM"
-            g.draw(inc, clock, full=(t == 0))
+            g.draw(inc, clock, run["color"], full=(t == 0))
             if frame:
                 frames_checked += 1
                 full = pixels.Framebuffer(128, 64)
                 full.brightness = run["brightness"]
                 inc_hex = bytes(inc.canvas.pixels).hex()  # before the full draw below updates what counts as drawn
-                g.draw(full, frame["clock"], full=True)   # same cells and clock as inc, so inc stays in step
+                g.draw(full, frame["clock"], run["color"], full=True)   # same cells and clock as inc, so inc stays in step
                 for name, hx in (("full", bytes(full.canvas.pixels).hex()), ("changes only", inc_hex)):
                     if hx != frame["pixels"]:
                         problems.append("tick %d (%s): %s" % (t, name, first_diff(frame["pixels"], hx)))

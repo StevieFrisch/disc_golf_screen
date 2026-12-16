@@ -157,7 +157,7 @@
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: leave the board dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
-    else if (state.life) Life.draw(fb, state.life, Life.clockText(Date.now(), -new Date().getTimezoneOffset()));
+    else if (state.life) Life.draw(fb, state.life, Life.clockText(Date.now(), -new Date().getTimezoneOffset()), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     led.draw();

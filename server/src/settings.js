@@ -34,6 +34,19 @@ export const BOARD_STATES = ["golf", "idle", "off"];
 /* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
 export const IDLE_SCREENS = ["basket", "life"];
 
+/* Game of Life color (Idle tab, default red): live cells in rgb, cells that once lived at a fifth of it (js/life.js). */
+export const LIFE_COLORS = [
+  { id: "red", name: "Red", rgb: [255, 0, 0], hex: "#ff2a1a" },
+  { id: "orange", name: "Orange", rgb: [255, 90, 0], hex: "#ff7a1a" },
+  { id: "yellow", name: "Yellow", rgb: [255, 190, 0], hex: "#ffc400" },
+  { id: "green", name: "Green", rgb: [0, 255, 40], hex: "#22c55e" },
+  { id: "cyan", name: "Cyan", rgb: [0, 220, 255], hex: "#22d3ee" },
+  { id: "blue", name: "Blue", rgb: [0, 70, 255], hex: "#3b82f6" },
+  { id: "purple", name: "Purple", rgb: [170, 0, 255], hex: "#a855f7" },
+  { id: "pink", name: "Pink", rgb: [255, 30, 140], hex: "#f472b6" },
+  { id: "white", name: "White", rgb: [255, 255, 255], hex: "#e5e7eb" }
+];
+
 /* His own tags for grouping players (one per player), in his order. These three to start. */
 export const DEFAULT_TAGS = [
   { id: "close", name: "Close friends", color: "green" },
@@ -57,6 +70,7 @@ export function defaultSettings(roster) {
     afterEvent: "results",
     state: "golf",
     idleScreen: "basket",
+    lifeColor: "red",
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -133,6 +147,7 @@ export function cleanSettings(input, current) {
   if ("demo" in input) out.demo = input.demo === true;
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
+  if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);
@@ -190,6 +205,7 @@ export function displayFor(settings, now) {
     pageSeconds: settings.pageSeconds,
     layout: settings.layout,
     idle: settings.idleScreen || "basket",
+    lifeColor: (LIFE_COLORS.find((c) => c.id === settings.lifeColor) || LIFE_COLORS[0]).rgb,
     /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
     utcOffset: utcOffset(settings.timeZone, now),
     quiet

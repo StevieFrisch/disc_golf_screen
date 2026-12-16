@@ -181,7 +181,7 @@
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
-    else if (state.life) Life.draw(fb, state.life, lifeClock(now));
+    else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     toPanelColors();
@@ -378,7 +378,7 @@
     ref.clear();
     var snap = state.snapshot;
     if (f.screen === "loading") Screens.drawLoading(ref);
-    else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2]);
+    else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {
       var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), py.status ? py.status.status.layout : "events");

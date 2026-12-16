@@ -195,7 +195,8 @@ class Board:
         if not self.snapshot:
             return ("loading",)
         if not self.pages and self.life is not None:
-            return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness)
+            return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
+                    life.clean_color(self.display.get("lifeColor") if self.display else None))
         if not self.pages:
             return ("idle", self.data_version, self.frame % 80, self.fb.brightness)
         return ("page", self.data_version, self.page_index, len(self.pages), self.fb.brightness)
@@ -211,7 +212,7 @@ class Board:
             # Only the cells that changed, unless something else was on screen or the brightness changed.
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
-            self.life.draw(fb, want[3], full)
+            self.life.draw(fb, want[3], want[5], full)
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started

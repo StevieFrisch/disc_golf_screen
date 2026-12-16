@@ -1,6 +1,6 @@
 /*
  * Runs the browser's Game of Life (js/life.js) for test_life.py: for each seed, one line per
- * tick (seed, generation, fade step, live cells) and the pixels at chosen ticks, plus clock texts.
+ * tick (seed, generation, fade step, live cells, cells that ever lived) and the pixels at chosen ticks, plus clock texts.
  * Run from the repo root:  node board/tests/js_life.js
  */
 const fs = require("fs");
@@ -15,7 +15,7 @@ const { Framebuffer, FONT_3X5, Life } = vm.runInContext("({ Framebuffer, FONT_3X
 
 const TICKS = 3100;
 const runs = [];
-for (const [seed, brightness] of [[12345, 1], [777, 0.7], [0, 0.1], [4294967295, 1]]) {
+for (const [seed, brightness, color] of [[12345, 1, null], [777, 0.7, [0, 255, 128]], [0, 0.1, [7, 3, 250]], [4294967295, 1, "junk"]]) {
   const st = Life.start(seed);
   const ticks = [];
   const frames = {};
@@ -23,18 +23,18 @@ for (const [seed, brightness] of [[12345, 1], [777, 0.7], [0, 0.1], [4294967295,
   const want = (t, s) => t < 4 || t % 250 === 0 || s.fade >= 0 || s.tick < 3;
   for (let t = 0; t <= TICKS; t++) {
     if (t > 0) Life.tick(st);
-    let live = 0;
-    for (const c of st.cells) if (c) live++;
-    ticks.push([st.seed, st.tick, st.gen, st.fade, live]);
+    let live = 0, seen = 0;
+    for (const c of st.cells) { if (c === 2) live++; if (c) seen++; }
+    ticks.push([st.seed, st.tick, st.gen, st.fade, live, seen]);
     if (want(t, st)) {
       const fb = new Framebuffer(128, 64, FONT_3X5);
       fb.brightness = brightness;
       const clock = Life.clockText(1765843200000 + t * 60000 * 7, -300);
-      Life.draw(fb, st, clock);
+      Life.draw(fb, st, clock, color);
       frames[t] = { clock, pixels: Buffer.from(fb.pixels).toString("hex") };
     }
   }
-  runs.push({ seed, brightness, ticks, frames });
+  runs.push({ seed, brightness, color, ticks, frames });
 }
 const clocks = [];
 for (const [ms, off] of [[0, 0], [43200000, 0], [1765843200000, -300], [1765843200000 + 59999, -300], [1765880000000, 330], [-60000, 0], [1765843200000, -720], [1765843200000, 840]]) {

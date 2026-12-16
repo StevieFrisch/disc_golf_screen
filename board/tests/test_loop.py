@@ -287,8 +287,25 @@ def game_of_life_matches_the_life_module():
     ref.advance(b.life.tick)
     fb = pixels.Framebuffer(128, 64)
     fb.brightness = 0.7
-    ref.draw(fb, b.screen(4900)[3], full=True)
+    ref.draw(fb, b.screen(4900)[3], None, full=True)  # default red
     assert fb.canvas.pixels == b.fb.canvas.pixels
+
+
+@test
+def game_of_life_takes_the_phone_color():
+    b, s = make()
+    s.answer = (200, life_reply())
+    run(b, 0, 3000)
+    s.answer = (200, life_reply(lifeColor=[0, 255, 40]))
+    run(b, 3000, 70000)  # a check-in brings the new color; the whole field is redrawn in it
+    ref = life.Life(b.life.seed)
+    ref.advance(b.life.tick)
+    fb = pixels.Framebuffer(128, 64)
+    ref.draw(fb, b._drawn[3], [0, 255, 40], full=True)
+    assert fb.canvas.pixels == b.fb.canvas.pixels
+    colors = set(tuple(b.fb.canvas.pixels[i:i + 3]) for i in range(0, 128 * 56 * 3, 3))
+    assert colors <= {(0, 0, 0), (0, 255, 40), (0, 51, 8)}, colors
+    assert (0, 255, 40) in colors and (0, 51, 8) in colors, colors
 
 
 @test
