@@ -12,6 +12,7 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES } from "./phases.js";
+import { cleanStops } from "./mbta.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -29,8 +30,9 @@ export const TAG_COLORS = [
 const MAX_TAGS = TAG_COLORS.length;
 
 /* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time,
-   what he plays on Spotify (idle screen when nothing plays; spotify.js), or nothing. */
-export const BOARD_STATES = ["golf", "idle", "spotify", "off"];
+   what he plays on Spotify (idle screen when nothing plays; spotify.js), the next MBTA arrivals at
+   his stops (idle screen when nothing is coming; mbta.js), or nothing. */
+export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "off"];
 
 /* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
 export const IDLE_SCREENS = ["basket", "life"];
@@ -73,6 +75,8 @@ export function defaultSettings(roster) {
     idleScreen: "basket",
     lifeColor: "red",
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
+    /* Transit state: up to 3 MBTA stops, each { id, name, routes?, directions? } (mbta.js cleanStops). */
+    transit: { stops: [] },
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -151,6 +155,8 @@ export function cleanSettings(input, current) {
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
   if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
+  if (input.transit && typeof input.transit === "object" && "stops" in input.transit) out.transit = { stops: cleanStops(input.transit.stops) };
+  if (!out.transit || !Array.isArray(out.transit.stops)) out.transit = { stops: [] };
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);

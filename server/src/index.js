@@ -5,7 +5,8 @@
  *   GET  /api/board                  the board's check-in. Header: Authorization: Bearer <BOARD_TOKEN>.
  *                                    Optional query: fw (board software version), rssi (Wi-Fi signal),
  *                                    page and age (page on screen, ms shown; for the live mirror).
- *                                    Returns { v, serverTime, source, display, snapshot }.
+ *                                    Returns { v, serverTime, source, display, snapshot }, plus spotify in the
+ *                                    Spotify state and transit (next MBTA arrivals, mbta.js) in the Transit state.
  *   GET  /s/<SETTINGS_TOKEN>         phone settings page (the secret link)
  *   GET  /s/<SETTINGS_TOKEN>/api/settings   settings, board status, source info
  *   PUT  /s/<SETTINGS_TOKEN>/api/settings   save settings (JSON body, partial is fine)
@@ -34,6 +35,7 @@
  */
 import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
+import * as mbta from "./mbta.js";
 import { getValue, putValue } from "./store.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS } from "./settings.js";
 import * as sample from "./sources/sample.js";
@@ -143,7 +145,8 @@ function onBoard(snapshot, settings) {
 function forBoard(snapshot, settings, memo, now) {
   /* Idle state: no rounds, so the board shows its idle screen (upcoming events stay for NEXT UP). */
   /* Spotify state: no rounds either; the board shows what he plays (reply.spotify), else its idle screen. */
-  if (settings.state === "idle" || settings.state === "spotify") {
+  /* Transit state: the same, with the next MBTA arrivals at his stops (reply.transit). */
+  if (settings.state === "idle" || settings.state === "spotify" || settings.state === "transit") {
     return { phase: settings.state, layout: settings.layout, until: null,
       snapshot: { updatedAt: snapshot.updatedAt, events: snapshot.events.filter((e) => e.status === "upcoming"), players: [] } };
   }
@@ -181,6 +184,8 @@ async function handleBoard(request, env, url) {
 
   /* Spotify state: a fresh reading for this check-in (a failed read still answers the board). */
   await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
+  /* Transit state: the same for the MBTA arrivals. */
+  await pollTransit(env, settings).catch((err) => console.warn("mbta failed:", err.message));
   const reply = await boardReply(env, settings, snapshot, now);
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
@@ -193,6 +198,14 @@ async function pollSpotify(env, settings, olderThan = spotify.FRESH_MS) {
   if (settings.state !== "spotify" || !spotify.ready(env)) return null;
   if (!displayFor(settings, new Date()).on) return null;
   return spotify.pollIfOld(env, Date.now(), olderThan);
+}
+
+/* The next MBTA arrivals at his stops, read only while the board shows them (Transit state, board on). */
+async function pollTransit(env, settings, olderThan = mbta.FRESH_MS) {
+  settings = settings || (await loadSettings(env));
+  if (settings.state !== "transit" || !settings.transit.stops.length) return null;
+  if (!displayFor(settings, new Date()).on) return null;
+  return mbta.pollIfOld(env, settings.transit.stops, Date.now(), olderThan);
 }
 
 /* Spotify sends the phone back here after the sign-in. Only a sign-in started on the phone page is accepted. */
@@ -266,10 +279,13 @@ async function handleAdmin(request, env, url) {
 /* The board's reply; the phone's live mirror gets the same. */
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
-  const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) } : {};
+  const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) }
+    : settings.state === "transit" ? { transit: await mbta.forBoard(env, settings.transit.stops, now.getTime()) } : {};
   const display = { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until };
   /* Showing Spotify: check in every few seconds, so a new song or a pause shows soon (boards from version 5). */
   if (settings.state === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
+  /* Showing MBTA arrivals: check in a little more often than once a minute, so the minutes stay right. */
+  if (settings.state === "transit" && display.on && settings.transit.stops.length) display.checkinSeconds = mbta.CHECKIN_SECONDS;
   return {
     ...extra,
     v: 1,
@@ -400,7 +416,7 @@ async function settingsPayload(env) {
     nameSearch: source === pdga && pdga.restReady(env),
     spotify: await spotify.status(env, now.getTime()),
     /* Spotify is offered as a board state once the server has the Spotify app's ID and secret. */
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || spotify.ready(env) || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => (s !== "spotify" || spotify.ready(env) || settings.state === "spotify") && (s !== "transit" || settings.state === "transit")), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }
@@ -434,6 +450,10 @@ async function handleSettings(request, env, url, token) {
       await putValue(env, "settings", saved);
       /* Switched to Spotify: read what is playing now, not at the next minute. */
       if (saved.state === "spotify" && before.state !== "spotify") await pollSpotify(env, saved);
+      /* Switched to Transit or changed the stops: read the arrivals now. */
+      if (saved.state === "transit" && (before.state !== "transit" || JSON.stringify(saved.transit) !== JSON.stringify(before.transit))) {
+        await pollTransit(env, saved, 0).catch((err) => console.warn("mbta failed:", err.message));
+      }
       /* Switching demo mode changes the data source: get fresh scores now, not at the next minute. */
       if (saved.demo !== before.demo) await refresh(env, saved);
       return json(await settingsPayload(env));
@@ -476,6 +496,7 @@ async function handleSettings(request, env, url, token) {
     const snapshot = await currentSnapshot(env, settings);
     const status = boardStatus(await getValue(env, "board_status"), now);
     await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
+    await pollTransit(env, settings).catch((err) => console.warn("mbta failed:", err.message));
     return json({
       ...(await boardReply(env, settings, snapshot, now)),
       status,
@@ -551,5 +572,6 @@ export default {
     ctx.waitUntil(refresh(env).catch((err) => console.error("refresh failed:", err.message)));
     /* Fallback when nobody checks in: the board and the mirror keep the reading fresher. */
     ctx.waitUntil(pollSpotify(env, null, 30000).catch((err) => console.error("spotify failed:", err.message)));
+    ctx.waitUntil(pollTransit(env, null, 45000).catch((err) => console.error("mbta failed:", err.message)));
   }
 };

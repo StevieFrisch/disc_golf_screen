@@ -1,0 +1,1190 @@
+{
+ "data": [
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:28:52-05:00",
+    "departure_time": "2026-12-16T00:29:46-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-80151932-70077-80-Red",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70077",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151932",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D06A9",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:30:45-05:00",
+    "departure_time": "2026-12-16T00:31:26-05:00",
+    "direction_id": 1,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-80151683-70078-140-Red",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70078",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151683",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2A2C",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:32:26-05:00",
+    "departure_time": "2026-12-16T00:33:11-05:00",
+    "direction_id": 1,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-79951542-70021-100-Orange",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70021",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951542",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D29FC",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:33:42-05:00",
+    "departure_time": "2026-12-16T00:34:21-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-79951767-70020-90-Orange",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70020",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951767",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2C59",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:35:09-05:00",
+    "departure_time": "2026-12-16T00:36:03-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-80151700-70077-80-Red",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70077",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151700",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D29FE",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:36:49-05:00",
+    "departure_time": "2026-12-16T00:37:34-05:00",
+    "direction_id": 1,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-79951543-70021-100-Orange",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70021",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951543",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2A01",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:37:38-05:00",
+    "departure_time": "2026-12-16T00:38:17-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-79951768-70020-90-Orange",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70020",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951768",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D275B",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:40:00-05:00",
+    "departure_time": "2026-12-16T00:40:41-05:00",
+    "direction_id": 1,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-80151701-70078-140-Red",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70078",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151701",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2484",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:42:02-05:00",
+    "departure_time": "2026-12-16T00:42:41-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-79951769-70020-90-Orange",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70020",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951769",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2155",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  },
+  {
+   "attributes": {
+    "arrival_time": "2026-12-16T00:42:08-05:00",
+    "departure_time": "2026-12-16T00:43:02-05:00",
+    "direction_id": 0,
+    "schedule_relationship": null,
+    "status": null
+   },
+   "id": "prediction-80151933-70077-80-Red",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70077",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151933",
+      "type": "trip"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2CC4",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "prediction"
+  }
+ ],
+ "included": [
+  {
+   "attributes": {
+    "headsign": "Forest Hills"
+   },
+   "id": "79951768",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Orange-3-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hmo17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "903_0026",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D275B",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "name": "Downtown Crossing"
+   },
+   "id": "70078",
+   "relationships": {
+    "facilities": {
+     "links": {
+      "related": "/facilities/?filter[stop]=70078"
+     }
+    },
+    "parent_station": {
+     "data": {
+      "id": "place-dwnxg",
+      "type": "stop"
+     }
+    },
+    "zone": {
+     "data": {
+      "id": "RapidTransit",
+      "type": "zone"
+     }
+    }
+   },
+   "type": "stop"
+  },
+  {
+   "attributes": {
+    "headsign": "Oak Grove"
+   },
+   "id": "79951542",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Orange-3-1",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hmo17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "903_0029",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D29FC",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "current_status": "STOPPED_AT"
+   },
+   "id": "R-548D06A9",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70075",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151932",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "current_status": "IN_TRANSIT_TO"
+   },
+   "id": "O-548D2155",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70034",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951769",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "headsign": "Forest Hills"
+   },
+   "id": "79951769",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Orange-3-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hmo17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "903_0026",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2155",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "name": "Downtown Crossing"
+   },
+   "id": "70020",
+   "relationships": {
+    "facilities": {
+     "links": {
+      "related": "/facilities/?filter[stop]=70020"
+     }
+    },
+    "parent_station": {
+     "data": {
+      "id": "place-dwnxg",
+      "type": "stop"
+     }
+    },
+    "zone": {
+     "data": {
+      "id": "RapidTransit",
+      "type": "zone"
+     }
+    }
+   },
+   "type": "stop"
+  },
+  {
+   "attributes": {
+    "headsign": "Forest Hills"
+   },
+   "id": "79951767",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Orange-3-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hmo17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "903_0026",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2C59",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "headsign": "Alewife"
+   },
+   "id": "80151701",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Red-3-1",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hms17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "933_0023",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2484",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "name": "Downtown Crossing"
+   },
+   "id": "70021",
+   "relationships": {
+    "facilities": {
+     "links": {
+      "related": "/facilities/?filter[stop]=70021"
+     }
+    },
+    "parent_station": {
+     "data": {
+      "id": "place-dwnxg",
+      "type": "stop"
+     }
+    },
+    "zone": {
+     "data": {
+      "id": "RapidTransit",
+      "type": "zone"
+     }
+    }
+   },
+   "type": "stop"
+  },
+  {
+   "attributes": {
+    "name": "Downtown Crossing"
+   },
+   "id": "70077",
+   "relationships": {
+    "facilities": {
+     "links": {
+      "related": "/facilities/?filter[stop]=70077"
+     }
+    },
+    "parent_station": {
+     "data": {
+      "id": "place-dwnxg",
+      "type": "stop"
+     }
+    },
+    "zone": {
+     "data": {
+      "id": "RapidTransit",
+      "type": "zone"
+     }
+    }
+   },
+   "type": "stop"
+  },
+  {
+   "attributes": {
+    "current_status": "STOPPED_AT"
+   },
+   "id": "O-548D275B",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70032",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951768",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "current_status": "INCOMING_AT"
+   },
+   "id": "O-548D29FC",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70015",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951542",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "current_status": "INCOMING_AT"
+   },
+   "id": "O-548D2C59",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70028",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951767",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "current_status": "INCOMING_AT"
+   },
+   "id": "R-548D29FE",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70069",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151700",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "headsign": "Braintree"
+   },
+   "id": "80151933",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Red-3-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hms17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "933_0024",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2CC4",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "headsign": "Alewife"
+   },
+   "id": "80151683",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Red-1-1",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hms17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "931_0024",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D2A2C",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "headsign": "Oak Grove"
+   },
+   "id": "79951543",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Orange-3-1",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hmo17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "903_0029",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "O-548D2A01",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "current_status": "IN_TRANSIT_TO"
+   },
+   "id": "R-548D2484",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70096",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151701",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "current_status": "STOPPED_AT"
+   },
+   "id": "R-548D2A2C",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70082",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151683",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "color": "DA291C",
+    "long_name": "Red Line",
+    "short_name": "",
+    "text_color": "FFFFFF",
+    "type": 1
+   },
+   "id": "Red",
+   "relationships": {
+    "agency": {
+     "data": {
+      "id": "1",
+      "type": "agency"
+     }
+    },
+    "line": {
+     "data": {
+      "id": "line-Red",
+      "type": "line"
+     }
+    }
+   },
+   "type": "route"
+  },
+  {
+   "attributes": {
+    "color": "ED8B00",
+    "long_name": "Orange Line",
+    "short_name": "",
+    "text_color": "FFFFFF",
+    "type": 1
+   },
+   "id": "Orange",
+   "relationships": {
+    "agency": {
+     "data": {
+      "id": "1",
+      "type": "agency"
+     }
+    },
+    "line": {
+     "data": {
+      "id": "line-Orange",
+      "type": "line"
+     }
+    }
+   },
+   "type": "route"
+  },
+  {
+   "attributes": {
+    "headsign": "Braintree"
+   },
+   "id": "80151932",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Red-3-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hms17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "933_0024",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D06A9",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "current_status": "INCOMING_AT"
+   },
+   "id": "R-548D2CC4",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70063",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "80151933",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  },
+  {
+   "attributes": {
+    "headsign": "Ashmont"
+   },
+   "id": "80151700",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Red",
+      "type": "route"
+     }
+    },
+    "route_pattern": {
+     "data": {
+      "id": "Red-1-0",
+      "type": "route_pattern"
+     }
+    },
+    "service": {
+     "data": {
+      "id": "RTL20271-hms17011-Weekday-01",
+      "type": "service"
+     }
+    },
+    "shape": {
+     "data": {
+      "id": "931_0023",
+      "type": "shape"
+     }
+    },
+    "vehicle": {
+     "data": {
+      "id": "R-548D29FE",
+      "type": "vehicle"
+     }
+    }
+   },
+   "type": "trip"
+  },
+  {
+   "attributes": {
+    "current_status": "STOPPED_AT"
+   },
+   "id": "O-548D2A01",
+   "relationships": {
+    "route": {
+     "data": {
+      "id": "Orange",
+      "type": "route"
+     }
+    },
+    "stop": {
+     "data": {
+      "id": "70007",
+      "type": "stop"
+     }
+    },
+    "trip": {
+     "data": {
+      "id": "79951543",
+      "type": "trip"
+     }
+    }
+   },
+   "type": "vehicle"
+  }
+ ]
+}

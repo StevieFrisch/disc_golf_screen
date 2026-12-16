@@ -310,7 +310,7 @@ Still open:
   pixels and 5-bit color is not mentioned. Spotify answered quickly about the text attribution;
   the owner may want to ask the same about the cover.
 
-## Feature 4: MBTA next arrivals (planned 2026-12-16, not started)
+## Feature 4: MBTA next arrivals (planned 2026-12-16; step 1 built)
 
 Owner's choices (2026-12-16):
 - Plan for subway and bus stops (which ones is not known yet; he picks them on the phone).
@@ -365,6 +365,21 @@ Steps:
    every-minute job as a fallback. The board's reply gets `transit` (arrivals as times, line
    badge text and color, headsign) and `display.state` "transit" with a faster check-in (about
    20 s). Tests with a fake MBTA.
+   Built 2026-12-16: `server/src/mbta.js`; settings `transit.stops` (up to 3, each { id, name,
+   routes?, directions? }, a station id covers its platforms); board state "transit" (hidden from
+   the phone's switch until step 3 unless it is already chosen). One request reads all stops
+   (`filter[stop]=a,b,c`, include route, trip, vehicle, stop). The board gets `transit.arrivals`
+   (at most 12, soonest first): `in` and `out` (seconds after `serverTime` until arrival and
+   departure, so it can count down and drop a train once it leaves), `badge` (RED, OR, BL, GLB to
+   GLE, MAT, or the bus number cut to 3), `color` and `textColor` (the route's own), `headsign`
+   (in the board's font), `bus`, `boarding`; `readAt`; `display.checkinSeconds` 20. The key is
+   optional (without it the MBTA allows 20 requests a minute by IP; this makes about 3), never
+   leaves the server. A 429 waits until the limit resets, at least a minute. DEV-only
+   `MBTA_API_BASE` for a fake MBTA. Test: `node server/tests/test_mbta.mjs` (17 rules, one with
+   a real recorded MBTA answer in `server/tests/fixtures/`). Checked locally against a fake MBTA
+   with the Python board: check-ins every 20 s, one MBTA read per 20 s shared by the board and
+   the mirror, If-Modified-Since on every read after the first, no reads in other states, and
+   today's board (version 8) shows its idle screen in the Transit state.
 2. Board: the chosen screen in `js/screens.js` and `board/lib/screens.py`, pixel tests, the loop
    counting down, the mirror drawing it, a new board version. Older boards show their idle
    screen in the Transit state.
