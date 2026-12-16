@@ -450,6 +450,20 @@ board version 10, "py-v10" / "web-v10"; live icon sketch `mbta-live-sketches.png
   kept, the limit of 10 (other switches locked, stars capped at 6), both row orders.
   `test_mbta.mjs` 28 rules; `test_screens.py` 2,702 screens; `test_loop.py` 1 new rule.
 
+Address search (added 2026-12-16, owner's request): the same box takes a street address ("12 Elm
+St, Somerville") and lists the stops nearest to it, with distances from the address. The server
+looks it up with the US Census Bureau's free geocoder (no key, no sign-up, US government data so
+no credit line needed; chosen over OpenStreetMap's, which also knows landmarks but needs a credit
+and has stricter use rules). Street addresses only, Massachusetts only (the MBTA area box reaches
+into New Hampshire, found in testing); ", MA" is added when nothing matches without it; an address
+in several towns asks for the town ("100 Main St" matches 50). Words with a number try the address
+first, then station names ("Route 128"); plain numbers stay bus stop numbers. The phone shows the
+matched address with its ZIP code, since a street can exist twice in one city ("24 Beacon St,
+Boston" matched Hyde Park, 02136, not the State House). Not stored; only the place rounded to
+about 100 m goes to the MBTA. Counts toward the 120 searches an hour. `test_mbta.mjs` 31 rules.
+Checked with the real Census and MBTA: 1890 Mass Ave, Cambridge gave a bus stop at 4 m and Porter
+at 37 m.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

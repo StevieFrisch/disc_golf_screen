@@ -429,7 +429,7 @@ await check("near me: platforms grouped into their station, bus stops apart, nea
   stopsFake(fake);
   const r = await mbta.nearby(env, "42.35554321", "-71.06034567", T0);
   eq(r.places.map((p) => [p.id, p.name, p.kind]), [["place-dwnxg", "Downtown Crossing", "station"], ["place-pktrm", "Park Street", "station"], ["16538", "Chauncy St @ Summer St", "stop"]]);
-  eq(r.places.map((p) => p.distance), [51, 202, 237], "meters from the rounded place");
+  eq(r.places.map((p) => p.distance), [7, 194, 204], "meters from the place given");
   eq(r.places[2].detail, "Bus stop 16538");
   eq([fake.log[0].query["filter[latitude]"], fake.log[0].query["filter[longitude]"]], ["42.356", "-71.06"], "only rounded coordinates leave the server");
   eq(JSON.stringify([...env.DB.rows]).includes("42.35"), false, "the place is not stored");
@@ -491,6 +491,69 @@ await check("finding stops waits too while the MBTA asks us to (429)", async () 
   fake.state.status = 200;
   await mbta.find(env, "16538", T0 + 30 * S).catch((e) => { kind = kind + "," + e.kind; });
   eq([kind, fake.log.length], ["busy,busy", 1]);
+});
+
+/* A fake Census geocoder: the addresses it knows, each with its matches. */
+function censusFake(fake, known) {
+  fake.state.paths["/geocoder/locations/onelineaddress"] = (q) => {
+    if (fake.state.censusDown) return null;
+    const m = known[q.get("address").toLowerCase()] || [];
+    return { result: { addressMatches: m.map(([addr, lat, lon]) => ({ matchedAddress: addr, coordinates: { x: lon, y: lat } })) } };
+  };
+}
+const censusCalls = (fake) => fake.log.filter((x) => x.path === "/geocoder/locations/onelineaddress").map((x) => x.query.address);
+
+await check("address: stops nearest to it, with the address as matched; only the rounded place goes to the MBTA; nothing stored", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  censusFake(fake, { "1 summer st, boston": [["1 SUMMER ST, BOSTON, MA, 02110", 42.35554321, -71.06034567]] });
+  const r = await mbta.find(env, "1 Summer St, Boston", T0);
+  eq(r.from, "1 SUMMER ST, BOSTON, MA, 02110");
+  eq(r.places.map((p) => [p.id, p.distance]), [["place-dwnxg", 7], ["place-pktrm", 194], ["16538", 204]]);
+  eq(fake.log[0].host, "geocoding.geo.census.gov");
+  const stopsAsk = fake.log.find((x) => x.path === "/stops").query;
+  eq([stopsAsk["filter[latitude]"], stopsAsk["filter[longitude]"]], ["42.356", "-71.06"]);
+  eq(JSON.stringify([...env.DB.rows]).toLowerCase().includes("summer"), false, "the address is not stored");
+  eq("x-api-key" in fake.log[0].headers, false, "the MBTA key never goes to the address lookup");
+});
+
+await check("address: ', MA' added when nothing matches without it; several towns ask for the town; Massachusetts addresses only", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  censusFake(fake, {
+    "12 elm st somerville, ma": [["12 ELM ST, SOMERVILLE, MA, 02143", 42.3876, -71.1197]],
+    "100 main st, ma": [["100 MAIN ST, ACTON, MA", 42.48, -71.43], ["100 MAIN ST, CHARLESTOWN, MA", 42.375, -71.065]],
+    "5 main st, keene, nh": [["5 MAIN ST, KEENE, NH", 42.93, -72.28]]
+  });
+  eq((await mbta.find(env, "12 Elm St Somerville", T0)).from, "12 ELM ST, SOMERVILLE, MA, 02143");
+  eq(censusCalls(fake), ["12 Elm St Somerville", "12 Elm St Somerville, MA"]);
+  let kind = null;
+  await mbta.find(env, "100 Main St", T0).catch((e) => { kind = e.kind; });
+  eq(kind, "several");
+  const nh = await mbta.find(env, "5 Main St, Keene, NH", T0);
+  eq([nh.from, nh.places], [undefined, []], "New Hampshire: no address match, and no station either");
+});
+
+await check("address: no match falls back to station names; a lookup that fails says so", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  stopsFake(fake);
+  censusFake(fake, {});
+  fake.state.paths["/stops"] = () => ({ data: [platform("RT128", "Route 128", "place-NEC-2173", 0, 0)], included: [station("place-NEC-2173", "Route 128")] });
+  const r = await mbta.find(env, "route 128", T0);
+  eq([r.from, r.places.map((p) => p.name)], [undefined, ["Route 128"]]);
+  eq(censusCalls(fake).length, 2);
+  fake.state.censusDown = true;
+  let kind = null;
+  await mbta.find(env, "1 Summer St, Boston", T0).catch((e) => { kind = e.kind; });
+  eq(kind, "geo");
+  const n = fake.log.length;
+  await mbta.find(env, "Park Street", T0);
+  eq(censusCalls(fake).length, 3, "a station name without a number is not looked up as an address");
+  await mbta.find(env, "16538", T0);
+  eq(fake.log.slice(n).some((x) => x.path.startsWith("/geocoder")), false, "a stop number is not an address");
 });
 
 await check("phone: full destinations and stop names; the board gets the font's version", async () => {

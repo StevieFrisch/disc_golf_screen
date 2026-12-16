@@ -300,7 +300,7 @@
     .line-picks { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
     .line-picks legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
     .line-picks label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
-    #tr-error:empty, #tr-card-error:empty { display: none; }
+    #tr-error:empty, #tr-card-error:empty, #tr-from:empty { display: none; }
     .tabbar button { font-size: 0.8125rem; padding: 0 2px; }
 
     /* ---------- popup card ---------- */
@@ -630,14 +630,15 @@
         <div class="group pad tr-find">
           <button type="button" class="secondary" id="tr-near">Find stops near me</button>
           <form id="tr-form" novalidate>
-            <label for="tr-q">Station name or bus stop number</label>
+            <label for="tr-q">Station, bus stop number or address</label>
             <div class="add-row">
-              <input type="text" id="tr-q" autocomplete="off" maxlength="60" placeholder="Park Street, or 1234" aria-describedby="tr-hint">
+              <input type="text" id="tr-q" autocomplete="off" maxlength="100" placeholder="Park Street, 1234, or 12 Elm St, Somerville" aria-describedby="tr-hint">
               <button type="submit" id="tr-search">Search</button>
             </div>
-            <p class="muted" id="tr-hint">The number is on the sign at every MBTA bus stop.</p>
+            <p class="muted" id="tr-hint">The number is on the sign at every MBTA bus stop. For an address, give the street number and the town (and the ZIP code if it finds the wrong one); it lists the stops nearest to it.</p>
           </form>
           <p class="muted" id="tr-error" role="alert"></p>
+          <p class="muted" id="tr-from" role="status"></p>
           <ul class="results" id="tr-results" aria-label="Stops found" hidden></ul>
         </div>
       </section>
@@ -653,6 +654,7 @@
         <div class="group pad">
           <p>Arrival predictions and timetables are provided by MassDOT (the Massachusetts Department of Transportation) through the MBTA's public data. The board reads them about every 20 seconds, and only while it shows Transit.</p>
           <p>"Find stops near me" uses this phone's location once to look up nearby stops. It is not saved.</p>
+          <p>An address you search for is looked up with the US Census Bureau's address service, then forgotten. It is not saved.</p>
           <p><a href="https://www.mbta.com" rel="noopener">mbta.com</a></p>
           <p class="muted">This is a personal project and is not made or endorsed by the MBTA or MassDOT.</p>
         </div>
@@ -1781,6 +1783,8 @@
       $("tr-near").addEventListener("click", function () {
         var btn = this;
         $("tr-error").textContent = "";
+        $("tr-from").textContent = "";
+        $("tr-results").hidden = true;
         if (!navigator.geolocation) { $("tr-error").textContent = "This browser cannot share its location. Search by name or number instead."; return; }
         trBusy(btn, true, ["Find stops near me", "Finding your location..."]);
         navigator.geolocation.getCurrentPosition(function (pos) {
@@ -1802,11 +1806,17 @@
         e.preventDefault();
         var q = $("tr-q").value.trim(), btn = $("tr-search");
         $("tr-error").textContent = "";
-        if (q.length < 2 && !/^\d+$/.test(q)) { $("tr-error").textContent = "Type a station name (like Park Street) or a bus stop number."; $("tr-q").focus(); return; }
+        $("tr-from").textContent = "";
+        $("tr-results").hidden = true;
+        if (q.length < 2 && !/^\d+$/.test(q)) { $("tr-error").textContent = "Type a station name (like Park Street), a bus stop number or an address."; $("tr-q").focus(); return; }
         trBusy(btn, true, ["Search", "Searching..."]);
         getJson("/api/mbta/find?q=" + encodeURIComponent(q)).then(function (r) {
           trBusy(btn, false, ["Search"]);
-          showPlaces(r.places || [], /^\d+$/.test(q) ? "No stop with number " + q + "." : "No station matches. For a bus stop, type the number on its sign.");
+          if (r.from) $("tr-from").textContent = "Stops near " + r.from + ", nearest first.";
+          showPlaces(r.places || [], r.from ? "No MBTA stops within about half a kilometer of " + r.from + "."
+            : /^\d+$/.test(q) ? "No stop with number " + q + "."
+            : /\d/.test(q) ? "No address or station matches. For an address, give the street number, the street and the town."
+            : "No station matches. For a bus stop, type the number on its sign.");
         }).catch(function (err) {
           trBusy(btn, false, ["Search"]);
           $("tr-error").textContent = err.message;
@@ -1895,6 +1905,7 @@
         closeStop();
         save({ transit: { follow: list } }).then(function () {
           $("tr-results").hidden = true;
+          $("tr-from").textContent = "";
           $("tr-q").value = "";
           var again = document.querySelector('button[data-id="stop-' + place.id + '"]') || $("tr-follow-title");
           again.focus();

@@ -36,8 +36,15 @@
  *
  * Finding stops (the phone's Transit tab): stops near a place (the phone's location, rounded to
  * about 100 m and never stored), a station by name (the MBTA has no name search, so the list of
- * stations is kept in D1 "mbta_stations" for a day), or a bus stop by the number on its sign; then
- * the directions that serve one stop (its route patterns), with where each goes. Not stored.
+ * stations is kept in D1 "mbta_stations" for a day), a bus stop by the number on its sign, or
+ * stops near a street address; then the directions that serve one stop (its route patterns), with
+ * where each goes. Not stored.
+ *
+ * Addresses: the US Census Bureau's free geocoder (no key, US government data, no credit needed)
+ * turns the typed address into a place, here on the server, never from the phone. Street
+ * addresses in Massachusetts only (no landmarks); ", MA" is added when no match comes without it; an address that
+ * matches several towns asks for the town. The address and its place are not stored, and only the
+ * place rounded to about 100 m goes to the MBTA.
  *
  * Local testing only (needs DEV=1): MBTA_API_BASE points at a fake MBTA.
  */
@@ -387,14 +394,16 @@ function meters(lat1, lon1, lat2, lon2) {
 
 const KINDS = { 0: "Light rail", 1: "Subway", 2: "Commuter rail", 3: "Bus" };
 
-/* Stops near a place: stations (their platforms grouped) and bus stops, nearest first. */
+const inArea = (lat, lon) => lat >= MBTA_AREA.latMin && lat <= MBTA_AREA.latMax && lon >= MBTA_AREA.lonMin && lon <= MBTA_AREA.lonMax;
+
+/* Stops near a place: stations (their platforms grouped) and bus stops, nearest first. Distances
+   are from the place given; only the place rounded to about 100 m goes to the MBTA. */
 export async function nearby(env, lat, lon, now = Date.now()) {
-  lat = Math.round(Number(lat) * 1000) / 1000;
-  lon = Math.round(Number(lon) * 1000) / 1000;
-  if (!(lat >= MBTA_AREA.latMin && lat <= MBTA_AREA.latMax && lon >= MBTA_AREA.lonMin && lon <= MBTA_AREA.lonMax)) {
-    const e = new Error("outside"); e.kind = "outside"; throw e;
-  }
-  const q = new URLSearchParams({ "filter[latitude]": String(lat), "filter[longitude]": String(lon), "filter[radius]": String(NEAR_RADIUS),
+  const exact = [Number(lat), Number(lon)];
+  const rLat = Math.round(exact[0] * 1000) / 1000, rLon = Math.round(exact[1] * 1000) / 1000;
+  if (!inArea(rLat, rLon)) { const e = new Error("outside"); e.kind = "outside"; throw e; }
+  [lat, lon] = exact;
+  const q = new URLSearchParams({ "filter[latitude]": String(rLat), "filter[longitude]": String(rLon), "filter[radius]": String(NEAR_RADIUS),
     "filter[route_type]": "0,1,2,3", include: "parent_station", "fields[stop]": "name,latitude,longitude,platform_name,vehicle_type" });
   const body = await get(env, "/stops?" + q.toString(), now);
   const parents = new Map(((body && body.included) || []).map((x) => [x.id, x]));
@@ -429,14 +438,51 @@ async function stations(env, now) {
 
 const fold = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/* A station by name (every word typed must start a word of its name), or a stop by its number. */
+const CENSUS = "https://geocoding.geo.census.gov/geocoder/locations/onelineaddress";
+
+/* A street address as a place in the MBTA area: { address (as the Census matched it), lat, lon }, or null. */
+export async function geocode(env, text) {
+  const ask = async (t) => {
+    const q = new URLSearchParams({ address: t, benchmark: "Public_AR_Current", format: "json" });
+    let res;
+    try {
+      res = await fetch(CENSUS + "?" + q.toString(), { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(10000) });
+    } catch (err) { const e = new Error("address lookup: " + err.message); e.kind = "geo"; throw e; }
+    if (!res.ok) { const e = new Error("address lookup answered " + res.status); e.kind = "geo"; throw e; }
+    const body = await res.json();
+    const seen = new Map();
+    for (const m of (body && body.result && body.result.addressMatches) || []) {
+      const lat = Number(m.coordinates && m.coordinates.y), lon = Number(m.coordinates && m.coordinates.x);
+      /* Massachusetts addresses only (the MBTA area's box reaches into New Hampshire). */
+      const inMa = /, MA(,|$)/.test(String(m.matchedAddress || "")) || (m.addressComponents && m.addressComponents.state === "MA");
+      if (Number.isFinite(lat) && Number.isFinite(lon) && inArea(lat, lon) && inMa) seen.set(String(m.matchedAddress || t), { address: String(m.matchedAddress || t).slice(0, 100), lat, lon });
+    }
+    return [...seen.values()];
+  };
+  let found = await ask(text);
+  if (!found.length && !/\b(ma|mass|massachusetts)\b/i.test(text)) found = await ask(text + ", MA");
+  if (found.length > 1) { const e = new Error("several"); e.kind = "several"; throw e; }
+  return found[0] || null;
+}
+
+/* Words and a number: maybe a street address ("12 Elm St, Somerville"). */
+const looksLikeAddress = (t) => /\d/.test(t) && /[a-z]{2}/i.test(t);
+
+/*
+ * A bus stop by its number, stops near a street address, or a station by name (every word typed
+ * must start a word of its name). An address answers { places, from: the matched address }.
+ */
 export async function find(env, text, now = Date.now()) {
-  text = String(text || "").trim().slice(0, 60);
+  text = String(text || "").trim().slice(0, 100);
   if (/^\d{1,8}$/.test(text)) {
     const body = await get(env, "/stops/" + text + "?" + new URLSearchParams({ "fields[stop]": "name,vehicle_type,location_type" }).toString(), now);
     if (!body || !body.data) return { places: [] };
     const a = body.data.attributes || {};
     return { places: [{ id: body.data.id, name: String(a.name || text).slice(0, 60), kind: "stop", detail: (KINDS[a.vehicle_type] || "Stop") + " stop " + body.data.id, distance: null }] };
+  }
+  if (looksLikeAddress(text)) {
+    const place = await geocode(env, text);
+    if (place) return { ...(await nearby(env, place.lat, place.lon, now)), from: place.address };
   }
   const words = fold(text).split(" ").filter(Boolean);
   if (!words.length) return { places: [] };

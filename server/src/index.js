@@ -384,10 +384,12 @@ const MBTA_ERRORS = {
   outside: "That place is outside the MBTA area.",
   busy: "The MBTA is busy. Try again in a minute.",
   bad: "That is not a stop.",
-  down: "The MBTA did not answer. Try again in a minute."
+  down: "The MBTA did not answer. Try again in a minute.",
+  several: "That address is in more than one town. Add the town, like 12 Elm St, Somerville.",
+  geo: "The address lookup did not answer. Try again in a minute, or search by station name or stop number."
 };
 
-/* The phone's Transit tab: stops near a place, a station by name or a stop by number, one stop's lines. Nothing is stored. */
+/* The phone's Transit tab: stops near a place or an address, a station by name or a stop by number, one stop's directions. Nothing is stored. */
 async function handleMbta(env, url, what) {
   const now = new Date();
   if (!(await allowLookup(env, now, "mbta_lookup_count", MBTA_LOOKUPS_PER_HOUR))) return json({ error: "Too many stop searches this hour. Try again later." }, 429);
@@ -395,14 +397,14 @@ async function handleMbta(env, url, what) {
     if (what === "near") return json(await mbta.nearby(env, url.searchParams.get("lat"), url.searchParams.get("lon"), now.getTime()));
     if (what === "find") {
       const q = (url.searchParams.get("q") || "").trim();
-      if (!q) return json({ error: "Type a station name or a bus stop number." }, 400);
+      if (!q) return json({ error: "Type a station name, a bus stop number or an address." }, 400);
       return json(await mbta.find(env, q, now.getTime()));
     }
     const stop = await mbta.stopLines(env, url.searchParams.get("id") || "", now.getTime());
     return stop ? json(stop) : json({ error: "No stop with that number." }, 404);
   } catch (err) {
     console.warn("mbta lookup failed:", err.message);
-    return json({ error: MBTA_ERRORS[err.kind] || MBTA_ERRORS.down }, err.kind === "outside" || err.kind === "bad" ? 400 : err.kind === "busy" ? 429 : 502);
+    return json({ error: MBTA_ERRORS[err.kind] || MBTA_ERRORS.down }, err.kind === "outside" || err.kind === "bad" || err.kind === "several" ? 400 : err.kind === "busy" ? 429 : 502);
   }
 }
 
