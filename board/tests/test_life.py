@@ -1,7 +1,7 @@
 """
 Game of Life test: board/lib/life.py (whole rows as bit masks) must run and draw exactly like
 js/life.js (one number per cell). Four seeds, 3,100 ticks each, every tick compared (seed,
-generation, fade step, live cells, cells that ever lived), in four colors (one bad), pixels compared at the start, every 250 ticks and around
+generation, fade step, live cells), in four colors (one bad), pixels compared at the start, every 250 ticks and around
 every fresh start, both drawn in full and drawn by changes only (how the S3 draws it).
 Also the clock text and the time reading the board uses.
 
@@ -50,7 +50,7 @@ def main():
                 started = time.time()
                 g.step()
                 step_ms.append((time.time() - started) * 1000)
-            got = [g.seed, g.tick, g.gen, g.fade, count(g.rows), count(g.seen)]
+            got = [g.seed, g.tick, g.gen, g.fade, count(g.rows)]
             if got != want:
                 problems.append("tick %d: browser %s, Python %s" % (t, want, got))
                 break

@@ -117,8 +117,8 @@ It switches on once the owner stores his PDGA login as the secrets PDGA_USERNAME
 Step 3 built and deployed (2026-12-15): Game of Life on the Idle tab (owner's choices: 1-pixel
 cells, a clock at the bottom, cells colored by age, a fresh start when it gets stuck). The Idle tab
 chooses Game of Life or the disc and basket for both the Idle state and "nothing live" in Disc golf.
-Changed the same day (owner): one color instead of colors by age, live cells bright and cells that
-once lived dim (never-lived cells stay black), the color picked on the Idle tab, default red.
+Changed the same day (owner): one color instead of colors by age, the color picked on the Idle tab,
+default red. Only live cells light up (a dim trail of once-lived cells was tried and dropped).
 
 Step 2 built (2026-12-15): server `server/src/phases.js` (round, cooldown, between,
 after, none), settings `cooldownRound`, `betweenRounds`, `cooldownEvent`, `afterEvent`; the board's

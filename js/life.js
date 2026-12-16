@@ -2,7 +2,7 @@
  * Conway's Game of Life idle screen (owner's choices 2026-12-15, PHONE-FEATURES.md, feature 2 step 3):
  * 1-pixel cells on a 128 x 56 field that wraps at the edges, a clock in a band at the bottom, and a
  * fresh start when it gets stuck. One color, chosen on the phone (default red, owner 2026-12-15):
- * live cells bright, cells that once lived dim (a trail of where life has been), never-lived black.
+ * live cells lit, dead cells dark (owner dropped the dim trail of once-lived cells the same day).
  *
  * Deterministic: a seed and a number of ticks give the same screen everywhere, so the phone's
  * mirror rebuilds the board's cells from the "life:<seed>:<tick>" the board reports.
@@ -13,7 +13,7 @@
  *   stuck      the field repeats itself (period 1 to 4, which covers still lifes, blinkers and
  *              most oscillators) or is empty, STUCK_TICKS generations in a row; or MAX_GENS reached
  *   fade       FADE_TICKS steps darker, then a fresh start with the next seed
- *   cells      0 never alive, 1 once alive (dim), 2 alive (bright)
+ *   cells      1 alive, 0 dead
  *
  * Pixel map: cells y 0-55, line y 56, clock centered at y 58.
  * Plain script (no modules), like the other board files.
@@ -24,7 +24,6 @@ var Life = (function () {
   var STUCK_TICKS = 15;
   var MAX_GENS = 3000;
   var FADE_TICKS = 5;
-  var DIM = 0.2;                  /* once-lived cells, as a share of the color */
   var DEFAULT_COLOR = [255, 0, 0];
   var LINE = [45, 45, 45];
   var CLOCK = [150, 150, 150];
@@ -50,7 +49,7 @@ var Life = (function () {
         var a = r;
         r = xorshift(r);
         var w = (a & r) >>> 0;
-        for (var i = 0; i < 32; i++) if ((w >>> i) & 1) cells[y * W + k * 32 + i] = 2;
+        for (var i = 0; i < 32; i++) if ((w >>> i) & 1) cells[y * W + k * 32 + i] = 1;
       }
     }
     return { seed: s, tick: 0, gen: 0, cells: cells, history: [key(cells)], stuck: 0, fade: -1 };
@@ -58,7 +57,7 @@ var Life = (function () {
 
   function key(cells) {
     var out = "";
-    for (var i = 0; i < cells.length; i++) out += cells[i] === 2 ? "1" : "0";
+    for (var i = 0; i < cells.length; i++) out += cells[i] ? "1" : "0";
     return out;
   }
 
@@ -78,11 +77,8 @@ var Life = (function () {
       var up = ((y + H - 1) % H) * W, mid = y * W, dn = ((y + 1) % H) * W;
       for (var x = 0; x < W; x++) {
         var l = (x + W - 1) % W, r = (x + 1) % W;
-        var n = (old[up + l] >> 1) + (old[up + x] >> 1) + (old[up + r] >> 1) +
-                (old[mid + l] >> 1) + (old[mid + r] >> 1) +
-                (old[dn + l] >> 1) + (old[dn + x] >> 1) + (old[dn + r] >> 1);
-        var was = old[mid + x];
-        next[mid + x] = (n === 3 || (n === 2 && was === 2)) ? 2 : (was ? 1 : 0);
+        var n = old[up + l] + old[up + x] + old[up + r] + old[mid + l] + old[mid + r] + old[dn + l] + old[dn + x] + old[dn + r];
+        if (n === 3 || (n === 2 && old[mid + x])) next[mid + x] = 1;
       }
     }
     st.cells = next;
@@ -114,22 +110,18 @@ var Life = (function () {
     return c;
   }
 
-  /* The two colors in use: [dim, bright], darker while fading. */
-  function cellColors(st, color) {
+  /* The color of live cells, darker while fading. */
+  function cellColor(st, color) {
     var f = st.fade > 0 ? 1 - st.fade / FADE_TICKS : 1;
     var c = cleanColor(color);
-    var dim = [Math.round(c[0] * DIM), Math.round(c[1] * DIM), Math.round(c[2] * DIM)];
-    return [dim, c].map(function (k) {
-      return f === 1 ? k : [Math.round(k[0] * f), Math.round(k[1] * f), Math.round(k[2] * f)];
-    });
+    return f === 1 ? c : [Math.round(c[0] * f), Math.round(c[1] * f), Math.round(c[2] * f)];
   }
 
   function draw(fb, st, clock, color) {
-    var colors = cellColors(st, color);
+    var c = cellColor(st, color);
     for (var y = 0; y < H; y++) {
       for (var x = 0; x < W; x++) {
-        var v = st.cells[y * W + x];
-        if (v) fb.setPixel(x, y, colors[v - 1]);
+        if (st.cells[y * W + x]) fb.setPixel(x, y, c);
       }
     }
     fb.fillRect(0, H, W, 1, LINE);

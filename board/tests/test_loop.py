@@ -304,8 +304,7 @@ def game_of_life_takes_the_phone_color():
     ref.draw(fb, b._drawn[3], [0, 255, 40], full=True)
     assert fb.canvas.pixels == b.fb.canvas.pixels
     colors = set(tuple(b.fb.canvas.pixels[i:i + 3]) for i in range(0, 128 * 56 * 3, 3))
-    assert colors <= {(0, 0, 0), (0, 255, 40), (0, 51, 8)}, colors
-    assert (0, 255, 40) in colors and (0, 51, 8) in colors, colors
+    assert colors == {(0, 0, 0), (0, 255, 40)}, colors  # live cells in the color, dead cells dark
 
 
 @test

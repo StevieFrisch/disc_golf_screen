@@ -3,9 +3,8 @@ Conway's Game of Life idle screen: the board's copy of js/life.js (read its top 
 rules). It must give the same pixels; board/tests/test_life.py runs both for thousands of ticks.
 
 For speed on the S3 each row of 128 cells is one integer (bit x = cell x), and a whole row is
-worked out at once with bit operations: the eight neighbors are added with bitwise adders, and
-the cells that have ever lived are one more mask per row (drawn dim). draw() only touches the
-cells whose color changed since the last draw, unless asked for a full redraw.
+worked out at once with bit operations: the eight neighbors are added with bitwise adders.
+draw() only touches the cells that changed since the last draw, unless asked for a full redraw.
 """
 
 W = 128
@@ -14,7 +13,6 @@ TICK_MS = 200
 STUCK_TICKS = 15
 MAX_GENS = 3000
 FADE_TICKS = 5
-DIM = 0.2                     # once-lived cells, as a share of the color
 DEFAULT_COLOR = (255, 0, 0)
 LINE = (45, 45, 45)
 CLOCK = (150, 150, 150)
@@ -55,7 +53,7 @@ class Life:
     def __init__(self, seed):
         self._fresh(seed)
         self.tick = 0
-        self._drawn = None  # (seed, fade, rows, seen, clock, colors) as last drawn
+        self._drawn = None  # (seed, fade, rows, clock, colors) as last drawn
 
     def _fresh(self, seed):
         s = (seed & M32) or 1
@@ -72,7 +70,6 @@ class Life:
         self.seed = s
         self.gen = 0
         self.rows = rows          # live cells
-        self.seen = list(rows)    # cells that have ever been alive in this run
         self.history = [tuple(rows)]
         self.stuck = 0
         self.fade = -1
@@ -86,9 +83,8 @@ class Life:
                 self._fresh(next_seed(self.seed))
                 self.tick = 0
             return
-        rows, seen = self.rows, self.seen
+        rows = self.rows
         new_rows = [0] * H
-        new_seen = [0] * H
         for y in range(H):
             mid = rows[y]
             s0 = s1 = s2 = 0
@@ -103,8 +99,7 @@ class Life:
                     s2 ^= c1
             alive = s1 & ~s2 & (s0 | mid) & MASK
             new_rows[y] = alive
-            new_seen[y] = seen[y] | alive
-        self.rows, self.seen = new_rows, new_seen
+        self.rows = new_rows
         self.gen += 1
         k = tuple(new_rows)
         self.stuck = self.stuck + 1 if k in self.history else 0
@@ -119,15 +114,12 @@ class Life:
             self.step()
 
     def colors(self, color, brightness):
-        """[black, dim, bright] as the panel gets them (same rounding as Life.draw in JS)."""
+        """[dead, alive] as the panel gets them (same rounding as Life.draw in JS)."""
         f = 1 - self.fade / FADE_TICKS if self.fade > 0 else 1
-        c = clean_color(color)
-        out = [(0, 0, 0)]
-        for k in ((js_round(c[0] * DIM), js_round(c[1] * DIM), js_round(c[2] * DIM)), c):
-            if f != 1:
-                k = (js_round(k[0] * f), js_round(k[1] * f), js_round(k[2] * f))
-            out.append((js_round(k[0] * brightness), js_round(k[1] * brightness), js_round(k[2] * brightness)))
-        return out
+        k = clean_color(color)
+        if f != 1:
+            k = (js_round(k[0] * f), js_round(k[1] * f), js_round(k[2] * f))
+        return [(0, 0, 0), (js_round(k[0] * brightness), js_round(k[1] * brightness), js_round(k[2] * brightness))]
 
     def draw(self, fb, clock, color=None, full=True):
         """
@@ -136,15 +128,15 @@ class Life:
         """
         colors = self.colors(color, fb.brightness)
         drawn = self._drawn
-        if drawn is None or drawn[0] != self.seed or drawn[1] != self.fade or self.fade > 0 or drawn[5] != colors:
+        if drawn is None or drawn[0] != self.seed or drawn[1] != self.fade or self.fade > 0 or drawn[4] != colors:
             full = True
         canvas = fb.canvas
-        rows, seen = self.rows, self.seen
+        rows = self.rows
         if full:
             fb.clear()
         for y in range(H):
-            a, s = rows[y], seen[y]
-            m = s if full else ((a ^ drawn[2][y]) | (s ^ drawn[3][y]))
+            a = rows[y]
+            m = a if full else (a ^ drawn[2][y])
             x = 0
             while m:
                 byte = m & 0xFF
@@ -152,15 +144,15 @@ class Life:
                     for i in range(8):
                         if (byte >> i) & 1:
                             xx = x + i
-                            canvas.set(xx, y, colors[2 if (a >> xx) & 1 else ((s >> xx) & 1)])
+                            canvas.set(xx, y, colors[(a >> xx) & 1])
                 m >>= 8
                 x += 8
-        if full or drawn[4] != clock:
+        if full or drawn[3] != clock:
             fb.fill_rect(0, H + 1, W, 64 - H - 1, (0, 0, 0))
             fb.fill_rect(0, H, W, 1, LINE)
             if clock:
                 fb.draw_text_center(clock, H + 2, CLOCK)
-        self._drawn = (self.seed, self.fade, list(rows), list(seen), clock, colors)
+        self._drawn = (self.seed, self.fade, list(rows), clock, colors)
 
 
 def clock_text(ms, offset_minutes):

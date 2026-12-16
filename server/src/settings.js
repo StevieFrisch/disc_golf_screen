@@ -34,7 +34,7 @@ export const BOARD_STATES = ["golf", "idle", "off"];
 /* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
 export const IDLE_SCREENS = ["basket", "life"];
 
-/* Game of Life color (Idle tab, default red): live cells in rgb, cells that once lived at a fifth of it (js/life.js). */
+/* Game of Life color (Idle tab, default red): live cells in rgb, dead cells dark (js/life.js). */
 export const LIFE_COLORS = [
   { id: "red", name: "Red", rgb: [255, 0, 0], hex: "#ff2a1a" },
   { id: "orange", name: "Orange", rgb: [255, 90, 0], hex: "#ff7a1a" },
