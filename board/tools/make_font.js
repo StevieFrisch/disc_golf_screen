@@ -28,7 +28,9 @@ lines.push("");
 lines.push("GLYPHS = {");
 Object.keys(font.glyphs).forEach((ch) => {
   const rows = font.glyphs[ch].map((r) => parseInt(r.replace(/#/g, "1").replace(/\./g, "0"), 2));
-  lines.push("    " + JSON.stringify(ch) + ": (" + rows.join(", ") + "),");
+  /* Non-ASCII characters (the degree sign) as \u escapes, so the file stays plain ASCII. */
+  const key = JSON.stringify(ch).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+  lines.push("    " + key + ": (" + rows.join(", ") + "),");
 });
 lines.push("}");
 lines.push("");

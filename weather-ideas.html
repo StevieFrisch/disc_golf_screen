@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Weather screen ideas</title>
+  <link rel="stylesheet" href="css/sim.css">
+  <style>
+    .wx-controls { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+    .wx-check { display: flex; gap: 6px; align-items: center; margin-left: 16px; }
+  </style>
+</head>
+<body>
+  <main class="ideas">
+    <h1>Weather screen ideas</h1>
+    <p class="lead">Rough sketches for a weather board state, on the real 128 x 64 grid with the real 3 x 5 font. Ideas 1 to 5 are picked as layout choices (owner, 2026-12-16); 8 to 11 are for UV and wind; 12 and 13 show the wind over today and the week (the weekend marked), and 14 is a disc golf forecast for Friday to Sunday at a course of his choice. The Show the place switch shows where each layout would put the place name (a phone setting later). The weather is invented (a December afternoon in Boston, snow on the way; the UV ideas use a June day). <a href="idle-ideas.html">Idle screen ideas</a> | <a href="index.html">Back to the simulator</a></p>
+    <div class="wx-controls">
+      <label for="wx-cond">Weather right now</label>
+      <select id="wx-cond">
+        <option value="clear">Sunny</option>
+        <option value="partly">Partly cloudy</option>
+        <option value="cloudy">Cloudy</option>
+        <option value="rain">Rain</option>
+        <option value="snow" selected>Snow</option>
+        <option value="storm">Thunderstorm</option>
+        <option value="fog">Fog</option>
+      </select>
+      <label class="wx-check"><input type="checkbox" id="wx-place" checked> Show the place</label>
+    </div>
+    <p class="note">Sketch only: the icons here are drawn from circles and lines; the chosen design gets hand-made pixel icons. The font has no degree sign yet, so these draw a small one; it would be added to the font. Where the weather comes from is still to decide (it would be read by the server only, like the scores): for example the US National Weather Service (free, no key, US only, hourly and 7-day forecasts) or Open-Meteo (free for non-commercial use, needs a credit line, also has 15-minute rain and snow for idea 6). To be checked when we pick one.</p>
+
+    <section class="concept" aria-labelledby="w1">
+      <h2 id="w1">1. Right now <span class="tag">picked</span></h2>
+      <div class="bezel"><canvas data-wx="now" role="img" aria-label="Weather idea 1: Right now"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A big icon and the temperature in big digits, today's high and low beside them, then feels-like, wind, chance of rain or snow, and humidity underneath.</dd></div>
+        <div><dt>Good for</dt><dd>glancing from across the room: one number you can read anywhere</dd></div>
+        <div><dt>Data it needs</dt><dd>current conditions, today's high and low</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w2">
+      <h2 id="w2">2. Now and the next hours <span class="tag">picked</span></h2>
+      <div class="bezel"><canvas data-wx="hours" role="img" aria-label="Weather idea 2: Now and the next hours"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Now on the left (icon, temperature, high and low, time); the next six hours on the right, each with its hour, icon, temperature and a bar for the chance of rain or snow.</dd></div>
+        <div><dt>Good for</dt><dd>planning the next few hours: when the snow starts, how cold it gets tonight</dd></div>
+        <div><dt>Data it needs</dt><dd>current conditions and an hourly forecast</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w3">
+      <h2 id="w3">3. Five days <span class="tag">picked</span></h2>
+      <div class="bezel"><canvas data-wx="days" role="img" aria-label="Weather idea 3: Five days"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A column for each of the next five days: day, icon, high, low and chance of rain or snow. Today in amber. Now along the bottom.</dd></div>
+        <div><dt>Good for</dt><dd>the week ahead at a glance</dd></div>
+        <div><dt>Data it needs</dt><dd>a daily forecast</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w4">
+      <h2 id="w4">4. The next 24 hours as a graph <span class="tag">picked</span></h2>
+      <div class="bezel"><canvas data-wx="graph" role="img" aria-label="Weather idea 4: The next 24 hours as a graph"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Temperature as an amber line with a soft fill under it, the chance of rain or snow as bars underneath, times along the bottom. Now, high and low on top.</dd></div>
+        <div><dt>Good for</dt><dd>seeing the shape of the day: the overnight low, when it warms up</dd></div>
+        <div><dt>Data it needs</dt><dd>an hourly forecast for 24 hours</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w5">
+      <h2 id="w5">5. A living scene <span class="tag">picked</span></h2>
+      <div class="bezel"><canvas data-wx="scene" role="img" aria-label="Weather idea 5: A living scene"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The weather drawn as a small animated scene: the sun turning, clouds drifting, rain or snow falling, lightning in a storm, fog rolling. Temperature and high and low on top.</dd></div>
+        <div><dt>Good for</dt><dd>something nice to look at; it fits with the idle animations</dd></div>
+        <div><dt>Data it needs</dt><dd>current conditions only</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w6">
+      <h2 id="w6">6. Rain or snow soon <span class="tag">not picked</span></h2>
+      <div class="bezel"><canvas data-wx="soon" role="img" aria-label="Weather idea 6: Rain or snow soon"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>One big message (SNOW IN 30 MIN, or DRY FOR 3 HRS) and the next three hours in 15-minute bars of how hard it will come down.</dd></div>
+        <div><dt>Good for</dt><dd>deciding whether to leave now</dd></div>
+        <div><dt>Data it needs</dt><dd>precipitation in 15-minute steps (not every weather service has it)</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w7">
+      <h2 id="w7">7. One panel each <span class="tag">not picked</span></h2>
+      <div class="bezel"><canvas data-wx="panels" role="img" aria-label="Weather idea 7: One panel each"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The two panels split the job: now on the left panel, tomorrow on the right one, each with its own icon and temperatures.</dd></div>
+        <div><dt>Good for</dt><dd>now and tomorrow, both big</dd></div>
+        <div><dt>Data it needs</dt><dd>current conditions and tomorrow's forecast</dd></div>
+      </dl>
+    </section>
+    <section class="concept" aria-labelledby="w8">
+      <h2 id="w8">8. UV gauge <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="uvgauge" role="img" aria-label="Weather idea 8: UV gauge"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The UV index big on a colored dial (green, yellow, orange, red, violet as it climbs), its level, today's peak and when it is, and the hours sunscreen is needed (UV 3 or more).</dd></div>
+        <div><dt>Good for</dt><dd>summer days: one look says whether to bother with sunscreen</dd></div>
+        <div><dt>Data it needs</dt><dd>UV now, UV by the hour (the peak and the sunscreen hours come from it)</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w9">
+      <h2 id="w9">9. UV through the day <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="uvday" role="img" aria-label="Weather idea 9: UV through the day"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A bar for each hour from 6 AM to 8 PM in the UV colors, now marked under its bar, the UV now and its level on the left, the sunscreen hours on the right.</dd></div>
+        <div><dt>Good for</dt><dd>seeing when the strong sun is (shown with a June day: in December Boston's UV stays at 1 or 2)</dd></div>
+        <div><dt>Data it needs</dt><dd>UV by the hour</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w10">
+      <h2 id="w10">10. Wind compass <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="compass" role="img" aria-label="Weather idea 10: Wind compass"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A compass with an arrow showing where the wind is blowing (it sways, more in the gusts), the speed in big digits, where it comes from and the gusts.</dd></div>
+        <div><dt>Good for</dt><dd>a windy day: how hard and from where</dd></div>
+        <div><dt>Data it needs</dt><dd>wind speed, direction and gusts now</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w11">
+      <h2 id="w11">11. Wind flow <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="flow" role="img" aria-label="Weather idea 11: Wind flow"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Streaks blow across the board in the wind's direction at its speed, faster and brighter in a gust. Speed and gusts on top, the next 12 hours of wind as bars (with gusts as dots) along the bottom.</dd></div>
+        <div><dt>Good for</dt><dd>feeling the wind from across the room; nice to look at</dd></div>
+        <div><dt>Data it needs</dt><dd>wind now and by the hour</dd></div>
+      </dl>
+    </section>
+    <section class="concept" aria-labelledby="w12">
+      <h2 id="w12">12. Wind today <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="windday" role="img" aria-label="Weather idea 12: Wind today"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The wind now big on top (from NW at 12, gusts), the day's peak, then a bar for each hour from 6 AM to 9 PM with the gusts as white marks and arrows every 3 hours showing which way it blows. Hours already past are dimmer; now is marked.</dd></div>
+        <div><dt>Good for</dt><dd>deciding when to go out today; how gusty it gets</dd></div>
+        <div><dt>Data it needs</dt><dd>wind speed, gusts and direction by the hour</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w13">
+      <h2 id="w13">13. Wind this week <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="windweek" role="img" aria-label="Weather idea 13: Wind this week"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A column for each day of the week: which way it blows, the top speed big, the gusts, and a small bar. Friday to Sunday sit on a warm band so the weekend stands out.</dd></div>
+        <div><dt>Good for</dt><dd>planning the weekend: which day is calm</dd></div>
+        <div><dt>Data it needs</dt><dd>daily top wind speed, gusts and main direction</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="w14">
+      <h2 id="w14">14. Disc golf forecast <span class="tag">new</span></h2>
+      <div class="bezel"><canvas data-wx="discgolf" role="img" aria-label="Weather idea 14: Disc golf forecast"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The coming Friday, Saturday and Sunday at a course he picks (it can be another place than home): conditions, high and low, wind with gusts and which way it blows, and the UV with its color and level.</dd></div>
+        <div><dt>Good for</dt><dd>the question that matters: which day to play, and where</dd></div>
+        <div><dt>Data it needs</dt><dd>a daily forecast at the course: high, low, wind, gusts, direction, UV</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/weather-ideas.js"></script>
+</body>
+</html>

@@ -69,7 +69,7 @@
   <script>
     (function () {
       var BASE = location.pathname.replace(/\/board\/?$/, "");
-      var CURRENT = ["py-v14", "web-v14"];
+      var CURRENT = ["py-v15", "web-v15"];
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
       var $ = function (id) { return document.getElementById(id); };
       $("settings-link").href = BASE;
@@ -155,8 +155,8 @@
           ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"]
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
-          ["Board state", ({ golf: "PDGA Leaderboard", idle: "Idle Animation", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock" }[d.chosen || d.state] || "PDGA Leaderboard") +
-            (d.chosen && d.state !== d.chosen ? " (showing " + (d.state === "idle" && d.idle === "basket" ? "No live rounds" : { idle: "Idle Animation", spotify: "Spotify", transit: "MBTA Tracker", clock: "Clock" }[d.state] || d.state) + " for now)" : "") + (d.power === false ? ", power off" : ""), d.power === false ? "warn" : ""],
+          ["Board state", ({ golf: "PDGA Leaderboard", idle: "Idle Animation", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", weather: "Weather" }[d.chosen || d.state] || "PDGA Leaderboard") +
+            (d.chosen && d.state !== d.chosen ? " (showing " + (d.state === "idle" && d.idle === "basket" ? "No live rounds" : { idle: "Idle Animation", spotify: "Spotify", transit: "MBTA Tracker", clock: "Clock", weather: "Weather" }[d.state] || d.state) + " for now)" : "") + (d.power === false ? ", power off" : ""), d.power === false ? "warn" : ""],
           ["Phase", ({ round: "On the course", cooldown: "Cooldown", between: "Between rounds", after: "After the event", none: "Nothing live", idle: "Idle state" }[d.phase] || "-") +
             (d.phaseUntil ? " until " + new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), ""],
           ["Board", d.on ? "on" : d.state === "off" ? "off (board state)" : "off (quiet hours)", d.on ? "ok" : "warn"],
@@ -204,6 +204,8 @@ function spotifyLine(sp) {
         if (info.screen === "off") line = d.power === false ? "Off (power switch)" : d.quiet ? "Off for quiet hours" : "Off between events";
         else if (info.screen === "spotify") line = spotifyLine(info.spotify);
         else if (info.screen === "transit") line = transitLine(info.transit);
+        else if (info.screen === "weather") line = "Weather: " + ({ now: "right now", hours: "now and the next hours", days: "five days", graph: "the next 24 hours", scene: "the living scene", uvday: "UV through the day", windday: "wind today", windweek: "wind this week", discgolf: "disc golf forecast" }[info.weather] || info.weather) +
+          (d.state === "weather" && info.view.weather && info.view.weather.ready === false ? (info.view.weather.noPlace ? " (no place set on the phone yet)" : " (waiting for the first forecast)") : "");
         else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits") +
           (d.clock.rise != null ? " (sunrise " + Math.floor(d.clock.rise / 60) + ":" + String(d.clock.rise % 60).padStart(2, "0") + ", sunset " + Math.floor(d.clock.set / 60) + ":" + String(d.clock.set % 60).padStart(2, "0") + ")" : "");
         else if (info.screen === "idle") line = (d.state === "idle" && d.idle === "basket" ? "No live rounds: the next event" : d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen") +
@@ -220,14 +222,14 @@ function spotifyLine(sp) {
         fillKv("dbg-screen", [
           ["Layout", LAYOUT_NAMES[d.layout] || d.layout],
           ["Page", info.pages.length ? (info.index + 1) + " of " + info.pages.length : "none"],
-          ["Showing", info.screen === "page" ? BoardMirror.describe(info.page) : info.screen === "idle" ? "idle screen" : info.screen === "spotify" ? "Spotify, now playing" : info.screen === "transit" ? "MBTA next arrivals" : info.screen === "clock" ? "the clock" : "nothing (off)"],
+          ["Showing", info.screen === "page" ? BoardMirror.describe(info.page) : info.screen === "idle" ? "idle screen" : info.screen === "spotify" ? "Spotify, now playing" : info.screen === "transit" ? "MBTA next arrivals" : info.screen === "clock" ? "the clock" : info.screen === "weather" ? "the weather (" + info.weather + ")" : "nothing (off)"],
           ["Next page in", info.screen === "page" && info.pages.length > 1 ? Math.ceil(info.nextInMs / 1000) + " s" : "stays"],
           ["Mirror", info.following ? "following the page the board reported" : "the board has not reported this page: cycling on its own",
             info.following ? "ok" : "warn"]
         ]);
       }
 
-      ["font.js", "display.js", "screens.js", "life.js", "idles.js", "mirror.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "wxicons.js", "screens.js", "life.js", "idles.js", "mirror.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var el = document.createElement("script");

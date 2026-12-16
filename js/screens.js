@@ -1269,11 +1269,366 @@ var Screens = (function () {
     for (var i = 0; i < TRANSIT_ROWS; i++) drawTransitRow(fb, i, rows[i] || null);
   }
 
+  /* ---------- weather (board version 15, owner's feature 6) ----------
+   * Drawn from reply.weather (server/src/weather.js): whole numbers, Fahrenheit and mph. Icons from
+   * js/wxicons.js (sizes L 24, M 14, S 10). One layout per page; the page and the living scene's frame
+   * come from the server's time (weatherPage, tick = ms / 100), so the board and the mirror agree.
+   *
+   *   now       icon L at 3,4; temperature 4x at 32,4; condition 32,29; HI and LO right; place right y 22;
+   *             line y 39; FEELS and WIND y 44, RAIN or SNOW and UV y 53; clock bottom right y 58
+   *   hours     left panel 0-41 (icon L, temperature 2x, H/L, place, clock without AM/PM); line x 42;
+   *             the next six hours at x 51 + 14 i: hour, icon S, temperature, chance bar (bottom y 49), chance
+   *   days      five columns at x 13 + 25 i: day (today amber), icon M, high, low, chance; band y 49:
+   *             NOW, temperature, condition, place right
+   *   graph     temperature 2x, icon S, place, H and L of the 24 hours; line chart x 14-126, y 17-42
+   *             with a soft fill; chance bars y 45-51; times y 57
+   *   scene     ground y 56-63, sky by condition (sun or moon, drifting clouds, rain, snow, lightning,
+   *             fog), temperature 3x, condition, H/L and place on a dark patch, clock bottom right
+   *   uvday     UV now 2x and its level; place; sunscreen hours and the peak right; a bar per hour
+   *             6 AM to 9 PM at x 8 + 7 i in the UV colors (bottom y 49), now marked, times y 57
+   *   windday   wind now 2x, gusts, place, peak; a bar per hour 6 AM to 9 PM with gust marks and
+   *             arrows every 3 hours; hours past dimmer; now marked; times y 57
+   *   windweek  seven columns at x 9 + 18 i: day, arrow, top speed 2x, gusts, bars; Friday to Sunday
+   *             on a warm band
+   *   discgolf  DISC GOLF and the course; three columns of 43: day, icon M, high 2x, low, wind arrow,
+   *             speed and gusts, UV and its level
+   */
+  var WEATHER_LAYOUTS = ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"];
+  var WX = {
+    text: [230, 230, 235], dim: [120, 122, 135], faint: [40, 40, 50], amber: [255, 170, 40], rain: [70, 140, 255],
+    snow: [200, 220, 255], place: [150, 140, 110], wind: [80, 130, 200], windNow: [120, 175, 255], fill: [45, 28, 6],
+    warm: [22, 16, 4], grass: [20, 45, 20], snowGround: [150, 160, 180], bolt: [255, 190, 30], fogBand: [55, 58, 66]
+  };
+  var WX_SIZES = { L: 24, M: 14, S: 10 };
+  function fd(a, b) { return Math.floor(a / b); }
+  function wxScale(c, k) { return [fd(c[0] * k, 1000), fd(c[1] * k, 1000), fd(c[2] * k, 1000)]; }
+  function wxNum(n) { return n === null || n === undefined ? "--" : String(n); }
+  function wxText(fb, t, x, y, c) { fb.drawText(String(t), x, y, c); }
+  function wxRight(fb, t, right, y, c) { fb.drawTextRight(String(t), right, y, c); }
+  function wxMid(fb, t, cx, y, c) { t = String(t); fb.drawText(t, cx - fd(fb.textWidth(t), 2), y, c); }
+  function wxMid2(fb, t, cx, y, c, s) { t = String(t); drawScaled(fb, t, cx - fd(scaledWidth(fb, t, s), 2), y, c, s); }
+  /* A temperature: the digits s times bigger, then the degree sign (2x next to 4x digits, else 1x). */
+  function wxDegScale(s) { return s >= 4 ? 2 : 1; }
+  function wxTempWidth(fb, n, s) { var d = wxDegScale(s); return scaledWidth(fb, wxNum(n), s) + (n === null || n === undefined ? 0 : s + 3 * d); }
+  function wxTemp(fb, n, x, y, c, s) {
+    s = s || 1;
+    drawScaled(fb, wxNum(n), x, y, c, s);
+    if (n !== null && n !== undefined) drawScaled(fb, "°", x + scaledWidth(fb, wxNum(n), s) + s, y, c, wxDegScale(s));
+  }
+  function wxTempMid(fb, n, cx, y, c, s) { wxTemp(fb, n, cx - fd(wxTempWidth(fb, n, s || 1), 2), y, c, s); }
+  function wxTempRight(fb, n, right, y, c, s) { wxTemp(fb, n, right - wxTempWidth(fb, n, s || 1) + 1, y, c, s); }
+  function wxIcon(fb, kind, size, x, y) {
+    var rows = (WX_ICONS[size] || {})[kind] || WX_ICONS[size].cloudy;
+    for (var r = 0; r < rows.length; r++) for (var k = 0; k < rows[r].length; k++) {
+      var c = WX_PALETTE[rows[r][k]];
+      if (c) fb.setPixel(x + k, y + r, c);
+    }
+  }
+  function wxLine(fb, x0, y0, x1, y1, c) { clockLine(fb, x0, y0, x1, y1, c, 1); }
+  function hourLabel(h) { return h === 0 ? "12A" : h < 12 ? h + "A" : h === 12 ? "12P" : (h - 12) + "P"; }
+  function compass(d) { return d === null || d === undefined ? "" : ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][fd(d + 22, 45) % 8]; }
+  function uvColor(v) { return v === null || v === undefined || v <= 2 ? [60, 200, 60] : v <= 5 ? [240, 220, 30] : v <= 7 ? [255, 130, 0] : v <= 10 ? [240, 40, 40] : [170, 70, 255]; }
+  function uvName(v) { return v === null || v === undefined ? "" : v <= 2 ? "LOW" : v <= 5 ? "MODERATE" : v <= 7 ? "HIGH" : v <= 10 ? "VERY HIGH" : "EXTREME"; }
+  function wetColor(kind) { return kind === "snow" ? WX.snow : WX.rain; }
+  /* An arrow centered at cx, cy pointing where the wind blows (it comes from d degrees); half its length is h. */
+  function wxArrow(fb, cx, cy, h, d, c) {
+    if (d === null || d === undefined) return;
+    var k = fd(mod(d + 180, 360), 3);
+    var tip = clockPoint(cx, cy, h, k), tail = clockPoint(cx, cy, h, k + 60);
+    wxLine(fb, tail[0], tail[1], tip[0], tip[1], c);
+    var hl = h > 3 ? 3 : 2;
+    var a = clockPoint(tip[0], tip[1], hl, k + 50), b = clockPoint(tip[0], tip[1], hl, k + 70);
+    wxLine(fb, tip[0], tip[1], a[0], a[1], c);
+    wxLine(fb, tip[0], tip[1], b[0], b[1], c);
+  }
+  /* Today's hours (6 AM to 9 PM) by the hour of the day. */
+  function wxTodayAt(w, h) { for (var i = 0; i < (w.today || []).length; i++) if (w.today[i].h === h) return w.today[i]; return null; }
+  function wxNowLabel(w) { var k = w.now && w.now.k; return k === "snow" ? "SNOW" : "RAIN"; }
+
+  function drawWxNow(fb, w, clock) {
+    var n = w.now;
+    wxIcon(fb, n.k, "L", 3, 4);
+    wxTemp(fb, n.t, 32, 4, WX.text, 4);
+    wxText(fb, n.name, 32, 29, WX.dim);
+    wxRight(fb, "HI", 108, 6, WX.dim); wxTempRight(fb, n.hi, 126, 6, WX.text, 1);
+    wxRight(fb, "LO", 108, 14, WX.dim); wxTempRight(fb, n.lo, 126, 14, WX.text, 1);
+    if (w.place && 32 + wxTempWidth(fb, n.t, 4) + 4 <= 127 - fb.textWidth(w.place)) wxRight(fb, w.place, 126, 22, WX.place);
+    fb.fillRect(2, 39, 124, 1, WX.faint);
+    wxText(fb, "FEELS", 2, 44, WX.dim); wxTemp(fb, n.feels, 25, 44, WX.text, 1);
+    wxText(fb, "WIND", 50, 44, WX.dim);
+    wxText(fb, (compass(n.d) + " " + wxNum(n.w)).trim() + (n.g !== null && n.w !== null && n.g >= n.w + 5 ? " G" + n.g : ""), 69, 44, WX.text);
+    wxText(fb, wxNowLabel(w), 2, 53, WX.dim); wxText(fb, wxNum(n.p) + (n.p === null ? "" : "%"), 25, 53, WX.text);
+    wxText(fb, "UV", 50, 53, WX.dim); wxText(fb, wxNum(n.uv), 61, 53, uvColor(n.uv)); wxText(fb, uvName(n.uv), 61 + fb.textWidth(wxNum(n.uv)) + 4, 53, WX.dim);
+    if (clock) wxRight(fb, clock, 126, 58, WX.dim);
+  }
+
+  function drawWxHours(fb, w, clock) {
+    var n = w.now;
+    wxIcon(fb, n.k, "L", 9, 2);
+    wxTempMid(fb, n.t, 21, 28, WX.text, 2);
+    wxMid(fb, "H" + wxNum(n.hi) + " L" + wxNum(n.lo), 21, 41, WX.dim);
+    if (w.place) wxMid(fb, fb.fit(w.place, 40), 21, 48, WX.place);
+    if (clock) wxMid(fb, clock.split(" ")[0], 21, 56, WX.dim);
+    fb.fillRect(42, 2, 1, 60, WX.faint);
+    for (var i = 0; i < 6; i++) {
+      var hr = (w.hours || [])[i + 1];
+      if (!hr) break;
+      var cx = 51 + i * 14;
+      wxMid(fb, hourLabel(hr.h), cx, 2, WX.dim);
+      wxIcon(fb, hr.k, "S", cx - 5, 9);
+      wxTempMid(fb, hr.t, cx, 21, WX.text, 1);
+      var p = hr.p || 0, bh = fd(p * 20, 100);
+      if (bh) fb.fillRect(cx - 3, 50 - bh, 6, bh, wxScale(wetColor(hr.k), 750));
+      fb.fillRect(cx - 3, 50, 6, 1, WX.faint);
+      if (p >= 20) wxMid(fb, String(p), cx, 54, WX.dim);
+    }
+  }
+
+  function drawWxDays(fb, w) {
+    for (var i = 0; i < 5; i++) {
+      var d = (w.days || [])[i];
+      if (!d) break;
+      var cx = 13 + i * 25;
+      wxMid(fb, d.wd, cx, 2, i === 0 ? WX.amber : WX.dim);
+      wxIcon(fb, i === 0 && w.now ? w.now.k : d.k, "M", cx - 7, 9);
+      wxTempMid(fb, d.hi, cx, 26, WX.text, 1);
+      wxTempMid(fb, d.lo, cx, 33, WX.dim, 1);
+      if ((d.p || 0) >= 20) wxMid(fb, d.p + "%", cx, 40, wxScale(WX.rain, 900));
+    }
+    fb.fillRect(0, 49, 128, 1, WX.faint);
+    wxText(fb, "NOW", 2, 54, WX.dim);
+    var x = 16 + wxTempWidth(fb, w.now.t, 1) + 4;
+    wxTemp(fb, w.now.t, 16, 54, WX.text, 1);
+    var placeW = w.place ? fb.textWidth(w.place) : 0;
+    var room = (w.place ? 126 - placeW - 4 : 126) - x + 1;
+    wxText(fb, fb.fit(w.now.name, room), x, 54, WX.dim);
+    if (w.place) wxRight(fb, w.place, 126, 54, WX.place);
+  }
+
+  function drawWxGraph(fb, w) {
+    var hours = (w.hours || []).slice(0, 24), n = hours.length;
+    wxTemp(fb, w.now.t, 2, 1, WX.text, 2);
+    var ix = 2 + wxTempWidth(fb, w.now.t, 2) + 3;
+    wxIcon(fb, w.now.k, "S", ix, 1);
+    var temps = hours.map(function (h) { return h.t; }).filter(function (t) { return t !== null; });
+    if (n < 2 || !temps.length) return;
+    var max = Math.max.apply(null, temps), min = Math.min.apply(null, temps);
+    var hl = "H" + max + " L" + min;
+    wxRight(fb, hl, 126, 3, WX.dim);
+    if (w.place) {
+      var px = ix + 13, room = 126 - fb.textWidth(hl) - 4 - px + 1;
+      if (room >= 12) wxText(fb, fb.fit(w.place, room), px, 3, WX.place);
+    }
+    var x0 = 14, span = 112, top = 17, bot = 42;
+    var xs = [], ys = [];
+    for (var i = 0; i < n; i++) {
+      xs.push(x0 + fd(i * span, n - 1));
+      var t = hours[i].t === null ? min : hours[i].t;
+      ys.push(max === min ? fd(top + bot, 2) : bot - fd((t - min) * (bot - top), max - min));
+    }
+    for (i = 0; i < n - 1; i++) {
+      for (var x = xs[i]; x < xs[i + 1]; x++) {
+        var y = ys[i] + fd((ys[i + 1] - ys[i]) * (x - xs[i]), xs[i + 1] - xs[i]);
+        if (bot - y > 0) fb.fillRect(x, y + 1, 1, bot - y, WX.fill);
+      }
+    }
+    for (i = 0; i < n - 1; i++) wxLine(fb, xs[i], ys[i], xs[i + 1], ys[i + 1], WX.amber);
+    wxText(fb, String(max), 1, top - 2, WX.dim);
+    wxText(fb, String(min), 1, bot - 4, WX.dim);
+    for (i = 0; i < n; i++) {
+      var bh = fd((hours[i].p || 0) * 7, 100);
+      if (bh) fb.fillRect(xs[i] - 1, 52 - bh, 3, bh, wxScale(wetColor(hours[i].k), 700));
+    }
+    fb.fillRect(x0, 52, span + 1, 1, WX.faint);
+    wxText(fb, "NOW", x0, 57, WX.dim);
+    var lastRight = x0 + fb.textWidth("NOW");
+    for (i = 1; i < n; i++) {
+      var h = hours[i].h;
+      if (h % 6) continue;
+      var lab = hourLabel(h), lx = xs[i] - fd(fb.textWidth(lab), 2);
+      if (lx <= lastRight + 2 || lx + fb.textWidth(lab) > 127) continue;
+      wxText(fb, lab, lx, 57, WX.dim);
+      lastRight = lx + fb.textWidth(lab);
+    }
+    fb.setPixel(xs[0], ys[0], WX.text);
+  }
+
+  /* The living scene, frame t (one per 100 ms of the server's time). */
+  function drawWxScene(fb, w, clock, t) {
+    var k = w.now.k, snowy = k === "snow", i;
+    fb.fillRect(0, 56, 128, 8, snowy ? WX.snowGround : WX.grass);
+    if (k === "clear" || k === "partly") wxIcon(fb, "clear", "L", 92, 3);
+    if (k === "clearn" || k === "partlyn") wxIcon(fb, "clearn", "L", 92, 3);
+    if (k !== "clear" && k !== "clearn" && k !== "fog") {
+      var shape = k === "storm" ? "storm" : "cloudy";
+      var clouds = [[0, 4, 12], [60, 0, 7], [105, 8, 10]];
+      for (i = 0; i < 3; i++) {
+        if ((k === "partly" || k === "partlyn") && i === 1) continue;
+        var cx = mod(clouds[i][0] + fd(t * clouds[i][2], 100), 170) - 30;
+        drawWxCloud(fb, cx, clouds[i][1], shape === "storm" ? WX_PALETTE.d : (i === 1 ? WX_PALETTE.g : WX_PALETTE.w));
+      }
+    }
+    if (k === "rain" || k === "storm") {
+      for (i = 0; i < 34; i++) {
+        var x = (i * 29) % 128, y = mod(i * 17 + t * (2 + i % 3), 40) + 16;
+        wxLine(fb, x, y, x - 1, y + 2, wxScale(WX.rain, 850));
+        if (y > 50) fb.setPixel(x - 2, 55, wxScale(WX.rain, 600));
+      }
+      if (k === "storm" && t % 60 < 3) {
+        wxLine(fb, 70, 14, 64, 30, WX.bolt); wxLine(fb, 64, 30, 72, 30, WX.bolt); wxLine(fb, 72, 30, 66, 48, WX.bolt);
+      }
+    }
+    if (snowy) {
+      for (i = 0; i < 40; i++) {
+        var fy = mod((i * 53) % 56 + fd(t * (4 + (i % 5) * 2), 10), 56), fx = (i * 37) % 128 + fd(SIN120[mod(t * 2 + i * 7, 120)] * 2, 1000);
+        fb.setPixel(fx, fy, WX.snow);
+      }
+    }
+    if (k === "fog") {
+      for (i = 0; i < 6; i++) fb.fillRect(mod(fd(t * (3 + i), 10) + i * 30, 160) - 30, 12 + i * 7, 60, 2, WX.fogBand);
+    }
+    var pw = Math.max(wxTempWidth(fb, w.now.t, 3), fb.textWidth(w.now.name), w.place ? fb.textWidth(w.place) : 0);
+    fb.fillRect(0, 0, pw + 6, w.place ? 42 : 35, [0, 0, 0]);
+    wxTemp(fb, w.now.t, 3, 3, WX.text, 3);
+    wxText(fb, w.now.name, 3, 21, WX.text);
+    wxText(fb, "H" + wxNum(w.now.hi) + " L" + wxNum(w.now.lo), 3, 28, WX.dim);
+    if (w.place) wxText(fb, w.place, 3, 35, WX.place);
+    if (clock) wxRight(fb, clock, 126, 58, snowy ? [60, 65, 80] : [90, 120, 90]);
+  }
+  /* A cloud for the scene: the big cloudy icon's front cloud shape, in one color. */
+  function drawWxCloud(fb, x, y, c) {
+    var rows = WX_ICONS.L.cloudy;
+    for (var r = 0; r < rows.length; r++) for (var k = 0; k < rows[r].length; k++) if (rows[r][k] === "w") fb.setPixel(x + k, y + r, c);
+  }
+
+  function drawWxUvDay(fb, w) {
+    var uv = w.now.uv, today = w.today || [];
+    drawScaled(fb, "UV " + wxNum(uv), 2, 2, uvColor(uv), 2);
+    wxText(fb, uvName(uv), 2, 15, uvColor(uv));
+    if (w.place) wxText(fb, w.place, 2, 22, WX.place);
+    var first = -1, last = -1, peak = null, peakH = null;
+    for (var i = 0; i < today.length; i++) {
+      var v = today[i].uv;
+      if (v !== null && v >= 3) { if (first < 0) first = today[i].h; last = today[i].h; }
+      if (v !== null && (peak === null || v > peak)) { peak = v; peakH = today[i].h; }
+    }
+    wxRight(fb, "SUNSCREEN", 126, 2, WX.dim);
+    wxRight(fb, first < 0 ? "NOT NEEDED" : hourLabel(first) + "-" + hourLabel((last + 1) % 24), 126, 9, first < 0 ? WX.dim : WX.text);
+    if (peak !== null) wxRight(fb, "PEAK " + peak + " " + hourLabel(peakH), 126, 16, WX.dim);
+    for (i = 0; i < 16; i++) {
+      var hr = wxTodayAt(w, 6 + i), x = 8 + i * 7;
+      var u = hr && hr.uv !== null ? Math.min(hr.uv, 12) : 0, h = fd(u * 22, 11);
+      if (h) fb.fillRect(x, 50 - h, 6, h, wxScale(uvColor(u), 6 + i === w.hourNow ? 1000 : 600));
+      fb.fillRect(x, 50, 6, 1, WX.faint);
+    }
+    if (w.hourNow >= 6 && w.hourNow <= 21) fb.fillRect(8 + (w.hourNow - 6) * 7 + 2, 52, 2, 2, WX.text);
+    wxText(fb, "6A", 8, 57, WX.dim); wxMid(fb, "12P", 8 + 6 * 7 + 3, 57, WX.dim); wxMid(fb, "6P", 8 + 12 * 7 + 3, 57, WX.dim);
+  }
+
+  function drawWxWindDay(fb, w) {
+    var n = w.now, i;
+    drawScaled(fb, (compass(n.d) + " " + wxNum(n.w)).trim(), 2, 1, WX.text, 2);
+    wxText(fb, "GUSTS " + wxNum(n.g), 2, 13, WX.dim);
+    if (w.place) wxRight(fb, w.place, 126, 1, WX.place);
+    var max = 10, peak = null;
+    for (i = 0; i < 16; i++) {
+      var hr = wxTodayAt(w, 6 + i);
+      if (!hr) continue;
+      max = Math.max(max, hr.g || 0, hr.w || 0);
+      if (hr.w !== null && (!peak || hr.w > peak.w)) peak = hr;
+    }
+    if (peak) wxRight(fb, "PEAK " + peak.w + (peak.g !== null ? " G" + peak.g : "") + " " + hourLabel(peak.h), 126, 13, WX.dim);
+    for (i = 0; i < 16; i++) {
+      var h2 = wxTodayAt(w, 6 + i), x = 8 + i * 7;
+      fb.fillRect(x, 50, 5, 1, WX.faint);
+      if (!h2) continue;
+      var past = 6 + i < w.hourNow, cur = 6 + i === w.hourNow;
+      var bh = fd((h2.w || 0) * 26, max);
+      if (bh) fb.fillRect(x, 50 - bh, 5, bh, cur ? WX.windNow : wxScale(WX.wind, past ? 550 : 850));
+      if (h2.g !== null) fb.fillRect(x, 50 - fd(h2.g * 26, max), 5, 1, past ? WX.dim : WX.text);
+      if (i % 3 === 1) wxArrow(fb, x + 2, 20, 2, h2.d, WX.dim);
+    }
+    if (w.hourNow >= 6 && w.hourNow <= 21) fb.fillRect(8 + (w.hourNow - 6) * 7 + 1, 52, 3, 2, WX.text);
+    wxText(fb, "6A", 8, 57, WX.dim); wxMid(fb, "12P", 8 + 6 * 7 + 2, 57, WX.dim); wxMid(fb, "6P", 8 + 12 * 7 + 2, 57, WX.dim);
+  }
+
+  function drawWxWindWeek(fb, w) {
+    var days = (w.days || []).slice(0, 7), max = 10, i;
+    for (i = 0; i < days.length; i++) max = Math.max(max, days[i].g || 0, days[i].w || 0);
+    for (i = 0; i < days.length; i++) {
+      var d = days[i], cx = 9 + i * 18, wk = d.wd === "FRI" || d.wd === "SAT" || d.wd === "SUN";
+      if (wk) fb.fillRect(cx - 8, 8, 16, 56, WX.warm);
+      wxMid(fb, d.wd, cx, 10, wk ? WX.amber : WX.dim);
+      wxArrow(fb, cx, 22, 4, d.d, WX.text);
+      wxMid2(fb, wxNum(d.w), cx, 30, WX.text, 2);
+      wxMid(fb, "G" + wxNum(d.g), cx, 43, WX.dim);
+      var gh = fd((d.g || 0) * 10, max), hw = fd((d.w || 0) * 10, max);
+      if (gh) fb.fillRect(cx - 3, 61 - gh, 6, gh, wxScale(WX.wind, 500));
+      if (hw) fb.fillRect(cx - 3, 61 - hw, 6, hw, WX.wind);
+    }
+    wxText(fb, "WIND THIS WEEK", 2, 1, WX.dim);
+    if (w.place) wxRight(fb, w.place, 126, 1, WX.place);
+  }
+
+  function drawWxDiscGolf(fb, w) {
+    wxText(fb, "DISC GOLF", 2, 1, WX.amber);
+    fb.fillRect(0, 8, 128, 1, WX.faint);
+    var g = w.golf;
+    if (!g || !g.days || !g.days.length) {
+      wxMid(fb, "SET THE COURSE", 64, 26, WX.dim);
+      wxMid(fb, "ON THE PHONE", 64, 34, WX.dim);
+      return;
+    }
+    wxRight(fb, fb.fit(g.place, 80), 126, 1, WX.place);
+    for (var i = 0; i < g.days.length && i < 3; i++) {
+      var d = g.days[i], x0 = i * 43, cx = x0 + 21;
+      if (i) fb.fillRect(x0 - 1, 11, 1, 51, WX.faint);
+      wxMid(fb, d.wd, cx, 11, WX.text);
+      wxIcon(fb, d.k, "M", x0 + 2, 17);
+      wxTemp(fb, d.hi, x0 + 19, 19, WX.text, 2);
+      wxText(fb, "LOW", x0 + 3, 34, WX.dim); wxTemp(fb, d.lo, x0 + 20, 34, WX.dim, 1);
+      wxArrow(fb, x0 + 6, 43, 3, d.d, WX.text);
+      wxText(fb, wxNum(d.w), x0 + 12, 41, WX.text);
+      wxText(fb, "G" + wxNum(d.g), x0 + 23, 41, WX.dim);
+      wxText(fb, "UV", x0 + 3, 49, WX.dim); wxText(fb, wxNum(d.uv), x0 + 14, 49, uvColor(d.uv));
+      wxText(fb, uvName(d.uv), x0 + 3, 56, wxScale(uvColor(d.uv), 800));
+    }
+  }
+
+  /* The weather page on screen at the server's time (one layout per page, a fixed schedule). */
+  function weatherPage(weather, serverMs, pageMs) {
+    var list = ((weather && weather.layouts) || []).filter(function (l) { return WEATHER_LAYOUTS.indexOf(l) !== -1; });
+    if (!list.length) return null;
+    return list[mod(fd(serverMs, pageMs || 8000), list.length)];
+  }
+
+  /* Draws one weather layout. clock: "3:42 PM" or ""; t: the scene's frame (server ms / 100). */
+  function drawWeather(fb, weather, layout, clock, t) {
+    if (!weather || !weather.ready || !weather.now) {
+      wxIcon(fb, "cloudy", "L", 52, 8);
+      wxMid(fb, "WEATHER", 64, 38, WX.text);
+      wxMid(fb, !weather || weather.noPlace ? "SET THE PLACE ON THE PHONE" : "WAITING FOR THE FORECAST", 64, 48, WX.dim);
+      return;
+    }
+    if (layout === "hours") drawWxHours(fb, weather, clock);
+    else if (layout === "days") drawWxDays(fb, weather);
+    else if (layout === "graph") drawWxGraph(fb, weather);
+    else if (layout === "scene") drawWxScene(fb, weather, clock, t || 0);
+    else if (layout === "uvday") drawWxUvDay(fb, weather);
+    else if (layout === "windday") drawWxWindDay(fb, weather);
+    else if (layout === "windweek") drawWxWindWeek(fb, weather);
+    else if (layout === "discgolf") drawWxDiscGolf(fb, weather);
+    else drawWxNow(fb, weather, clock);
+  }
+
   return {
     drawTransit: drawTransit,
     transitOneState: transitOneState,
     transitOneStep: transitOneStep,
     drawClock: drawClock,
+    drawWeather: drawWeather,
+    weatherPage: weatherPage,
+    WEATHER_LAYOUTS: WEATHER_LAYOUTS,
     clockState: clockState,
     clockAt: clockAt,
     CLOCK_STYLES: CLOCK_STYLES,

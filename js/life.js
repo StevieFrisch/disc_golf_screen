@@ -13,6 +13,11 @@
  *   stuck      the field repeats itself (period 1 to 4, which covers still lifes, blinkers and
  *              most oscillators) or is empty, STUCK_TICKS generations in a row; or MAX_GENS reached
  *   fade       FADE_TICKS steps darker, then a fresh start with the next seed
+ *   seeds      the board runs only SEEDS (owner, 2026-12-16: random-looking but not overwhelming), in
+ *              order, starting at one picked from its clock. They were chosen from 1,500 random seeds:
+ *              each keeps moving for the full MAX_GENS (10 minutes), in at least 4 of 32 areas of the
+ *              screen to the end, about 10% of the field lit at most after the first 10 generations.
+ *              The start is sparse (each cell alive 1 in 8) so the first frames are not a wall of noise.
  *   cells      1 alive, 0 dead
  *
  * Pixel map: cells y 0-55, line y 56, clock centered at y 58.
@@ -35,11 +40,21 @@ var Life = (function () {
     return x >>> 0;
   }
 
+  var SEEDS = [495561824, 987900837, 3660671880, 4007338905, 3561408139, 126947162, 2296767747, 1066484187, 310171138, 1356461073, 3738025378, 3122353455, 1550358059, 323848591, 2810764501];
+
+  /* The next seed in the list (any other seed: the first one). */
   function nextSeed(seed) {
-    return xorshift(((seed ^ 0x9E3779B9) >>> 0) || 1);
+    var i = SEEDS.indexOf(seed >>> 0);
+    return SEEDS[(i + 1) % SEEDS.length];
   }
 
-  /* A fresh field: each row from 4 random 32-bit words, each the AND of two draws (about 1 in 4 cells alive). */
+  /* One of the seeds, from any whole number (the board uses its clock). */
+  function seedFor(n) {
+    var L = SEEDS.length;
+    return SEEDS[((Math.floor(n) % L) + L) % L];
+  }
+
+  /* A fresh field: each row from 4 random 32-bit words, each the AND of three draws (about 1 in 8 cells alive). */
   function start(seed) {
     var s = (seed >>> 0) || 1, r = s;
     var cells = new Uint8Array(W * H);
@@ -48,7 +63,9 @@ var Life = (function () {
         r = xorshift(r);
         var a = r;
         r = xorshift(r);
-        var w = (a & r) >>> 0;
+        var b = r;
+        r = xorshift(r);
+        var w = (a & b & r) >>> 0;
         for (var i = 0; i < 32; i++) if ((w >>> i) & 1) cells[y * W + k * 32 + i] = 1;
       }
     }
@@ -130,7 +147,7 @@ var Life = (function () {
 
   return {
     TICK_MS: TICK_MS, W: W, H: H, FADE_TICKS: FADE_TICKS, MAX_GENS: MAX_GENS, DEFAULT_COLOR: DEFAULT_COLOR, cleanColor: cleanColor,
-    start: start, tick: tick, advance: advance, draw: draw, clockText: clockText, nextSeed: nextSeed
+    start: start, tick: tick, advance: advance, draw: draw, clockText: clockText, nextSeed: nextSeed, seedFor: seedFor, SEEDS: SEEDS
   };
 })();
 if (typeof globalThis !== "undefined") globalThis.Life = Life;

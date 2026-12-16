@@ -40,7 +40,7 @@ var BoardMirror = (function () {
     /*
      * The Game of Life the board shows: rebuilt from the "life:<seed>:<tick>" it reported at its
      * last check-in, moved on by one tick per Life.TICK_MS. Without a recent report the mirror
-     * runs its own, with a new seed every 10 minutes of server time.
+     * runs its own, with the next of Life.SEEDS every 10 minutes of server time.
      */
     function lifeNow(serverNow) {
       var st = view.status, seed, target;
@@ -51,7 +51,7 @@ var BoardMirror = (function () {
         target = Number(m[2]) + Math.floor(since / Life.TICK_MS);
       } else {
         var slot = Math.floor(serverNow / 600000);
-        seed = (slot % 4294967295) + 1;
+        seed = Life.seedFor(slot);
         target = Math.floor((serverNow - slot * 600000) / Life.TICK_MS);
       }
       if (!life || lifeSeed !== seed || lifeTicks > target + 50) {
@@ -154,7 +154,7 @@ var BoardMirror = (function () {
       if (!view) return;
       frame++;
       fb.clear();
-      var d = view.display, at = null, screen, shownLife = null, shownAnim = null;
+      var d = view.display, at = null, screen, shownLife = null, shownAnim = null, shownWeather = null;
       fb.brightness = d.brightness;
       if (!d.on) screen = "off";
       else {
@@ -163,6 +163,13 @@ var BoardMirror = (function () {
           /* Clock state: the board's clock, from the server's time like the board. */
           screen = "clock";
           Screens.drawClock(fb, d.clock, Date.now() + clockOffset, d.utcOffset || 0);
+        } else if (!at && d.state === "weather" && view.weather && Screens.drawWeather) {
+          /* Weather state: the page and the scene's frame from the server's time of day, like the board. */
+          screen = "weather";
+          var wms = (((Date.now() + clockOffset) % 86400000) + 86400000) % 86400000;
+          var wl = Screens.weatherPage(view.weather, wms, d.pageSeconds * 1000) || "now";
+          shownWeather = wl;
+          Screens.drawWeather(fb, view.weather, wl, ["now", "hours", "scene"].indexOf(wl) !== -1 && typeof Life !== "undefined" ? Life.clockText(Date.now() + clockOffset, d.utcOffset) : "", wl === "scene" ? Math.floor(wms / 100) : 0);
         } else if (!at && view.spotify && view.spotify.item && Screens.drawSpotify) {
           /* Spotify state: the song where it is now (Spotify's reading moved on by the time since, whole seconds like the board). */
           screen = "spotify";
@@ -205,6 +212,7 @@ var BoardMirror = (function () {
           transit: screen === "transit" ? Screens.transitRows(view.transit, Date.now() + clockOffset - Date.parse(view.serverTime)) : null,
           life: shownLife ? { seed: shownLife.seed, tick: shownLife.tick, gen: shownLife.gen, fading: shownLife.fade >= 0 } : null,
           anim: shownAnim ? { name: d.idle, seed: shownAnim.seed, tick: shownAnim.tick } : null,
+          weather: shownWeather,
           index: at ? at.index : -1, page: at ? pages[at.index] : null,
           nextInMs: at ? at.nextInMs : null, following: at ? at.following : false
         });

@@ -1520,3 +1520,491 @@ def draw_clock(fb, clock, ms_utc, offset):
         _clock_edge(fb, t, dt)
     else:
         fb.draw_text_right(_hm12(t) + " " + _ampm(t), fb.width - 3, 58, (150, 150, 150))
+
+
+# ---------- weather (board version 15): the board's copy of the weather block in js/screens.js ----------
+# Read the pixel map in js/screens.js; this must draw the same pixels (board/tests/test_screens.py).
+import wxicons  # noqa: E402
+
+WEATHER_LAYOUTS = ("now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf")
+WX = {
+    "text": (230, 230, 235), "dim": (120, 122, 135), "faint": (40, 40, 50), "amber": (255, 170, 40), "rain": (70, 140, 255),
+    "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (80, 130, 200), "windNow": (120, 175, 255), "fill": (45, 28, 6),
+    "warm": (22, 16, 4), "grass": (20, 45, 20), "snowGround": (150, 160, 180), "bolt": (255, 190, 30), "fogBand": (55, 58, 66),
+}
+_BLACK = (0, 0, 0)
+
+
+def _wx_scale(c, k):
+    return ((c[0] * k) // 1000, (c[1] * k) // 1000, (c[2] * k) // 1000)
+
+
+def _wx_num(n):
+    return "--" if n is None else str(n)
+
+
+def _wx_mid(fb, t, cx, y, c):
+    t = str(t)
+    fb.draw_text(t, cx - fb.text_width(t) // 2, y, c)
+
+
+def _wx_mid2(fb, t, cx, y, c, s):
+    t = str(t)
+    draw_scaled(fb, t, cx - scaled_width(fb, t, s) // 2, y, c, s)
+
+
+def _wx_deg_scale(s):
+    return 2 if s >= 4 else 1
+
+
+def _wx_temp_width(fb, n, s):
+    return scaled_width(fb, _wx_num(n), s) + (0 if n is None else s + 3 * _wx_deg_scale(s))
+
+
+def _wx_temp(fb, n, x, y, c, s=1):
+    draw_scaled(fb, _wx_num(n), x, y, c, s)
+    if n is not None:
+        draw_scaled(fb, "°", x + scaled_width(fb, _wx_num(n), s) + s, y, c, _wx_deg_scale(s))
+
+
+def _wx_temp_mid(fb, n, cx, y, c, s=1):
+    _wx_temp(fb, n, cx - _wx_temp_width(fb, n, s) // 2, y, c, s)
+
+
+def _wx_temp_right(fb, n, right, y, c, s=1):
+    _wx_temp(fb, n, right - _wx_temp_width(fb, n, s) + 1, y, c, s)
+
+
+def _wx_icon(fb, kind, size, x, y):
+    icons = wxicons.ICONS[size]
+    rows = icons.get(kind) or icons["cloudy"]
+    pal = wxicons.PALETTE
+    for r in range(len(rows)):
+        row = rows[r]
+        for k in range(len(row)):
+            c = pal.get(row[k])
+            if c:
+                fb.set_pixel(x + k, y + r, c)
+
+
+def _wx_line(fb, x0, y0, x1, y1, c):
+    _clock_line(fb, x0, y0, x1, y1, c, 1)
+
+
+def _hour_label(h):
+    return "12A" if h == 0 else str(h) + "A" if h < 12 else "12P" if h == 12 else str(h - 12) + "P"
+
+
+def _compass(d):
+    return "" if d is None else ("N", "NE", "E", "SE", "S", "SW", "W", "NW")[((d + 22) // 45) % 8]
+
+
+def _uv_color(v):
+    if v is None or v <= 2:
+        return (60, 200, 60)
+    if v <= 5:
+        return (240, 220, 30)
+    if v <= 7:
+        return (255, 130, 0)
+    if v <= 10:
+        return (240, 40, 40)
+    return (170, 70, 255)
+
+
+def _uv_name(v):
+    if v is None:
+        return ""
+    return "LOW" if v <= 2 else "MODERATE" if v <= 5 else "HIGH" if v <= 7 else "VERY HIGH" if v <= 10 else "EXTREME"
+
+
+def _wet_color(kind):
+    return WX["snow"] if kind == "snow" else WX["rain"]
+
+
+def _wx_arrow(fb, cx, cy, h, d, c):
+    """An arrow centered at cx, cy pointing where the wind blows (it comes from d degrees)."""
+    if d is None:
+        return
+    k = ((d + 180) % 360) // 3
+    tip = _clock_point(cx, cy, h, k)
+    tail = _clock_point(cx, cy, h, k + 60)
+    _wx_line(fb, tail[0], tail[1], tip[0], tip[1], c)
+    hl = 3 if h > 3 else 2
+    a = _clock_point(tip[0], tip[1], hl, k + 50)
+    b = _clock_point(tip[0], tip[1], hl, k + 70)
+    _wx_line(fb, tip[0], tip[1], a[0], a[1], c)
+    _wx_line(fb, tip[0], tip[1], b[0], b[1], c)
+
+
+def _wx_today_at(w, h):
+    for x in w.get("today") or ():
+        if x.get("h") == h:
+            return x
+    return None
+
+
+def _wx_now(fb, w, clock):
+    n = w["now"]
+    _wx_icon(fb, n.get("k"), "L", 3, 4)
+    _wx_temp(fb, n.get("t"), 32, 4, WX["text"], 4)
+    fb.draw_text(n.get("name") or "", 32, 29, WX["dim"])
+    fb.draw_text_right("HI", 108, 6, WX["dim"])
+    _wx_temp_right(fb, n.get("hi"), 126, 6, WX["text"], 1)
+    fb.draw_text_right("LO", 108, 14, WX["dim"])
+    _wx_temp_right(fb, n.get("lo"), 126, 14, WX["text"], 1)
+    place = w.get("place")
+    if place and 32 + _wx_temp_width(fb, n.get("t"), 4) + 4 <= 127 - fb.text_width(place):
+        fb.draw_text_right(place, 126, 22, WX["place"])
+    fb.fill_rect(2, 39, 124, 1, WX["faint"])
+    fb.draw_text("FEELS", 2, 44, WX["dim"])
+    _wx_temp(fb, n.get("feels"), 25, 44, WX["text"], 1)
+    fb.draw_text("WIND", 50, 44, WX["dim"])
+    g, wv = n.get("g"), n.get("w")
+    fb.draw_text((_compass(n.get("d")) + " " + _wx_num(wv)).strip() + (" G" + str(g) if g is not None and wv is not None and g >= wv + 5 else ""), 69, 44, WX["text"])
+    fb.draw_text("SNOW" if n.get("k") == "snow" else "RAIN", 2, 53, WX["dim"])
+    p = n.get("p")
+    fb.draw_text(_wx_num(p) + ("" if p is None else "%"), 25, 53, WX["text"])
+    uv = n.get("uv")
+    fb.draw_text("UV", 50, 53, WX["dim"])
+    fb.draw_text(_wx_num(uv), 61, 53, _uv_color(uv))
+    fb.draw_text(_uv_name(uv), 61 + fb.text_width(_wx_num(uv)) + 4, 53, WX["dim"])
+    if clock:
+        fb.draw_text_right(clock, 126, 58, WX["dim"])
+
+
+def _wx_hours(fb, w, clock):
+    n = w["now"]
+    _wx_icon(fb, n.get("k"), "L", 9, 2)
+    _wx_temp_mid(fb, n.get("t"), 21, 28, WX["text"], 2)
+    _wx_mid(fb, "H" + _wx_num(n.get("hi")) + " L" + _wx_num(n.get("lo")), 21, 41, WX["dim"])
+    if w.get("place"):
+        _wx_mid(fb, fb.fit(w["place"], 40), 21, 48, WX["place"])
+    if clock:
+        _wx_mid(fb, clock.split(" ")[0], 21, 56, WX["dim"])
+    fb.fill_rect(42, 2, 1, 60, WX["faint"])
+    hours = w.get("hours") or []
+    for i in range(6):
+        if i + 1 >= len(hours):
+            break
+        hr = hours[i + 1]
+        cx = 51 + i * 14
+        _wx_mid(fb, _hour_label(hr["h"]), cx, 2, WX["dim"])
+        _wx_icon(fb, hr.get("k"), "S", cx - 5, 9)
+        _wx_temp_mid(fb, hr.get("t"), cx, 21, WX["text"], 1)
+        p = hr.get("p") or 0
+        bh = (p * 20) // 100
+        if bh:
+            fb.fill_rect(cx - 3, 50 - bh, 6, bh, _wx_scale(_wet_color(hr.get("k")), 750))
+        fb.fill_rect(cx - 3, 50, 6, 1, WX["faint"])
+        if p >= 20:
+            _wx_mid(fb, str(p), cx, 54, WX["dim"])
+
+
+def _wx_days(fb, w):
+    days = w.get("days") or []
+    for i in range(5):
+        if i >= len(days):
+            break
+        d = days[i]
+        cx = 13 + i * 25
+        _wx_mid(fb, d.get("wd") or "", cx, 2, WX["amber"] if i == 0 else WX["dim"])
+        _wx_icon(fb, w["now"].get("k") if i == 0 and w.get("now") else d.get("k"), "M", cx - 7, 9)
+        _wx_temp_mid(fb, d.get("hi"), cx, 26, WX["text"], 1)
+        _wx_temp_mid(fb, d.get("lo"), cx, 33, WX["dim"], 1)
+        if (d.get("p") or 0) >= 20:
+            _wx_mid(fb, str(d["p"]) + "%", cx, 40, _wx_scale(WX["rain"], 900))
+    fb.fill_rect(0, 49, 128, 1, WX["faint"])
+    fb.draw_text("NOW", 2, 54, WX["dim"])
+    t = w["now"].get("t")
+    x = 16 + _wx_temp_width(fb, t, 1) + 4
+    _wx_temp(fb, t, 16, 54, WX["text"], 1)
+    place = w.get("place")
+    place_w = fb.text_width(place) if place else 0
+    room = ((126 - place_w - 4) if place else 126) - x + 1
+    fb.draw_text(fb.fit(w["now"].get("name") or "", room), x, 54, WX["dim"])
+    if place:
+        fb.draw_text_right(place, 126, 54, WX["place"])
+
+
+def _wx_graph(fb, w):
+    hours = (w.get("hours") or [])[:24]
+    n = len(hours)
+    t_now = w["now"].get("t")
+    _wx_temp(fb, t_now, 2, 1, WX["text"], 2)
+    ix = 2 + _wx_temp_width(fb, t_now, 2) + 3
+    _wx_icon(fb, w["now"].get("k"), "S", ix, 1)
+    temps = [h.get("t") for h in hours if h.get("t") is not None]
+    if n < 2 or not temps:
+        return
+    mx, mn = max(temps), min(temps)
+    hl = "H" + str(mx) + " L" + str(mn)
+    fb.draw_text_right(hl, 126, 3, WX["dim"])
+    if w.get("place"):
+        px = ix + 13
+        room = 126 - fb.text_width(hl) - 4 - px + 1
+        if room >= 12:
+            fb.draw_text(fb.fit(w["place"], room), px, 3, WX["place"])
+    x0, span, top, bot = 14, 112, 17, 42
+    xs, ys = [], []
+    for i in range(n):
+        xs.append(x0 + (i * span) // (n - 1))
+        t = hours[i].get("t")
+        t = mn if t is None else t
+        ys.append((top + bot) // 2 if mx == mn else bot - ((t - mn) * (bot - top)) // (mx - mn))
+    for i in range(n - 1):
+        for x in range(xs[i], xs[i + 1]):
+            y = ys[i] + ((ys[i + 1] - ys[i]) * (x - xs[i])) // (xs[i + 1] - xs[i])
+            if bot - y > 0:
+                fb.fill_rect(x, y + 1, 1, bot - y, WX["fill"])
+    for i in range(n - 1):
+        _wx_line(fb, xs[i], ys[i], xs[i + 1], ys[i + 1], WX["amber"])
+    fb.draw_text(str(mx), 1, top - 2, WX["dim"])
+    fb.draw_text(str(mn), 1, bot - 4, WX["dim"])
+    for i in range(n):
+        bh = ((hours[i].get("p") or 0) * 7) // 100
+        if bh:
+            fb.fill_rect(xs[i] - 1, 52 - bh, 3, bh, _wx_scale(_wet_color(hours[i].get("k")), 700))
+    fb.fill_rect(x0, 52, span + 1, 1, WX["faint"])
+    fb.draw_text("NOW", x0, 57, WX["dim"])
+    last_right = x0 + fb.text_width("NOW")
+    for i in range(1, n):
+        h = hours[i]["h"]
+        if h % 6:
+            continue
+        lab = _hour_label(h)
+        lx = xs[i] - fb.text_width(lab) // 2
+        if lx <= last_right + 2 or lx + fb.text_width(lab) > 127:
+            continue
+        fb.draw_text(lab, lx, 57, WX["dim"])
+        last_right = lx + fb.text_width(lab)
+    fb.set_pixel(xs[0], ys[0], WX["text"])
+
+
+_WX_CLOUDS = ((0, 4, 12), (60, 0, 7), (105, 8, 10))
+
+
+def _wx_cloud(fb, x, y, c):
+    rows = wxicons.ICONS["L"]["cloudy"]
+    for r in range(len(rows)):
+        row = rows[r]
+        for k in range(len(row)):
+            if row[k] == "w":
+                fb.set_pixel(x + k, y + r, c)
+
+
+def _wx_scene(fb, w, clock, t):
+    now = w["now"]
+    k = now.get("k")
+    snowy = k == "snow"
+    fb.fill_rect(0, 56, 128, 8, WX["snowGround"] if snowy else WX["grass"])
+    if k in ("clear", "partly"):
+        _wx_icon(fb, "clear", "L", 92, 3)
+    if k in ("clearn", "partlyn"):
+        _wx_icon(fb, "clearn", "L", 92, 3)
+    if k not in ("clear", "clearn", "fog"):
+        pal = wxicons.PALETTE
+        for i in range(3):
+            if k in ("partly", "partlyn") and i == 1:
+                continue
+            c0, cy, sp = _WX_CLOUDS[i]
+            cx = (c0 + (t * sp) // 100) % 170 - 30
+            _wx_cloud(fb, cx, cy, pal["d"] if k == "storm" else (pal["g"] if i == 1 else pal["w"]))
+    if k in ("rain", "storm"):
+        rc = _wx_scale(WX["rain"], 850)
+        sc = _wx_scale(WX["rain"], 600)
+        for i in range(34):
+            x = (i * 29) % 128
+            y = (i * 17 + t * (2 + i % 3)) % 40 + 16
+            _wx_line(fb, x, y, x - 1, y + 2, rc)
+            if y > 50:
+                fb.set_pixel(x - 2, 55, sc)
+        if k == "storm" and t % 60 < 3:
+            _wx_line(fb, 70, 14, 64, 30, WX["bolt"])
+            _wx_line(fb, 64, 30, 72, 30, WX["bolt"])
+            _wx_line(fb, 72, 30, 66, 48, WX["bolt"])
+    if snowy:
+        for i in range(40):
+            fy = ((i * 53) % 56 + (t * (4 + (i % 5) * 2)) // 10) % 56
+            fx = (i * 37) % 128 + (SIN120[(t * 2 + i * 7) % 120] * 2) // 1000
+            fb.set_pixel(fx, fy, WX["snow"])
+    if k == "fog":
+        for i in range(6):
+            fb.fill_rect(((t * (3 + i)) // 10 + i * 30) % 160 - 30, 12 + i * 7, 60, 2, WX["fogBand"])
+    place = w.get("place")
+    name = now.get("name") or ""
+    pw = max(_wx_temp_width(fb, now.get("t"), 3), fb.text_width(name), fb.text_width(place) if place else 0)
+    fb.fill_rect(0, 0, pw + 6, 42 if place else 35, _BLACK)
+    _wx_temp(fb, now.get("t"), 3, 3, WX["text"], 3)
+    fb.draw_text(name, 3, 21, WX["text"])
+    fb.draw_text("H" + _wx_num(now.get("hi")) + " L" + _wx_num(now.get("lo")), 3, 28, WX["dim"])
+    if place:
+        fb.draw_text(place, 3, 35, WX["place"])
+    if clock:
+        fb.draw_text_right(clock, 126, 58, (60, 65, 80) if snowy else (90, 120, 90))
+
+
+def _wx_uv_day(fb, w):
+    uv = w["now"].get("uv")
+    today = w.get("today") or []
+    draw_scaled(fb, "UV " + _wx_num(uv), 2, 2, _uv_color(uv), 2)
+    fb.draw_text(_uv_name(uv), 2, 15, _uv_color(uv))
+    if w.get("place"):
+        fb.draw_text(w["place"], 2, 22, WX["place"])
+    first = last = -1
+    peak = peak_h = None
+    for x in today:
+        v = x.get("uv")
+        if v is not None and v >= 3:
+            if first < 0:
+                first = x["h"]
+            last = x["h"]
+        if v is not None and (peak is None or v > peak):
+            peak, peak_h = v, x["h"]
+    fb.draw_text_right("SUNSCREEN", 126, 2, WX["dim"])
+    fb.draw_text_right("NOT NEEDED" if first < 0 else _hour_label(first) + "-" + _hour_label((last + 1) % 24), 126, 9, WX["dim"] if first < 0 else WX["text"])
+    if peak is not None:
+        fb.draw_text_right("PEAK " + str(peak) + " " + _hour_label(peak_h), 126, 16, WX["dim"])
+    hour_now = w.get("hourNow")
+    for i in range(16):
+        hr = _wx_today_at(w, 6 + i)
+        x = 8 + i * 7
+        u = min(hr["uv"], 12) if hr and hr.get("uv") is not None else 0
+        h = (u * 22) // 11
+        if h:
+            fb.fill_rect(x, 50 - h, 6, h, _wx_scale(_uv_color(u), 1000 if 6 + i == hour_now else 600))
+        fb.fill_rect(x, 50, 6, 1, WX["faint"])
+    if hour_now is not None and 6 <= hour_now <= 21:
+        fb.fill_rect(8 + (hour_now - 6) * 7 + 2, 52, 2, 2, WX["text"])
+    fb.draw_text("6A", 8, 57, WX["dim"])
+    _wx_mid(fb, "12P", 8 + 6 * 7 + 3, 57, WX["dim"])
+    _wx_mid(fb, "6P", 8 + 12 * 7 + 3, 57, WX["dim"])
+
+
+def _wx_wind_day(fb, w):
+    n = w["now"]
+    draw_scaled(fb, (_compass(n.get("d")) + " " + _wx_num(n.get("w"))).strip(), 2, 1, WX["text"], 2)
+    fb.draw_text("GUSTS " + _wx_num(n.get("g")), 2, 13, WX["dim"])
+    if w.get("place"):
+        fb.draw_text_right(w["place"], 126, 1, WX["place"])
+    mx = 10
+    peak = None
+    for i in range(16):
+        hr = _wx_today_at(w, 6 + i)
+        if not hr:
+            continue
+        mx = max(mx, hr.get("g") or 0, hr.get("w") or 0)
+        if hr.get("w") is not None and (peak is None or hr["w"] > peak["w"]):
+            peak = hr
+    if peak:
+        fb.draw_text_right("PEAK " + str(peak["w"]) + (" G" + str(peak["g"]) if peak.get("g") is not None else "") + " " + _hour_label(peak["h"]), 126, 13, WX["dim"])
+    hour_now = w.get("hourNow")
+    for i in range(16):
+        h2 = _wx_today_at(w, 6 + i)
+        x = 8 + i * 7
+        fb.fill_rect(x, 50, 5, 1, WX["faint"])
+        if not h2:
+            continue
+        past = hour_now is not None and 6 + i < hour_now
+        cur = 6 + i == hour_now
+        bh = ((h2.get("w") or 0) * 26) // mx
+        if bh:
+            fb.fill_rect(x, 50 - bh, 5, bh, WX["windNow"] if cur else _wx_scale(WX["wind"], 550 if past else 850))
+        if h2.get("g") is not None:
+            fb.fill_rect(x, 50 - (h2["g"] * 26) // mx, 5, 1, WX["dim"] if past else WX["text"])
+        if i % 3 == 1:
+            _wx_arrow(fb, x + 2, 20, 2, h2.get("d"), WX["dim"])
+    if hour_now is not None and 6 <= hour_now <= 21:
+        fb.fill_rect(8 + (hour_now - 6) * 7 + 1, 52, 3, 2, WX["text"])
+    fb.draw_text("6A", 8, 57, WX["dim"])
+    _wx_mid(fb, "12P", 8 + 6 * 7 + 2, 57, WX["dim"])
+    _wx_mid(fb, "6P", 8 + 12 * 7 + 2, 57, WX["dim"])
+
+
+def _wx_wind_week(fb, w):
+    days = (w.get("days") or [])[:7]
+    mx = 10
+    for d in days:
+        mx = max(mx, d.get("g") or 0, d.get("w") or 0)
+    for i in range(len(days)):
+        d = days[i]
+        cx = 9 + i * 18
+        wd = d.get("wd") or ""
+        wk = wd in ("FRI", "SAT", "SUN")
+        if wk:
+            fb.fill_rect(cx - 8, 8, 16, 56, WX["warm"])
+        _wx_mid(fb, wd, cx, 10, WX["amber"] if wk else WX["dim"])
+        _wx_arrow(fb, cx, 22, 4, d.get("d"), WX["text"])
+        _wx_mid2(fb, _wx_num(d.get("w")), cx, 30, WX["text"], 2)
+        _wx_mid(fb, "G" + _wx_num(d.get("g")), cx, 43, WX["dim"])
+        gh = ((d.get("g") or 0) * 10) // mx
+        hw = ((d.get("w") or 0) * 10) // mx
+        if gh:
+            fb.fill_rect(cx - 3, 61 - gh, 6, gh, _wx_scale(WX["wind"], 500))
+        if hw:
+            fb.fill_rect(cx - 3, 61 - hw, 6, hw, WX["wind"])
+    fb.draw_text("WIND THIS WEEK", 2, 1, WX["dim"])
+    if w.get("place"):
+        fb.draw_text_right(w["place"], 126, 1, WX["place"])
+
+
+def _wx_disc_golf(fb, w):
+    fb.draw_text("DISC GOLF", 2, 1, WX["amber"])
+    fb.fill_rect(0, 8, 128, 1, WX["faint"])
+    g = w.get("golf")
+    if not g or not g.get("days"):
+        _wx_mid(fb, "SET THE COURSE", 64, 26, WX["dim"])
+        _wx_mid(fb, "ON THE PHONE", 64, 34, WX["dim"])
+        return
+    fb.draw_text_right(fb.fit(g.get("place") or "", 80), 126, 1, WX["place"])
+    for i in range(min(3, len(g["days"]))):
+        d = g["days"][i]
+        x0 = i * 43
+        cx = x0 + 21
+        if i:
+            fb.fill_rect(x0 - 1, 11, 1, 51, WX["faint"])
+        _wx_mid(fb, d.get("wd") or "", cx, 11, WX["text"])
+        _wx_icon(fb, d.get("k"), "M", x0 + 2, 17)
+        _wx_temp(fb, d.get("hi"), x0 + 19, 19, WX["text"], 2)
+        fb.draw_text("LOW", x0 + 3, 34, WX["dim"])
+        _wx_temp(fb, d.get("lo"), x0 + 20, 34, WX["dim"], 1)
+        _wx_arrow(fb, x0 + 6, 43, 3, d.get("d"), WX["text"])
+        fb.draw_text(_wx_num(d.get("w")), x0 + 12, 41, WX["text"])
+        fb.draw_text("G" + _wx_num(d.get("g")), x0 + 23, 41, WX["dim"])
+        fb.draw_text("UV", x0 + 3, 49, WX["dim"])
+        fb.draw_text(_wx_num(d.get("uv")), x0 + 14, 49, _uv_color(d.get("uv")))
+        fb.draw_text(_uv_name(d.get("uv")), x0 + 3, 56, _wx_scale(_uv_color(d.get("uv")), 800))
+
+
+def weather_page(weather, server_ms, page_ms):
+    """The weather layout on screen at the server's time (one per page, a fixed schedule), or None."""
+    layouts = [x for x in ((weather or {}).get("layouts") or ()) if x in WEATHER_LAYOUTS]
+    if not layouts:
+        return None
+    return layouts[(server_ms // (page_ms or 8000)) % len(layouts)]
+
+
+def draw_weather(fb, weather, layout, clock, t=0):
+    """Draws one weather layout. clock: '3:42 PM' or ''; t: the living scene's frame (server ms // 100)."""
+    if not weather or not weather.get("ready") or not weather.get("now"):
+        _wx_icon(fb, "cloudy", "L", 52, 8)
+        _wx_mid(fb, "WEATHER", 64, 38, WX["text"])
+        _wx_mid(fb, "SET THE PLACE ON THE PHONE" if not weather or weather.get("noPlace") else "WAITING FOR THE FORECAST", 64, 48, WX["dim"])
+        return
+    if layout == "hours":
+        _wx_hours(fb, weather, clock)
+    elif layout == "days":
+        _wx_days(fb, weather)
+    elif layout == "graph":
+        _wx_graph(fb, weather)
+    elif layout == "scene":
+        _wx_scene(fb, weather, clock, t or 0)
+    elif layout == "uvday":
+        _wx_uv_day(fb, weather)
+    elif layout == "windday":
+        _wx_wind_day(fb, weather)
+    elif layout == "windweek":
+        _wx_wind_week(fb, weather)
+    elif layout == "discgolf":
+        _wx_disc_golf(fb, weather)
+    else:
+        _wx_now(fb, weather, clock)

@@ -332,6 +332,65 @@ def idle_animation_reported_and_switched_by_the_server():
     assert b.anim is None and b.screen(181000)[0] == "idle"   # unknown: the basket screen
 
 
+WEATHER = {
+    "layouts": ["now", "windday", "scene"], "ready": True, "place": "BOSTON", "hourNow": 15,
+    "now": {"t": 37, "feels": 26, "hum": 95, "k": "snow", "name": "SNOW", "w": 18, "g": 40, "d": 274, "uv": 0, "hi": 59, "lo": 32, "p": 77},
+    "hours": [{"h": (15 + i) % 24, "t": 37 - i, "p": 50, "k": "snow", "uv": 0, "w": 10 + i, "g": 20 + i, "d": 270} for i in range(25)],
+    "today": [{"h": 6 + i, "t": 30 + i, "p": 10, "k": "cloudy", "uv": i % 4, "w": 5 + i, "g": 12 + i, "d": 300} for i in range(16)],
+    "days": [{"wd": d, "date": "2026-12-%02d" % (16 + i), "hi": 40 + i, "lo": 30 - i, "k": "cloudy", "uv": 2, "w": 10 + i, "g": 20 + i, "d": 45 * i, "p": 10 * i}
+             for i, d in enumerate(["WED", "THU", "FRI", "SAT", "SUN", "MON", "TUE"])],
+}
+
+
+def weather_reply(**display):
+    r = reply([], events=UPCOMING, state="weather", utcOffset=-300, pageSeconds=8, **display)
+    r["serverTime"] = "2026-12-16T20:41:30.000Z"   # 74,490,000 ms into the day: page 9311 of 8 s, 2,000 ms in
+    r["weather"] = WEATHER
+    return r
+
+
+@test
+def weather_pages_follow_the_server_time_and_match_the_screens_module():
+    b, s = make()
+    s.answer = (200, weather_reply(brightness=0.8))
+    run(b, 0, 100)
+    want = screens.weather_page(WEATHER, 74490000, 8000)
+    assert b.screen(0)[0] == "weather" and b.screen(0)[2] == want, (b.screen(0), want)
+    run(b, 100, 6100)   # 6 s later: 8,000 ms after the page started, the next page
+    assert b.screen(6000)[2] == screens.weather_page(WEATHER, 74496000, 8000)
+    run(b, 6100, 60100)
+    page = s.requests[-1][0].split("&page=")[1].split("&")[0]
+    assert page.startswith(checkin._quote("weather:")), page
+    lay, text, frame = b._weather
+    fb = pixels.Framebuffer(128, 64)
+    fb.brightness = 0.8
+    screens.draw_weather(fb, WEATHER, lay, text, frame)
+    assert fb.canvas.pixels == b.fb.canvas.pixels, lay
+    assert b.status(60000)["weather"] == lay
+    assert b.life is None and b.anim is None
+
+
+@test
+def weather_scene_moves_every_100_ms_and_the_clock_shows_on_its_layouts():
+    b, s = make()
+    w = dict(WEATHER, layouts=["scene"])
+    r = weather_reply()
+    r["weather"] = w
+    s.answer = (200, r)
+    run(b, 0, 100)
+    assert b.screen(0)[2] == "scene" and b.screen(0)[3] == "3:41 PM", b.screen(0)
+    drew = run(b, 100, 1100)
+    assert len(drew) == 10, len(drew)   # a new frame every 100 ms
+    w2 = dict(WEATHER, layouts=["windday"])
+    r2 = weather_reply()
+    r2["weather"] = w2
+    s.answer = (200, r2)
+    run(b, 1100, 61200)
+    assert b.screen(61200)[2] == "windday" and b.screen(61200)[3] == "" and b.screen(61200)[4] == 0
+    drew = run(b, 61200, 62200)
+    assert drew == [], drew   # a still page: drawn once
+
+
 @test
 def game_of_life_takes_the_phone_color():
     b, s = make()
@@ -729,7 +788,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v14"
+    assert board_app.FIRMWARE == "py-v15"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))

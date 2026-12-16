@@ -15,6 +15,7 @@ Being built in steps:
 8. Version 5 (done, "py-v5"): faster check-ins when the server asks (`display.checkinSeconds`, never under 5 s; the server asks for 5 s in the Spotify state), plus one just after a playing song should end.
 16. Version 13 (done, "py-v13"): the Clock board state (`draw_clock`, `clock_state`; seven styles).
 17. Version 14 (done, "py-v14"): eight more idle animations with a clock in each (`lib/idles.py`: night, rain, warp, fish, fire, snake, maze, ants), drawn by changes only; reported as `anim:<name>:<seed>:<tick>`. `python3 board/tests/test_idles.py` compares them with `js/idles.js`.
+18. Version 15 (done, "py-v15"): the Weather board state (`draw_weather`, `weather_page`; nine layouts, icons in `lib/wxicons.py` generated from `js/wxicons.js` by `node board/tools/make_icons.js`; a degree sign in the font).
 15. Version 12 (done, "py-v12"): Transit "One train": the line strip or the platform (`draw_transit_one`, `transit_one_state`; full redraws while a train moves).
 14. Version 11 (done, "py-v11"): a Transit row can combine lines (each departure brings its own badge); optional next two departures per row ("3, 12 MIN"); the live icon can be switched off (color only).
 13. Version 10 (done, "py-v10"): Transit shows one row per followed direction (its next departure; starred rows first when more than 6, in his order or soonest on top), live times white with the live icon, timetable times gray.

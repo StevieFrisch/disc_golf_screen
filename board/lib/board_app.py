@@ -26,7 +26,7 @@ import idles
 import life
 import screens
 
-FIRMWARE = "py-v14"
+FIRMWARE = "py-v15"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -83,6 +83,8 @@ class Board:
         self._spotify_lay = None  # (key, layout) of the Spotify screen
         self._spotify_pos = 0     # song position for the screen being drawn
         self.transit = None     # (the reply's transit, board ms of that reply) in the Transit state
+        self.weather = None     # the reply's weather in the Weather state (server/src/weather.js)
+        self._weather = None    # (layout, clock text, scene frame) of the weather screen being drawn
         self._transit = None    # (rows, elapsed ms) of the Transit screen being drawn
         self._clock_ms = 0      # the time the Clock screen was drawn for
         self.one_mem = None     # one train, platform view: the train it is drawing (screens.transit_one_step)
@@ -118,6 +120,8 @@ class Board:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
         elif self.clock_shown():
             report = {"page": "clock", "age": 0}
+        elif self.weather_shown():
+            report = {"page": "weather:" + (self._weather[0] if self._weather else "now"), "age": 0}
         elif self.spotify_shown():
             report = {"page": "spotify", "age": now - self.spotify[1]}
         elif self.transit_shown(now):
@@ -210,6 +214,8 @@ class Board:
         tr = reply.get("transit")
         # MBTA departures, one row per followed direction: their seconds count from the reply's time, which is now on our clock.
         self.transit = (tr, now) if isinstance(tr, dict) and isinstance(tr.get("rows"), list) else None
+        wx = reply.get("weather")
+        self.weather = wx if isinstance(wx, dict) else None
         self.plan_next_checkin(now)
 
     def plan_next_checkin(self, now):
@@ -239,6 +245,12 @@ class Board:
     def clock_ms(self, now):
         """The time now on the server's clock (ms; only the time of day counts)."""
         return self.time_base[0] + ((now if now is not None else self.time_base[1]) - self.time_base[1])
+
+    def weather_shown(self):
+        """The Weather state (it needs the server's time to pick the page)."""
+        d = self.display
+        return (d is not None and self.is_on() and bool(self.snapshot) and not self.pages and d.get("state") == "weather"
+                and self.weather is not None and self.time_base is not None)
 
     def spotify_shown(self):
         return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
@@ -284,7 +296,7 @@ class Board:
     def idle_shown(self, now):
         """The idle screen is on screen (no pages, nothing else showing)."""
         return (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
-                and not self.transit_shown(now))
+                and not self.transit_shown(now) and not self.weather_shown())
 
     def step_anim(self, now):
         """Another idle animation: one tick per idles.TICK_MS while it is on screen (a few at most per frame)."""
@@ -308,11 +320,11 @@ class Board:
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
         if not (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
-                and not self.transit_shown(now) and self.idle_screen() == "life"):
+                and not self.transit_shown(now) and not self.weather_shown() and self.idle_screen() == "life"):
             self.life = None
             return
         if self.life is None:
-            self.life = life.Life(now)
+            self.life = life.Life(life.seed_for(now))
             self.life_at = now
             return
         done = 0
@@ -340,6 +352,14 @@ class Board:
             ms = self.clock_ms(now)
             self._clock_ms = ms
             return ("clock", screens.clock_state(self.display["clock"], ms, self.display.get("utcOffset") or 0), self.fb.brightness)
+        if self.weather_shown():
+            # The page comes from the server's time of day (the mirror does the same); the scene moves every 100 ms.
+            ms = self.clock_ms(now) % 86400000
+            lay = screens.weather_page(self.weather, ms, self.page_ms()) or "now"
+            text = self.clock_text(now) if lay in ("now", "hours", "scene") else ""
+            frame = ms // 100 if lay == "scene" else 0
+            self._weather = (lay, text, frame)
+            return ("weather", self.data_version, lay, text, frame, self.fb.brightness)
         if self.spotify_shown():
             # Changes when the song, the second or a scrolling line changes (draw() redraws only those parts).
             sp = self.spotify[0]
@@ -397,6 +417,13 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "weather":
+            fb.clear()
+            screens.draw_weather(fb, self.weather, self._weather[0], self._weather[1], self._weather[2])
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started
@@ -494,6 +521,7 @@ class Board:
             "frame": self.frame,
             "life": [self.life.seed, self.life.tick, self.life.gen] if self.life is not None else None,
             "anim": [self.anim_name, self.anim.seed, self.anim.tick] if self.anim is not None else None,
+            "weather": self._weather[0] if self.weather_shown() and self._weather else None,
             "pageIndex": self.page_index if page else None,
             "pageCount": len(self.pages),
             "pageKey": page["key"] if page else None,

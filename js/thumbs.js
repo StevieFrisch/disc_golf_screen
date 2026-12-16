@@ -6,7 +6,8 @@
  * opens. Nothing here fetches anything.
  *
  * Thumbs.draw(canvas, kind, pitch): kinds are golf:events, golf:highlights, golf:list, golf:results,
- * idle:basket, idle:life[:r.g.b], idle:<one of Idles.NAMES>, spotify, transit, one:strip, one:platform, clock:<style>.
+ * idle:basket, idle:life[:r.g.b], idle:<one of Idles.NAMES>, spotify, transit, one:strip, one:platform, clock:<style>,
+ * weather:<layout> (made-up December weather; Thumbs.WEATHER is also the simulated board's ?weather=).
  */
 var Thumbs = (function () {
   var W = 128, H = 64;
@@ -48,6 +49,21 @@ var Thumbs = (function () {
   function one(view, next) { var o = {}; for (var k in ONE) o[k] = ONE[k]; o.view = view; return { order: "fixed", rows: [row(RED, false, next)], one: o }; }
   var AT = (20 * 3600 + 42 * 60 + 27) * 1000, OFFSET = -300;   // 3:42:27 PM in Boston
   var CLOCK = { date: "2026-12-16", wd: 3, rise: 427, set: 973 };
+  /* Made-up weather: a December afternoon, snow on the way, windy into the weekend. */
+  var WX_DAYS = [["WED", 38, 27, "snow", 1, 18, 32, 315, 80], ["THU", 31, 22, "cloudy", 2, 9, 18, 270, 20], ["FRI", 35, 24, "partly", 2, 7, 14, 225, 10],
+    ["SAT", 41, 33, "rain", 1, 11, 20, 180, 60], ["SUN", 36, 25, "clear", 2, 16, 30, 315, 0], ["MON", 33, 21, "cloudy", 1, 8, 15, 0, 10], ["TUE", 37, 26, "partly", 2, 6, 12, 45, 10]];
+  var WEATHER = {
+    layouts: ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"], ready: true, place: "BOSTON", hourNow: 15,
+    now: { t: 34, feels: 27, hum: 64, k: "snow", name: "LIGHT SNOW", w: 12, g: 25, d: 315, uv: 1, hi: 38, lo: 27, p: 80 },
+    hours: [34, 33, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 19, 21, 24, 26, 28, 29, 30, 30, 31].map(function (t, i) {
+      return { h: (15 + i) % 24, t: t, p: [20, 60, 80, 70, 30, 10, 5, 5, 0][i] || 0, k: i < 4 ? "snow" : i < 8 ? "cloudy" : (15 + i) % 24 < 7 ? "clearn" : "partly", uv: 0, w: 12 - (i % 5), g: 24 - (i % 7), d: 315 };
+    }),
+    today: [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].map(function (h, i) {
+      return { h: h, t: 27 + i, p: 20, k: "cloudy", uv: [0, 0, 0, 1, 1, 2, 2, 2, 1, 1, 0, 0, 0, 0, 0, 0][i], w: [6, 7, 8, 10, 12, 14, 15, 17, 18, 16, 12, 11, 10, 9, 8, 7][i], g: [12, 14, 16, 20, 24, 28, 30, 32, 32, 29, 25, 22, 20, 18, 16, 14][i], d: 270 + i * 4 };
+    }),
+    days: WX_DAYS.map(function (d, i) { return { wd: d[0], date: "2026-12-" + (16 + i), hi: d[1], lo: d[2], k: d[3], uv: d[4], w: d[5], g: d[6], d: d[7], p: d[8] }; }),
+    golf: { place: "LEICESTER", days: [2, 3, 4].map(function (i) { var d = WX_DAYS[i]; return { wd: d[0], date: "2026-12-" + (16 + i), hi: d[1] + 2, lo: d[2] - 1, k: d[3], uv: d[4], w: d[5] + 2, g: d[6] + 3, d: d[7], p: d[8] }; }) }
+  };
 
   function render(fb, kind) {
     var part = kind.split(":");
@@ -61,8 +77,9 @@ var Thumbs = (function () {
     } else if (kind === "idle:basket") Screens.drawIdle(fb, { updatedAt: GOLF.updatedAt, events: [NEXT_UP], players: [] }, 8);
     else if (part[0] === "idle" && part[1] === "life" && typeof Life !== "undefined") {
       var rgb = part[2] ? part[2].split(".").map(Number) : [255, 0, 0];
-      Life.draw(fb, Life.advance(Life.start(7), 40), "3:42 PM", rgb.length === 3 ? rgb : [255, 0, 0]);
+      Life.draw(fb, Life.advance(Life.start(Life.SEEDS[0]), 40), "3:42 PM", rgb.length === 3 ? rgb : [255, 0, 0]);
     }
+    else if (part[0] === "weather" && Screens.drawWeather) Screens.drawWeather(fb, WEATHER, part[1] || "now", "3:42 PM", 37);
     else if (kind === "spotify") Screens.drawSpotify(fb, SONG, SONG.progressMs, null);
     else if (kind === "transit") Screens.drawTransit(fb, TRANSIT, 0, "3:42 PM");
     else if (kind === "one:strip") Screens.drawTransit(fb, one("strip", [nx(40, 60, "Braintree", true), nx(400, 420, "Ashmont", true)]), 0, "3:42 PM");
@@ -100,7 +117,7 @@ var Thumbs = (function () {
     paint(canvas, fb, Math.max(2, Math.min(8, Math.round(pitch) || 3)));
   }
 
-  return { draw: draw, render: render };
+  return { draw: draw, render: render, WEATHER: WEATHER };
 })();
 
 if (typeof globalThis !== "undefined") globalThis.Thumbs = Thumbs;

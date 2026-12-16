@@ -104,9 +104,17 @@ def text(m, t, x, y, c, s=1, each=None):
                     rect(m, x + (n * 4 + col) * s, y + r * s, s, s, cc)
 
 
-def split(clock):
-    p = str(clock or "").split(" ")
-    return (p[0] if p else "", p[1] if len(p) > 1 else "")
+def corner(clock, where, c):
+    """The small clock in a corner ("tl", "tr", "bl", "br") on a dark patch, like idles.js."""
+    m = {}
+    if not clock:
+        return m
+    tw = text_width(clock)
+    x = 1 if where[1] == "l" else W - 1 - tw
+    y = 1 if where[0] == "t" else H - 6
+    rect(m, x - 1, y - 1, tw + 2, 7, BLACK)
+    text(m, clock, x, y, c)
+    return m
 
 
 # ---------- the shared part of every animation ----------
@@ -204,17 +212,13 @@ class Night(Base):
         seed = self.seed
         x = k = 0
         b = []
-        tall = None
         while x < W:
             hb = hsh(seed, 1, k)
             bd = (x, 7 + hb % 10, 8 + (hb >> 8) % 17, hsh(seed, 2, k))   # x, w, h, window seed
             b.append(bd)
-            if tall is None or bd[2] > tall[2]:
-                tall = bd
             x += bd[1] + (hb >> 16) % 3
             k += 1
         self.b = b
-        self.tall = tall
         m = {}
         for bd in b:
             rect(m, bd[0], H - bd[2], bd[1], bd[2], BLD)
@@ -257,17 +261,7 @@ class Night(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        bt = self.tall
-        bw = text_width(clock) + 4
-        bx = min(W - bw, max(0, bt[0] + (bt[1] - bw) // 2))
-        by = H - bt[2] - 10
-        rect(m, bx, by, bw, 9, BLACK)
-        frame(m, bx, by, bw, 9, (90, 30, 110))
-        px(m, bx + 2, by + 9, (90, 30, 110))
-        px(m, bx + bw - 3, by + 9, (90, 30, 110))
-        text(m, clock, bx + 2, by + 2, (255, 90, 210))
-        return m
+        return corner(clock, "tl", (130, 140, 180))
 
 
 # ---------- rain ----------
@@ -294,17 +288,7 @@ class Rain(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        p = split(clock)
-        bw = text_width(p[0], 3)
-        aw = text_width(p[1])
-        x0 = (W - bw - (aw + 4 if aw else 0)) // 2
-        shape = {}
-        text(shape, p[0], x0, 24, 1, 3)
-        text(shape, p[1], x0 + bw + 4, 34, 1, 1)
-        for i in shape:
-            m[i] = (255, 255, 220) if i in fg else (90, 50, 10)
-        return m
+        return corner(clock, "br", (150, 90, 15))
 
 
 # ---------- warp ----------
@@ -337,18 +321,7 @@ class Warp(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        bw = text_width(clock) + 6
-        bx = (W - bw) // 2
-        by = 26
-        c = (40, 110, 130)
-        rect(m, bx, by, bw, 11, BLACK)
-        for x, y, ex, ey in ((bx, by, 1, 1), (bx + bw - 1, by, -1, 1), (bx, by + 10, 1, -1), (bx + bw - 1, by + 10, -1, -1)):
-            px(m, x, y, c)
-            px(m, x + ex, y, c)
-            px(m, x, y + ey, c)
-        text(m, clock, bx + 3, by + 3, (80, 220, 255))
-        return m
+        return corner(clock, "br", (110, 125, 150))
 
 
 # ---------- fish ----------
@@ -400,15 +373,7 @@ class Fish(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        bw = text_width(clock) + 4
-        bx = (W - bw) // 2
-        wood = (110, 70, 30)
-        rect(m, bx + bw // 2, 56, 1, 5, wood)
-        rect(m, bx, 47, bw, 9, wood)
-        frame(m, bx, 47, bw, 9, (70, 45, 20))
-        text(m, clock, bx + 2, 49, (255, 235, 190))
-        return m
+        return corner(clock, "tr", (70, 120, 180))
 
 
 # ---------- fire ----------
@@ -491,15 +456,7 @@ class Fire(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        p = split(clock)
-        c = (240, 200, 140)
-        rect(m, 5, 47, 28, 3, (150, 100, 50))
-        rect(m, 4, 50, 30, 13, (90, 55, 25))
-        frame(m, 9, 48, 18, 1, (110, 70, 35))
-        text(m, p[0], 4 + (30 - text_width(p[0])) // 2, 52, c)
-        text(m, p[1], 4 + (30 - text_width(p[1])) // 2, 58, c)
-        return m
+        return corner(clock, "tr", (170, 80, 10))
 
 
 # ---------- snake ----------
@@ -507,7 +464,8 @@ DIRS = ((1, 0), (-1, 0), (0, 1), (0, -1))
 
 
 def blocked(x, y):
-    return x < 0 or y < 0 or x >= 32 or y >= 16 or (10 <= x <= 21 and 6 <= y <= 9)
+    """The bottom right corner holds the clock, so the snake keeps out of it."""
+    return x < 0 or y < 0 or x >= 32 or y >= 16 or (x >= 23 and y >= 14)
 
 
 def on_body(body, x, y, n):
@@ -602,17 +560,7 @@ class Snake(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        p = split(clock)
-        bw = text_width(p[0], 2)
-        frame(m, 40, 24, 47, 15, (30, 90, 40))
-        if bw + 9 <= 43:
-            x0 = 40 + (47 - (bw + 9)) // 2
-            text(m, p[0], x0, 27, (120, 255, 120), 2)
-            text(m, p[1], x0 + bw + 2, 32, (60, 160, 60))
-        else:
-            text(m, clock, 40 + (47 - text_width(clock)) // 2, 29, (120, 255, 120))
-        return m
+        return corner(clock, "br", (40, 150, 60))
 
 
 # ---------- maze ----------
@@ -625,8 +573,8 @@ SOLVED = (255, 170, 0)
 class Maze(Base):
     def start(self):
         seen = bytearray(MW * MH)
-        for cy in range(12, 19):
-            for cx in range(24, 39):
+        for cy in range(28, MH):   # the bottom left corner holds the clock: the maze grows around it
+            for cx in range(16):
                 seen[cy * MW + cx] = 1
         seen[0] = 1
         self.seen = seen
@@ -707,12 +655,7 @@ class Maze(Base):
         return fg
 
     def clock_px(self, clock, fg):
-        m = {}
-        p = split(clock)
-        frame(m, 48, 24, 31, 15, (120, 80, 0))
-        text(m, p[0], 48 + (31 - text_width(p[0])) // 2, 27, (230, 230, 255))
-        text(m, p[1], 48 + (31 - text_width(p[1])) // 2, 32, (150, 150, 170))
-        return m
+        return corner(clock, "bl", (60, 80, 170))
 
 
 # ---------- ants ----------
@@ -761,7 +704,7 @@ class Ants(Base):
     def clock_px(self, clock, fg):
         m = {}
         rect(m, 0, AH, W, 1, (45, 45, 45))
-        text(m, clock, (W - text_width(clock)) // 2, AH + 2, None, 1, lambda n: ANT_COLORS[n % 3 + 1])
+        text(m, clock, (W - text_width(clock)) // 2, AH + 2, (150, 150, 150))
         return m
 
 

@@ -2,14 +2,18 @@
  * Idle animations (owner's picks 2026-12-16 from idle-ideas.html, ideas 2 to 9), each with a clock
  * worked into the scene. The Game of Life stays in js/life.js.
  *
- *   night  twinkling stars, a moon, a skyline with windows; the clock is a neon sign on the tallest roof
- *   rain   amber streaks falling; the time is written in big dim digits that light up where rain passes
- *   warp   stars streaming out of the middle; the clock sits in a small console in the center
- *   fish   an aquarium; the clock is a wooden sign standing in the sand
- *   fire   a campfire; the clock is carved into a tree stump beside it
- *   snake  a snake steering itself to food; the clock is on an island in the middle it must go around
- *   maze   a maze carving itself, then solved; it grows around a plaque in the middle holding the clock
- *   ants   three of Langton's ants; the clock is in a band at the bottom in the ants' colors
+ *   night  twinkling stars, a moon, a skyline with windows
+ *   rain   amber streaks falling
+ *   warp   stars streaming out of the middle
+ *   fish   an aquarium: fish, bubbles, weed, sand
+ *   fire   a campfire over two logs
+ *   snake  a snake steering itself to food
+ *   maze   a maze carving itself, then solved
+ *   ants   three of Langton's ants
+ *
+ * The clock (owner, 2026-12-16): small, in a corner the scene leaves quiet, in a dim color from the
+ * scene's own colors, never the main part of the screen. Snake and maze keep out of their clock's
+ * corner; ants have a band at the bottom like the Game of Life.
  *
  * Deterministic: a seed and a number of ticks give the same screen everywhere, so the mirror rebuilds
  * the board's screen from the "anim:<name>:<seed>:<tick>" the board reports. All math is in whole
@@ -73,7 +77,15 @@ var Idles = (function () {
     }
   }
   /* "3:42 PM" -> ["3:42", "PM"] */
-  function split(clock) { var p = String(clock || "").split(" "); return [p[0] || "", p[1] || ""]; }
+  /* The small clock in a corner ("tl", "tr", "bl", "br") on a dark patch, so the scene never runs through the digits. */
+  function corner(clock, where, c) {
+    var m = new Map();
+    if (!clock) return m;
+    var tw = textWidth(clock), x = where[1] === "l" ? 1 : W - 1 - tw, y = where[0] === "t" ? 1 : H - 6;
+    rect(m, x - 1, y - 1, tw + 2, 7, BLACK);
+    text(m, clock, x, y, c);
+    return m;
+  }
 
   /* ---------- the shared part of every animation ---------- */
   function Base() {}
@@ -109,17 +121,15 @@ var Idles = (function () {
   var BLD = [14, 14, 30], MOON = [255, 240, 190];
   kinds.night = kind({
     start: function () {
-      var seed = this.seed, x = 0, k = 0, b = [], tall = null, me = this, m = new Map();
+      var seed = this.seed, x = 0, k = 0, b = [], me = this, m = new Map();
       while (x < W) {
         var hb = hash(seed, 1, k);
         var bd = { x: x, w: 7 + hb % 10, h: 8 + (hb >>> 8) % 17, s: hash(seed, 2, k) };
         b.push(bd);
-        if (!tall || bd.h > tall.h) tall = bd;
         x += bd.w + (hb >>> 16) % 3;
         k++;
       }
       this.b = b;
-      this.tall = tall;
       b.forEach(function (bd) { rect(m, bd.x, H - bd.h, bd.w, bd.h, BLD); });
       disc(m, 100, 13, 6, MOON);
       var cut = new Map();
@@ -156,17 +166,7 @@ var Idles = (function () {
       }
       return fg;
     },
-    /* A neon sign on the tallest roof. */
-    clockPx: function (clock) {
-      var m = new Map(), bt = this.tall, bw = textWidth(clock) + 4;
-      var bx = Math.min(W - bw, Math.max(0, bt.x + fl(bt.w - bw, 2))), by = H - bt.h - 10;
-      rect(m, bx, by, bw, 9, BLACK);
-      frame(m, bx, by, bw, 9, [90, 30, 110]);
-      px(m, bx + 2, by + 9, [90, 30, 110]);
-      px(m, bx + bw - 3, by + 9, [90, 30, 110]);
-      text(m, clock, bx + 2, by + 2, [255, 90, 210]);
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "tl", [130, 140, 180]); }
   });
 
   /* ---------- rain ---------- */
@@ -189,15 +189,7 @@ var Idles = (function () {
       });
       return fg;
     },
-    /* Big dim digits that light up where the rain passes. */
-    clockPx: function (clock, fg) {
-      var m = new Map(), p = split(clock), bw = textWidth(p[0], 3), aw = textWidth(p[1]);
-      var x0 = fl(W - bw - (aw ? aw + 4 : 0), 2), y0 = 24, shape = new Map();
-      text(shape, p[0], x0, y0, 1, 3);
-      text(shape, p[1], x0 + bw + 4, y0 + 10, 1, 1);
-      shape.forEach(function (v, i) { m.set(i, fg.has(i) ? [255, 255, 220] : [90, 50, 10]); });
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "br", [150, 90, 15]); }
   });
 
   /* ---------- warp ---------- */
@@ -222,16 +214,7 @@ var Idles = (function () {
       });
       return fg;
     },
-    /* A small console in the middle, with corner marks. */
-    clockPx: function (clock) {
-      var m = new Map(), bw = textWidth(clock) + 6, bx = fl(W - bw, 2), by = 26, c = [40, 110, 130];
-      rect(m, bx, by, bw, 11, BLACK);
-      [[bx, by, 1, 1], [bx + bw - 1, by, -1, 1], [bx, by + 10, 1, -1], [bx + bw - 1, by + 10, -1, -1]].forEach(function (k) {
-        px(m, k[0], k[1], c); px(m, k[0] + k[2], k[1], c); px(m, k[0], k[1] + k[3], c);
-      });
-      text(m, clock, bx + 3, by + 3, [80, 220, 255]);
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "br", [110, 125, 150]); }
   });
 
   /* ---------- fish ---------- */
@@ -274,15 +257,7 @@ var Idles = (function () {
       });
       return fg;
     },
-    /* A wooden sign standing in the sand. */
-    clockPx: function (clock) {
-      var m = new Map(), bw = textWidth(clock) + 4, bx = fl(W - bw, 2), wood = [110, 70, 30];
-      rect(m, bx + fl(bw, 2), 56, 1, 5, wood);
-      rect(m, bx, 47, bw, 9, wood);
-      frame(m, bx, 47, bw, 9, [70, 45, 20]);
-      text(m, clock, bx + 2, 49, [255, 235, 190]);
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "tr", [70, 120, 180]); }
   });
 
   /* ---------- fire ---------- */
@@ -331,22 +306,13 @@ var Idles = (function () {
       for (var y = 0; y < FH; y++) for (var x = 0; x < FW; x++) { var t = h[y * FW + x]; if (t) px(fg, FX + x, FY + y, FIRE[t]); }
       return fg;
     },
-    /* Carved into a tree stump. */
-    clockPx: function (clock) {
-      var m = new Map(), p = split(clock), c = [240, 200, 140];
-      rect(m, 5, 47, 28, 3, [150, 100, 50]);
-      rect(m, 4, 50, 30, 13, [90, 55, 25]);
-      frame(m, 9, 48, 18, 1, [110, 70, 35]);
-      text(m, p[0], 4 + fl(30 - textWidth(p[0]), 2), 52, c);
-      text(m, p[1], 4 + fl(30 - textWidth(p[1]), 2), 58, c);
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "tr", [170, 80, 10]); }
   });
 
   /* ---------- snake ---------- */
   var DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  function island(x, y) { return x >= 10 && x <= 21 && y >= 6 && y <= 9; }
-  function blocked(x, y) { return x < 0 || y < 0 || x >= 32 || y >= 16 || island(x, y); }
+  /* The bottom right corner holds the clock, so the snake keeps out of it. */
+  function blocked(x, y) { return x < 0 || y < 0 || x >= 32 || y >= 16 || (x >= 23 && y >= 14); }
   function onBody(body, x, y, n) { for (var i = 0; i < n; i++) if (body[i][0] === x && body[i][1] === y) return true; return false; }
   kinds.snake = kind({
     start: function () {
@@ -396,24 +362,13 @@ var Idles = (function () {
       rect(fg, this.food[0] * 4, this.food[1] * 4, 3, 3, [255, 60, 60]);
       return fg;
     },
-    /* The island in the middle the snake goes around. */
-    clockPx: function (clock) {
-      var m = new Map(), p = split(clock), bw = textWidth(p[0], 2);
-      frame(m, 40, 24, 47, 15, [30, 90, 40]);
-      if (bw + 9 <= 43) {   // big digits with AM/PM beside them
-        var x0 = 40 + fl(47 - (bw + 9), 2);
-        text(m, p[0], x0, 27, [120, 255, 120], 2);
-        text(m, p[1], x0 + bw + 2, 32, [60, 160, 60]);
-      } else {
-        text(m, clock, 40 + fl(47 - textWidth(clock), 2), 29, [120, 255, 120]);
-      }
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "br", [40, 150, 60]); }
   });
 
   /* ---------- maze ---------- */
   var MW = 63, MH = 31, PATH = [25, 35, 90], SOLVED = [255, 170, 0];
-  function plaque(cx, cy) { return cx >= 24 && cx <= 38 && cy >= 12 && cy <= 18; }
+  /* The bottom left corner holds the clock, so the maze grows around it. */
+  function plaque(cx, cy) { return cx <= 15 && cy >= 28; }
   kinds.maze = kind({
     start: function () {
       this.seen = new Uint8Array(MW * MH);
@@ -469,14 +424,7 @@ var Idles = (function () {
       if (this.stack.length) { var c = this.stack[this.stack.length - 1]; px(fg, c[0] * 2 + 1, c[1] * 2 + 1, [255, 255, 255]); }
       return fg;
     },
-    /* The plaque the maze grows around. */
-    clockPx: function (clock) {
-      var m = new Map(), p = split(clock);
-      frame(m, 48, 24, 31, 15, [120, 80, 0]);
-      text(m, p[0], 48 + fl(31 - textWidth(p[0]), 2), 27, [230, 230, 255]);
-      text(m, p[1], 48 + fl(31 - textWidth(p[1]), 2), 32, [150, 150, 170]);
-      return m;
-    }
+    clockPx: function (clock) { return corner(clock, "bl", [60, 80, 170]); }
   });
 
   /* ---------- ants ---------- */
@@ -510,11 +458,11 @@ var Idles = (function () {
       this.ants.forEach(function (a) { px(fg, a.x, a.y, [255, 255, 255]); });
       return fg;
     },
-    /* A band at the bottom, the time in the ants' colors. */
+    /* A band at the bottom, like the Game of Life. */
     clockPx: function (clock) {
       var m = new Map();
       rect(m, 0, AH, W, 1, [45, 45, 45]);
-      text(m, clock, fl(W - textWidth(clock), 2), AH + 2, null, 1, function (n) { return ANT_COLORS[n % 3 + 1]; });
+      text(m, clock, fl(W - textWidth(clock), 2), AH + 2, [150, 150, 150]);
       return m;
     }
   });

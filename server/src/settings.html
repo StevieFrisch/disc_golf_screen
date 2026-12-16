@@ -386,6 +386,8 @@
     }
     h1 { color: var(--accent); text-shadow: 0 0 18px rgba(255, 181, 71, 0.35); }
     .back { color: var(--accent); }
+    /* The header (title, power switch, status) ends in a faint amber line (owner, 2026-12-16: a small difference from the rest). */
+    a.status#board-status { display: flex; width: 100%; padding-bottom: 12px; margin-bottom: 2px; border-bottom: 1px solid rgba(255, 181, 71, 0.28); }
     #brightness-value, #quiet-dim-value { color: var(--accent); }
     input.num { color: var(--accent); }
     .banner { background: #241d10; color: #f3d98b; }
@@ -522,7 +524,12 @@
           <p>"Find stops near me" uses this phone's location once to look up nearby stops. It is not saved. An address you search for is looked up with the US Census Bureau's address service, then forgotten.</p>
           <p><a href="https://www.mbta.com" rel="noopener">mbta.com</a></p>
         </div>
-        <p class="foot">This is a personal project and is not made or endorsed by the PDGA, Spotify, the MBTA or MassDOT.</p>
+        <div class="group pad">
+          <h3 class="credit-title">Weather</h3>
+          <p>Weather data by Open-Meteo.com, under the CC BY 4.0 license. The server reads the forecast for the places you set at most every 10 minutes, and only while the board shows the weather. A place you search for goes to Open-Meteo's place search and is not saved; only the place you pick is kept.</p>
+          <p><a href="https://open-meteo.com" rel="noopener">open-meteo.com</a></p>
+        </div>
+        <p class="foot">This is a personal project and is not made or endorsed by the PDGA, Spotify, the MBTA, MassDOT or Open-Meteo.</p>
       </section>
     </div>
 
@@ -776,6 +783,61 @@
       </section>
     </div>
 
+    <!-- ================= Weather ================= -->
+    <div class="page" id="page-weather" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="weather-page-title" tabindex="-1">Weather</h2></div>
+      <section aria-labelledby="wx-place-title">
+        <h2 id="wx-place-title">Place</h2>
+        <div class="group">
+          <div class="cell"><span class="grow" id="wx-home-name">Not set yet</span><button type="button" class="secondary" id="wx-home-change">Change</button></div>
+          <div class="cell">
+            <label for="wx-show-place">Show the place on the board</label>
+            <input type="checkbox" id="wx-show-place">
+          </div>
+        </div>
+        <div class="group pad tr-find" id="wx-home-find" hidden>
+          <form id="wx-home-form" novalidate>
+            <label for="wx-home-q">ZIP code or town</label>
+            <div class="add-row">
+              <input type="text" id="wx-home-q" autocomplete="off" maxlength="60" placeholder="02139 or Somerville">
+              <button type="submit" id="wx-home-search">Search</button>
+            </div>
+          </form>
+          <p class="muted" id="wx-home-error" role="alert"></p>
+          <ul class="results" id="wx-home-results" aria-label="Places found" hidden></ul>
+        </div>
+        <p class="foot" id="wx-now"></p>
+      </section>
+
+      <section aria-labelledby="wx-layouts-title">
+        <h2 id="wx-layouts-title">Layouts</h2>
+        <fieldset>
+          <legend class="sr-legend">Weather layouts on the board</legend>
+          <div class="group options thumbs" id="wx-layouts"></div>
+        </fieldset>
+        <p class="foot" id="wx-layouts-note">The board shows the ones switched on, one per page, in this order.</p>
+      </section>
+
+      <section aria-labelledby="wx-golf-title">
+        <h2 id="wx-golf-title">Disc golf forecast</h2>
+        <div class="group">
+          <div class="cell"><span class="grow" id="wx-golf-name">Not set yet</span><button type="button" class="secondary" id="wx-golf-change">Change</button></div>
+        </div>
+        <div class="group pad tr-find" id="wx-golf-find" hidden>
+          <form id="wx-golf-form" novalidate>
+            <label for="wx-golf-q">ZIP code or town of the course</label>
+            <div class="add-row">
+              <input type="text" id="wx-golf-q" autocomplete="off" maxlength="60" placeholder="02139 or Somerville">
+              <button type="submit" id="wx-golf-search">Search</button>
+            </div>
+          </form>
+          <p class="muted" id="wx-golf-error" role="alert"></p>
+          <ul class="results" id="wx-golf-results" aria-label="Places found" hidden></ul>
+        </div>
+        <p class="foot">The coming Friday, Saturday and Sunday at this place, for the Disc golf forecast layout. It can be somewhere other than home.</p>
+      </section>
+    </div>
+
     <!-- ================= Idle Animation ================= -->
     <div class="page" id="page-idle" hidden>
       <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="idle-page-title" tabindex="-1">Idle Animation</h2></div>
@@ -918,9 +980,10 @@
         { id: "spotify", name: "Spotify Now Playing", page: "spotify" },
         { id: "transit", name: "MBTA Tracker", page: "transit" },
         { id: "clock", name: "Clock", page: "clock" },
+        { id: "weather", name: "Weather", page: "weather" },
         { id: "idle", name: "Idle Animation", page: "idle" }
       ];
-      var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", idle: "Idle Animation", nextup: "No live rounds, next event", results: "Results so far, round by round" };
+      var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", weather: "Weather", idle: "Idle Animation", nextup: "No live rounds, next event", results: "Results so far, round by round" };
       var COG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
 
@@ -1000,7 +1063,7 @@
 
       /* ---------- pages: home, and one settings page per board state (#golf, #spotify, ...) ---------- */
 
-      var PAGES = ["home", "golf", "spotify", "transit", "clock", "idle"];
+      var PAGES = ["home", "golf", "spotify", "transit", "clock", "weather", "idle"];
       var OLD_HASHES = { board: "home" };
 
       function showPage(name, moveFocus) {
@@ -1052,6 +1115,7 @@
         if (id === "golf") return "golf:" + (s.layout || "events");
         if (id === "transit") return s.transit && s.transit.one && s.transit.one.on ? "one:" + (s.transit.one.view || "strip") : "transit";
         if (id === "clock") return "clock:" + (s.clockStyle || "digits");
+        if (id === "weather") return "weather:" + ((s.weather && s.weather.layouts && s.weather.layouts[0]) || "now");
         if (id === "idle") return idleThumb();
         if (id === "nextup") return "idle:basket";
         return id;
@@ -1109,8 +1173,9 @@
           input.checked = st.id === state;
           input.disabled = off;
           card.classList.toggle("unavailable", off);
-          card.querySelector(".card-why").textContent = off ? "Not set up yet: the settings button shows how." : "";
-          card.querySelector(".card-why").hidden = !off;
+          var noPlace = st.id === "weather" && !(data.settings.weather && data.settings.weather.home);
+          card.querySelector(".card-why").textContent = off ? "Not set up yet: the settings button shows how." : noPlace ? "No place yet: set it with the settings button." : "";
+          card.querySelector(".card-why").hidden = !off && !noPlace;
           setThumb(card.querySelector("canvas"), stateThumb(st.id));
         });
       }
@@ -1870,8 +1935,104 @@
         renderSpotify();
         renderTransit();
         renderClock();
+        renderWeather();
         drawThumbs();
       }
+
+      /* ---------- Weather page ---------- */
+
+      var WX_NAMES = { now: "Right now", hours: "Now and the next hours", days: "Five days", graph: "The next 24 hours", scene: "A living scene",
+        uvday: "UV through the day", windday: "Wind today", windweek: "Wind this week", discgolf: "Disc golf forecast" };
+      function placeText(p) { return p ? p.name + (p.region ? ", " + p.region : "") : "Not set yet"; }
+      function renderWeather() {
+        var w = data.settings.weather || { layouts: [] }, box = $("wx-layouts");
+        $("wx-home-name").textContent = placeText(w.home);
+        $("wx-golf-name").textContent = placeText(w.golf);
+        $("wx-home-change").textContent = w.home ? "Change" : "Set";
+        $("wx-golf-change").textContent = w.golf ? "Change" : "Set";
+        $("wx-show-place").checked = w.showPlace !== false;
+        if (!box.children.length) {
+          (data.options.weatherLayouts || Object.keys(WX_NAMES)).forEach(function (id) {
+            var lab = el("label"), input = el("input"), span = el("span");
+            input.type = "checkbox";
+            input.name = "wx-layout";
+            input.value = id;
+            input.addEventListener("change", function () {
+              var on = [];
+              box.querySelectorAll('input[name="wx-layout"]').forEach(function (c) { if (c.checked) on.push(c.value); });
+              if (!on.length) { this.checked = true; $("wx-layouts-note").textContent = "Keep at least one layout on."; return; }
+              var me = this;
+              save({ weather: { layouts: on } }).then(function () { me.focus(); });
+            });
+            span.appendChild(el("strong", null, WX_NAMES[id] || id));
+            var c = el("canvas", "thumb");
+            c.setAttribute("aria-hidden", "true");
+            setThumb(c, "weather:" + id);
+            span.appendChild(c);
+            lab.appendChild(input);
+            lab.appendChild(document.createTextNode(" "));
+            lab.appendChild(span);
+            box.appendChild(lab);
+          });
+        }
+        box.querySelectorAll('input[name="wx-layout"]').forEach(function (c) { c.checked = (w.layouts || []).indexOf(c.value) !== -1; });
+        $("wx-layouts-note").textContent = "The board shows the ones switched on, one per page, in this order.";
+        var info = data.weather || {}, h = info.home, n = h && h.now;
+        $("wx-now").textContent = info.problem ? info.problem
+          : n ? "Now: " + (n.t === null ? "--" : n.t + "\u00b0F") + ", " + n.name.toLowerCase() + ", wind " + (n.w === null ? "--" : n.w + " mph") + (n.g !== null ? " (gusts " + n.g + ")" : "") + ", UV " + (n.uv === null ? "--" : n.uv) + ". Read at " + new Date(h.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
+          : w.home ? "The forecast is read when the board shows the weather." : "Set the place to see the weather on the board.";
+      }
+      function placeFinder(which) {
+        var area = $("wx-" + which + "-find"), btn = $("wx-" + which + "-change");
+        btn.addEventListener("click", function () {
+          area.hidden = !area.hidden;
+          btn.setAttribute("aria-expanded", String(!area.hidden));
+          if (!area.hidden) $("wx-" + which + "-q").focus();
+        });
+        btn.setAttribute("aria-expanded", "false");
+        $("wx-" + which + "-form").addEventListener("submit", function (e) {
+          e.preventDefault();
+          var q = $("wx-" + which + "-q").value.trim(), search = $("wx-" + which + "-search"), list = $("wx-" + which + "-results");
+          $("wx-" + which + "-error").textContent = "";
+          list.hidden = true;
+          if (q.length < 2) { $("wx-" + which + "-error").textContent = "Type a ZIP code (like 02139) or a town."; $("wx-" + which + "-q").focus(); return; }
+          search.disabled = true;
+          search.textContent = "Searching...";
+          getJson("/api/weather/search?q=" + encodeURIComponent(q)).then(function (r) {
+            search.disabled = false;
+            search.textContent = "Search";
+            list.textContent = "";
+            if (!r.results.length) { $("wx-" + which + "-error").textContent = "No place matches. Try a ZIP code or the town's full name."; return; }
+            r.results.forEach(function (p) {
+              var li = el("li"), b = el("button", "pick");
+              b.type = "button";
+              b.appendChild(el("strong", null, p.name));
+              if (p.region) b.appendChild(el("span", null, p.region));
+              b.addEventListener("click", function () {
+                var part = {};
+                part[which] = p;
+                save({ weather: part }).then(function () {
+                  area.hidden = true;
+                  btn.setAttribute("aria-expanded", "false");
+                  list.hidden = true;
+                  $("wx-" + which + "-q").value = "";
+                  btn.focus();
+                });
+              });
+              li.appendChild(b);
+              list.appendChild(li);
+            });
+            list.hidden = false;
+          }).catch(function (err) {
+            search.disabled = false;
+            search.textContent = "Search";
+            $("wx-" + which + "-error").textContent = failText(err);
+          });
+        });
+      }
+      placeFinder("home");
+      placeFinder("golf");
+      $("wx-show-place").addEventListener("change", function () { save({ weather: { showPlace: this.checked } }); });
 
       /* ---------- Clock page ---------- */
 
@@ -2620,7 +2781,7 @@
       $("mirror-link").href = BASE + "/board";
 
       /* The board's drawing code for the thumbnails (served as text like the mirror's). */
-      ["font.js", "display.js", "screens.js", "life.js", "idles.js", "thumbs.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "wxicons.js", "screens.js", "life.js", "idles.js", "thumbs.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var s = document.createElement("script");

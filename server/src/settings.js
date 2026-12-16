@@ -17,6 +17,7 @@ export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
+import { LAYOUTS as WEATHER_LAYOUTS, cleanPlace } from "./weather.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -36,7 +37,7 @@ const MAX_TAGS = TAG_COLORS.length;
 /* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time,
    what he plays on Spotify (idle screen when nothing plays; spotify.js), the next MBTA arrivals at
    his stops (idle screen when nothing is coming; mbta.js), or nothing. */
-export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock"];
+export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock", "weather"];
 /* The board is on or off with its own switch (settings.power); an old saved state "off" becomes power off. */
 /* Clock state: the styles the board draws (screens.js drawClock). */
 export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
@@ -127,6 +128,8 @@ export function defaultSettings(roster) {
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
+    /* Weather (feature 6): his place, the disc golf course, the layouts he switched on, the place name on the board. */
+    weather: { home: null, golf: null, layouts: WEATHER_LAYOUTS.slice(), showPlace: true },
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim", dim: DIM_BRIGHTNESS },
@@ -230,6 +233,14 @@ export function cleanSettings(input, current) {
   if ("clockStyle" in input && CLOCK_STYLES.includes(input.clockStyle)) out.clockStyle = input.clockStyle;
   if (!CLOCK_STYLES.includes(out.clockStyle)) out.clockStyle = "digits";
   if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
+  const wb = out.weather && typeof out.weather === "object" ? out.weather : {};
+  const wi = input.weather && typeof input.weather === "object" ? input.weather : {};
+  out.weather = {
+    home: "home" in wi ? cleanPlace(wi.home) : cleanPlace(wb.home),
+    golf: "golf" in wi ? cleanPlace(wi.golf) : cleanPlace(wb.golf),
+    layouts: WEATHER_LAYOUTS.filter((l) => (Array.isArray(wi.layouts) ? wi.layouts : Array.isArray(wb.layouts) ? wb.layouts : WEATHER_LAYOUTS).includes(l)),
+    showPlace: "showPlace" in wi ? wi.showPlace !== false : wb.showPlace !== false
+  };
   /* Transit: older settings kept stops without directions; they start empty. */
   const t = out.transit && typeof out.transit === "object" ? out.transit : {};
   const ti = input.transit && typeof input.transit === "object" ? input.transit : {};

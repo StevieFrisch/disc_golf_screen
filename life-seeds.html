@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Game of Life seeds</title>
+  <link rel="stylesheet" href="css/sim.css">
+  <style>
+    .seed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 18px; }
+    .seed-grid figure { margin: 0; }
+    .seed-grid .bezel { padding: 6px; }
+    .seed-grid canvas { width: 100%; height: auto; display: block; }
+    .seed-grid figcaption { margin-top: 6px; font-size: 0.85rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+    .seed-grid figcaption strong { color: var(--text, #e8e8e8); }
+    .controls { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+    .controls label { display: flex; gap: 8px; align-items: center; }
+    .before { margin-top: 30px; max-width: 33%; }
+  </style>
+</head>
+<body>
+  <main class="ideas">
+    <h1>Game of Life seeds</h1>
+    <p class="lead">The 15 seeds the board now runs, in the order it runs them, live on the real grid. Each was picked from 1,500 random seeds: it keeps moving for the full 10 minutes (3,000 generations) across the whole screen, and is never more than about 10% lit after the first moments. The start is half as dense as before (about 12% of cells instead of 25%), so the first frames are not a wall of noise. <a href="idle-ideas.html">Idle screen ideas</a> | <a href="index.html">Back to the simulator</a></p>
+    <div class="controls">
+      <label>Speed
+        <select id="speed">
+          <option value="1">Real speed (5 generations a second)</option>
+          <option value="5">5x</option>
+          <option value="20" selected>20x</option>
+          <option value="60">60x</option>
+        </select>
+      </label>
+      <button type="button" id="restart">Start all again</button>
+    </div>
+    <div class="seed-grid" id="grid"></div>
+
+    <section class="before" aria-labelledby="before-title">
+      <h2 id="before-title" class="concept">For comparison: the old start</h2>
+      <div class="seed-grid" id="old" style="grid-template-columns: 1fr;"></div>
+    </section>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/life.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      var boards = [];
+      /* The old start (every cell alive 1 in 4), for comparison only. */
+      function oldStart(seed) {
+        var st = Life.start(seed), r = seed >>> 0 || 1, cells = new Uint8Array(128 * 56);
+        function xs(x) { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; return x >>> 0; }
+        for (var y = 0; y < 56; y++) for (var k = 0; k < 4; k++) {
+          r = xs(r); var a = r; r = xs(r); var w = (a & r) >>> 0;
+          for (var i = 0; i < 32; i++) if ((w >>> i) & 1) cells[y * 128 + k * 32 + i] = 1;
+        }
+        st.cells = cells;
+        st.history = [];
+        return st;
+      }
+      function add(box, seed, label, old) {
+        var fig = document.createElement("figure"), bez = document.createElement("div"), canvas = document.createElement("canvas"), cap = document.createElement("figcaption");
+        bez.className = "bezel";
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", label + ", Game of Life");
+        bez.appendChild(canvas);
+        fig.appendChild(bez);
+        fig.appendChild(cap);
+        box.appendChild(fig);
+        var fb = new Framebuffer(128, 64, FONT_3X5), led = new LedRenderer(canvas, fb);
+        led.pitch = 4; canvas.width = 512; canvas.height = 256; led.buildBase();
+        var b = { seed: seed, old: old, fb: fb, led: led, cap: cap, label: label, visible: true };
+        b.reset = function () { b.st = old ? oldStart(seed) : Life.start(seed); b.done = false; };
+        b.reset();
+        if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { b.visible = es[0].isIntersecting; }).observe(canvas);
+        boards.push(b);
+      }
+      var grid = document.getElementById("grid");
+      Life.SEEDS.forEach(function (s, i) { add(grid, s, (i + 1) + ". seed " + s, false); });
+      add(document.getElementById("old"), 12345, "Old start, seed 12345", true);
+
+      function draw(b) {
+        b.fb.clear();
+        Life.draw(b.fb, b.st, Life.clockText(Date.now(), -new Date().getTimezoneOffset()), null);
+        b.led.draw(true);
+        var lit = 0;
+        for (var i = 0; i < b.st.cells.length; i++) lit += b.st.cells[i];
+        b.cap.innerHTML = "<strong>" + b.label + "</strong><span>generation " + b.st.gen + ", " + (lit / 71.68).toFixed(1) + "% lit" + (b.st.fade >= 0 ? ", fading" : "") + "</span>";
+      }
+      boards.forEach(draw);
+      document.getElementById("restart").addEventListener("click", function () { boards.forEach(function (b) { b.reset(); draw(b); }); });
+      setInterval(function () {
+        var n = Number(document.getElementById("speed").value);
+        boards.forEach(function (b) {
+          if (!b.visible || b.done) return;
+          for (var i = 0; i < n; i++) {
+            if (b.st.fade >= 0) { b.done = true; break; }   // stop at the end of this seed's run
+            Life.tick(b.st);
+          }
+          draw(b);
+        });
+      }, Life.TICK_MS);
+    })();
+  </script>
+</body>
+</html>

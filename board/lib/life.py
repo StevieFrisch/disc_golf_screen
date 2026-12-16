@@ -35,8 +35,21 @@ def xorshift(x):
     return x & M32
 
 
+# The only seeds the board runs (see js/life.js): random-looking, about 10% lit at most, moving to the end.
+SEEDS = (495561824, 987900837, 3660671880, 4007338905, 3561408139, 126947162, 2296767747, 1066484187,
+         310171138, 1356461073, 3738025378, 3122353455, 1550358059, 323848591, 2810764501)
+
+
 def next_seed(seed):
-    return xorshift(((seed ^ 0x9E3779B9) & M32) or 1)
+    """The next seed in the list (any other seed: the first one)."""
+    s = seed & M32
+    i = SEEDS.index(s) if s in SEEDS else -1
+    return SEEDS[(i + 1) % len(SEEDS)]
+
+
+def seed_for(n):
+    """One of the seeds, from any whole number (the board uses its clock)."""
+    return SEEDS[n % len(SEEDS)]
 
 
 def clean_color(c):
@@ -65,7 +78,9 @@ class Life:
                 r = xorshift(r)
                 a = r
                 r = xorshift(r)
-                row |= (a & r) << (32 * k)
+                b = r
+                r = xorshift(r)
+                row |= (a & b & r) << (32 * k)   # about 1 in 8 cells alive
             rows.append(row)
         self.seed = s
         self.gen = 0

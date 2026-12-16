@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner
+ * ?weather=<layout>|all (made-up weather), ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner
  * (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
@@ -31,7 +31,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v14";
+  var FIRMWARE = "web-v15";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
@@ -82,7 +82,7 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, anim: null, animName: null, animAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
+      life: null, lifeAt: 0, anim: null, weather: null, animName: null, animAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
     fb.brightness = 1;
   }
 
@@ -99,6 +99,7 @@
     var page = state.pages[state.pageIndex];
     if (page) return { page: page.key, age: Date.now() - state.pageStarted };
     if (clockShown()) return { page: "clock", age: 0 };
+    if (weatherShown()) return { page: "weather:" + weatherNow(Date.now()).layout, age: 0 };
     if (spotifyShown()) return { page: "spotify", age: Date.now() - state.spotify.base };
     if (transitShown(Date.now())) return { page: "transit", age: Date.now() - state.transit.base };
     if (state.life) return { page: "life:" + state.life.seed + ":" + state.life.tick, age: Date.now() - state.lifeAt };
@@ -117,6 +118,17 @@
     return Boolean(clockInfo() && !(state.display && !state.display.on) && state.snapshot && !state.pages.length && (state.timeBase || mode === "sample"));
   }
   function clockNow(now) { return state.timeBase ? state.timeBase[0] + now - state.timeBase[1] : now; }
+
+  /* Weather state: reply.weather from the server, or ?weather=<layout> (or all) with made-up weather. */
+  function weatherShown() {
+    return Boolean(state.weather && !(state.display && !state.display.on) && state.snapshot && !state.pages.length && (state.timeBase || mode === "sample"));
+  }
+  /* The page and the scene's frame come from the server's time of day, like the board (and the mirror). */
+  function weatherNow(now) {
+    var ms = ((clockNow(now) % 86400000) + 86400000) % 86400000;
+    var layout = Screens.weatherPage(state.weather, ms, pageMs()) || "now";
+    return { layout: layout, clock: ["now", "hours", "scene"].indexOf(layout) !== -1 ? lifeClock(now) : "", t: layout === "scene" ? Math.floor(ms / 100) : 0 };
+  }
   function clockOffset() { return state.display ? state.display.utcOffset || 0 : -new Date().getTimezoneOffset(); }
 
   /* Idle screen: what the phone picked (sample data: ?idle=). */
@@ -149,11 +161,11 @@
 
   /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
   function stepLife(now) {
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || spotifyShown() || transitShown(now) || idleScreen() !== "life") {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || idleScreen() !== "life") {
       state.life = null;
       return;
     }
-    if (!state.life) { state.life = Life.start(now); state.lifeAt = now; return; }
+    if (!state.life) { state.life = Life.start(Life.seedFor(now)); state.lifeAt = now; return; }
     for (var done = 0; now - state.lifeAt >= Life.TICK_MS && done < 3; done++) {
       Life.tick(state.life);
       state.lifeAt += Life.TICK_MS;
@@ -165,7 +177,7 @@
   /* Another idle animation (js/idles.js): one tick per Idles.TICK_MS while it is on screen (like the board). */
   function stepAnim(now) {
     var name = idleScreen();
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || spotifyShown() || transitShown(now) || Idles.NAMES.indexOf(name) === -1) {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || Idles.NAMES.indexOf(name) === -1) {
       state.anim = null;
       return;
     }
@@ -237,6 +249,14 @@
       else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
       else state.spotify = null;
       if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
+      if (reply && reply.weather && reply.display && reply.display.state === "weather") state.weather = reply.weather;
+      else if (mode === "sample" && params.get("weather") && typeof Thumbs !== "undefined") {
+        var wl = params.get("weather");
+        state.weather = JSON.parse(JSON.stringify(Thumbs.WEATHER));
+        if (wl !== "all") state.weather.layouts = [wl];
+        snap = { updatedAt: snap.updatedAt, events: [], players: [] };
+      }
+      else state.weather = null;
       if (reply && reply.transit && Array.isArray(reply.transit.rows)) state.transit = { data: reply.transit, base: Date.now() };
       else if (mode === "sample" && params.get("transit") && !state.spotify) state.transit = { data: sampleTransit(Date.now()), base: Date.now() };
       else state.transit = null;
@@ -301,6 +321,7 @@
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
     else if (clockShown()) Screens.drawClock(fb, clockInfo(), clockNow(now), clockOffset());
+    else if (weatherShown()) { var wn = weatherNow(now); Screens.drawWeather(fb, state.weather, wn.layout, wn.clock, wn.t); }
     else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Screens.spotifyPosition(state.spotify.item, state.spotify.base, now), shownArt());
     else if (transitShown(now)) {
       var tr = state.transit.data, el = now - state.transit.base;
@@ -420,6 +441,7 @@
       : st.screen === "spotify" ? spotifyText(py.status.reply && py.status.reply.spotify && py.status.reply.spotify.item)
       : st.screen === "transit" ? "MBTA arrivals (Transit state)"
       : st.screen === "clock" ? "the clock (Clock state)"
+      : st.screen === "weather" ? "weather: " + (st.weather || "")
       : st.screen === "anim" ? "idle animation: " + (st.anim ? st.anim[0] + ", step " + st.anim[2] : "")
       : page ? describe(page) : st.pageKey;
     fillKv("dbg-page", [
@@ -517,6 +539,7 @@
       Screens.drawSpotify(ref, f.spotify[0], f.spotify[1], f.spotify[2] ? py.art : null);
     }
     else if (f.screen === "clock" && f.clock) Screens.drawClock(ref, f.clock[0], f.clock[1], f.clock[2]);
+    else if (f.screen === "weather" && f.weather && py.status && py.status.reply) Screens.drawWeather(ref, py.status.reply.weather, f.weather[0], f.weather[1], f.weather[2]);
     else if (f.screen === "transit" && f.transit) Screens.drawTransit(ref, f.transit[0], f.transit[1], f.transit[2], f.transit.length > 3 ? f.transit[3] : undefined);
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "anim" && f.anim) Idles.draw(ref, Idles.make(f.anim[0], f.anim[1]).advance(f.anim[2]), f.anim[3]);

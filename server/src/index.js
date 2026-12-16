@@ -19,6 +19,7 @@
  *   GET  /s/<SETTINGS_TOKEN>/api/mbta/near?lat=&lon=   MBTA stops near a place (rounded to ~100 m, not stored)
  *   GET  /s/<SETTINGS_TOKEN>/api/mbta/find?q=   a subway station by name, or a stop by the number on its sign
  *   GET  /s/<SETTINGS_TOKEN>/api/mbta/stop?id=  the lines at one stop and where each direction goes
+ *   GET  /s/<SETTINGS_TOKEN>/api/weather/search?q=   places for the weather (ZIP code or town, US; not stored)
  *   GET  /spotify/setup                  public setup steps for the Spotify app (no secrets; holds the callback address)
  *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
  *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
@@ -39,6 +40,7 @@
 import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
 import * as mbta from "./mbta.js";
+import * as weather from "./weather.js";
 import { getValue, putValue } from "./store.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
@@ -48,6 +50,7 @@ import displayJs from "../../js/display.js";
 import screensJs from "../../js/screens.js";
 import lifeJs from "../../js/life.js";
 import idlesJs from "../../js/idles.js";
+import wxiconsJs from "../../js/wxicons.js";
 import mirrorJs from "../../js/board-mirror.js";
 import thumbsJs from "../../js/thumbs.js";
 import mirrorHtml from "./mirror.html";
@@ -56,7 +59,7 @@ import * as releases from "./releases.js";
 import { notePhase, boardView, golfShows, COOLDOWNS, BETWEEN_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
-const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "idles.js": idlesJs, "mirror.js": mirrorJs, "thumbs.js": thumbsJs };
+const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "idles.js": idlesJs, "wxicons.js": wxiconsJs, "mirror.js": mirrorJs, "thumbs.js": thumbsJs };
 
 const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" };
 const PAGE_HEADERS = {
@@ -202,6 +205,8 @@ async function handleBoard(request, env, url) {
   await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
   /* Transit state: the same for the MBTA arrivals. */
   await pollTransit(env, settings).catch((err) => console.warn("mbta failed:", err.message));
+  /* Weather state: the forecast, at most every 10 minutes. */
+  await pollWeather(env, settings).catch((err) => console.warn("weather failed:", err.message));
   const reply = await boardReply(env, settings, snapshot, now);
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
@@ -222,6 +227,15 @@ async function pollTransit(env, settings, olderThan = mbta.FRESH_MS) {
   if (!mbta.boardFollow(settings.transit).length || (await showsNow(env, settings)) !== "transit") return null;
   if (!displayFor(settings, new Date()).on) return null;
   return mbta.pollIfOld(env, mbta.boardFollow(settings.transit), Date.now(), olderThan, settings.transit.one);
+}
+
+/* The forecast for his place (and the course), read only while the board shows the weather (board on). */
+async function pollWeather(env, settings, olderThan = weather.READ_EVERY_MS) {
+  settings = settings || (await loadSettings(env));
+  if (!weather.placesFor(settings.weather).length || (await showsNow(env, settings)) !== "weather") return null;
+  if (!displayFor(settings, new Date()).on) return null;
+  for (const place of weather.placesFor(settings.weather)) await weather.pollIfOld(env, place, Date.now(), olderThan);
+  return true;
 }
 
 /* Spotify sends the phone back here after the sign-in. Only a sign-in started on the phone page is accepted. */
@@ -298,7 +312,8 @@ async function boardReply(env, settings, snapshot, now) {
   const shows = view.shows;
   const extra = shows === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) }
     : shows === "transit" ? { transit: { ...((settings.transit.one.on && (await mbta.forBoardOne(env, settings.transit.one, now.getTime())))
-      || (await mbta.forBoard(env, settings.transit.follow, settings.transit.order, now.getTime()))), two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false } } : {};
+      || (await mbta.forBoard(env, settings.transit.follow, settings.transit.order, now.getTime()))), two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false } }
+    : shows === "weather" ? { weather: await weather.forBoard(env, settings.weather, now.getTime()) } : {};
   const display = { ...displayFor(settings, now, shows), layout: view.layout, phase: view.phase, phaseUntil: view.until };
   /* Showing Spotify: check in every few seconds, so a new song or a pause shows soon (boards from version 5). */
   if (shows === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
@@ -323,6 +338,7 @@ async function boardReply(env, settings, snapshot, now) {
 const LOOKUPS_PER_HOUR = 30;
 const SEARCHES_PER_HOUR = 60;  // name searches (PDGA REST API), counted apart from lookups
 const MBTA_LOOKUPS_PER_HOUR = 120;  // the phone's stop finding (MBTA), counted apart
+const WEATHER_SEARCHES_PER_HOUR = 60;  // the phone's place search for the weather, counted apart
 
 function todayUtc(now) {
   return now.toISOString().slice(0, 10);
@@ -467,11 +483,14 @@ async function settingsPayload(env) {
     transit: { ...(await mbta.status(env, now.getTime())),
       ...(reply.display.state === "transit" || settings.state === "transit" ? await mbta.forPhone(env, mbta.boardFollow(settings.transit), settings.transit.order, now.getTime()) : { rows: [], readAt: null }),
       two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false },
+    /* Weather: his places and the latest readings (the phone shows them; the board gets its own summary). */
+    weather: await weather.forPhone(env, settings.weather, now.getTime()),
     /* Spotify can be chosen once the server has the Spotify app's ID and secret (spotifyReady). */
     spotifyReady: spotify.ready(env),
     options: { pageSeconds: PAGE_SECONDS, pageSecondsRange: PAGE_SECONDS_RANGE, dimRange: DIM_RANGE, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES,
       betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES, afterKeepHours: AFTER_KEEP_HOURS,
-      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS },
+      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
+      weatherLayouts: weather.LAYOUTS },
     display: reply.display
   };
 }
@@ -512,6 +531,11 @@ async function handleSettings(request, env, url, token) {
       if (changed || dirsOf(saved.transit) !== dirsOf(before.transit)) {
         await pollTransit(env, saved, 0).catch((err) => console.warn("mbta failed:", err.message));
       }
+      /* Weather shown, or a new place or layouts: read the forecast now if it is old (not just once a minute). */
+      const placesOf = (s) => weather.placesFor(s.weather).map((p) => p.lat + "," + p.lon).join("|");
+      if (changed || placesOf(saved) !== placesOf(before)) {
+        await pollWeather(env, saved, placesOf(saved) !== placesOf(before) ? 0 : weather.READ_EVERY_MS).catch((err) => console.warn("weather failed:", err.message));
+      }
       /* Switching demo mode changes the data source: get fresh scores now, not at the next minute. */
       if (saved.demo !== before.demo) await refresh(env, saved);
       return json(await settingsPayload(env));
@@ -541,6 +565,20 @@ async function handleSettings(request, env, url, token) {
     return handleMbta(env, url, rest.slice("/api/mbta/".length));
   }
 
+  if (rest === "/api/weather/search") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    const now = new Date();
+    if (!(await allowLookup(env, now, "weather_search_count", WEATHER_SEARCHES_PER_HOUR))) return json({ error: "Too many place searches this hour. Try again later." }, 429);
+    const q = (url.searchParams.get("q") || "").trim();
+    if (q.length < 2) return json({ error: "Type a ZIP code or a town." }, 400);
+    try {
+      return json(await weather.search(env, q));
+    } catch (err) {
+      console.warn("weather search failed:", err.message);
+      return json({ error: "The place search did not answer. Try again in a minute." }, err.kind === "busy" ? 429 : 502);
+    }
+  }
+
   if (rest === "/api/lookup") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     return handleLookup(env, url);
@@ -560,6 +598,7 @@ async function handleSettings(request, env, url, token) {
     const status = boardStatus(await getValue(env, "board_status"), now);
     await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
     await pollTransit(env, settings).catch((err) => console.warn("mbta failed:", err.message));
+    await pollWeather(env, settings).catch((err) => console.warn("weather failed:", err.message));
     return json({
       ...(await boardReply(env, settings, snapshot, now)),
       status,
@@ -636,5 +675,6 @@ export default {
     /* Fallback when nobody checks in: the board and the mirror keep the reading fresher. */
     ctx.waitUntil(pollSpotify(env, null, 30000).catch((err) => console.error("spotify failed:", err.message)));
     ctx.waitUntil(pollTransit(env, null, 45000).catch((err) => console.error("mbta failed:", err.message)));
+    ctx.waitUntil(pollWeather(env, null).catch((err) => console.error("weather failed:", err.message)));
   }
 };

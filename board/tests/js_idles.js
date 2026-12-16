@@ -29,7 +29,7 @@ function picture(a, t, brightness) {
 const runs = [];
 const ffw = [];
 for (const name of Idles.NAMES) {
-  for (const [seed, brightness] of name === "snake" ? [[2, 1], [12345, 0.35]] : [[12345, 1], [4294967295, 0.35]]) {   // snake seed 2 gets stuck at tick 1,324
+  for (const [seed, brightness] of name === "snake" ? [[2, 1], [12345, 0.35]] : [[12345, 1], [4294967295, 0.35]]) {   // snake seed 2 gets stuck at tick 1,552
     const a = Idles.make(name, seed);
     const ticks = [], frames = {};
     const last = name === "snake" ? 3100 : TICKS;   // the snake runs into itself and restarts only later

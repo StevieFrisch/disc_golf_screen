@@ -598,6 +598,29 @@ Clock (`#clock`) and Idle Animation (`#idle`): the same choices, each with a thu
 
 Thumbnails: `js/thumbs.js` draws each one once with the board's own code (screens.js, life.js) from fixed made-up data, at the phone's pixel size, only on the page in view; served to the phone like the mirror files.
 
+## Feature 6: Weather (planned and built 2026-12-16)
+
+The owner's picks, from the sketches on `weather-ideas.html` (2026-12-16):
+- A sixth board state, "Weather", with its own card on the home page and its own page (`#weather`).
+- Layouts he wants as options (sketch numbers): 1 Right now, 2 Now and the next hours, 3 Five days, 4 The next 24 hours as a graph, 5 A living scene, 9 UV through the day, 12 Wind today, 13 Wind this week (Friday to Sunday marked), 14 Disc golf forecast. Not taken: 6 Rain or snow soon, 7 One panel each, 8 UV gauge, 10 Wind compass, 11 Wind flow.
+- Most important to him: UV for the day, wind for the day and for the week, especially into the weekend.
+- Most layouts can show the place name (a switch on the phone).
+- The disc golf forecast: the coming Friday, Saturday and Sunday (conditions, high, low, wind with gusts and direction, UV) at a place he sets apart from home (a course).
+- Units: Fahrenheit and mph (suggested, owner said go ahead).
+
+### How it works (decided with the owner's "plan and build")
+- Source: Open-Meteo (free with no key for non-commercial use, data under CC BY 4.0, so the phone page credits it with a link). Only the server asks, in `server/src/weather.js` (the only file that calls it). One request per place gives now, 8 days by the hour and 8 days by the day, already in Fahrenheit and mph. Weather codes (WMO) are turned into seven kinds: clear, partly cloudy, cloudy, fog, rain, snow, storm (clear and partly cloudy have a night version with a moon).
+- Places: his home place and the course, each found by the place search on the phone (ZIP code or town, US only; Open-Meteo's geocoding, called only from `weather.js`). Only the chosen name and its latitude and longitude are kept. Nothing is read until a place is set.
+- When: the server reads the weather for a place at most every 10 minutes, and only while the Weather state is on screen (or is what Disc golf shows between rounds or events); the board's reply carries a small summary, never the raw reply.
+- The board cycles through the layouts he switches on, one per page, every "seconds per page" (one layout on: it stays). The living scene moves 10 times a second, drawn from the server's time so the mirror shows the same frame.
+- Board version 15 ("py-v15", "web-v15"); the font gets a degree sign.
+
+### Phone page (`#weather`)
+- Place (home): the place name with a Change button that opens a search box (ZIP code or town) and a list of matches; Show the place on the board (switch).
+- Layouts: a switch and a thumbnail for each of the nine, in the order above (the board shows them in that order).
+- Disc golf forecast: its own place (same search), used only by that layout.
+- Data attribution on the home page gets "Weather data by Open-Meteo.com" with its link.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

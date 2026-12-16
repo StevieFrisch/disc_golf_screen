@@ -25,14 +25,14 @@
 
 export const COOLDOWNS = [0, 5, 10, 15, 30, 60, 90, 120];
 /* Between rounds: the round results, or another board screen while nobody plays. */
-export const BETWEEN_CHOICES = ["results", "idle", "transit", "clock", "spotify"];
+export const BETWEEN_CHOICES = ["results", "idle", "transit", "clock", "spotify", "weather"];
 export const AFTER_CHOICES = ["results", "idle"];
 /* "Keep for" after an event, in whole hours. Finished events are remembered at least this long. */
 export const AFTER_KEEP_HOURS = [1, 72];
 const HOUR = 60 * 60 * 1000;
 /* Between events (nothing live, nothing just finished), until the next event starts: another board screen, or dark.
    "nextup" is the disc golf screen with no live rounds and the next event (the basket screen, owner 2026-12-16). */
-export const BETWEEN_EVENT_CHOICES = ["nextup", "idle", "transit", "clock", "spotify"];
+export const BETWEEN_EVENT_CHOICES = ["nextup", "idle", "transit", "clock", "spotify", "weather"];
 
 /*
  * In the Disc golf state, the board state shown in this phase: "golf" for the round layouts and

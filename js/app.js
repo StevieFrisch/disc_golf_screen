@@ -144,7 +144,7 @@
       state.life = null;
       return;
     }
-    if (!state.life) { state.life = Life.start(now); state.lifeAt = now; return; }
+    if (!state.life) { state.life = Life.start(Life.seedFor(now)); state.lifeAt = now; return; }
     for (var done = 0; now - state.lifeAt >= Life.TICK_MS && done < 3; done++) {
       Life.tick(state.life);
       state.lifeAt += Life.TICK_MS;

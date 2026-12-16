@@ -80,6 +80,13 @@ def main():
         if got != want:
             failures += 1
             print("FAIL  clock %d %d: browser %r, Python %r" % (ms, off, want, got))
+    if list(life.SEEDS) != js["seeds"]:
+        failures += 1
+        print("FAIL  the seed lists differ")
+    for n, want in js["seedFor"]:
+        if life.seed_for(n) != want:
+            failures += 1
+            print("FAIL  seed for %d" % n)
     for seed, want in js["nextSeeds"]:
         if life.next_seed(seed) != want:
             failures += 1
@@ -92,7 +99,7 @@ def main():
     step_ms.sort()
     print("%d ticks, %d frames, clocks: %s (one generation on this computer: median %.2f ms)" % (
         sum(len(r["ticks"]) for r in js["runs"]), frames_checked,
-        "all passed" if not failures else "%d FAILED" % failures, step_ms[len(step_ms) // 2]))
+        "all passed" if not failures else "%d FAILED" % failures, step_ms[len(step_ms) // 2] if step_ms else 0))
     return 1 if failures else 0
 
 

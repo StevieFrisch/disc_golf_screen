@@ -11,7 +11,7 @@ const root = path.join(__dirname, "..", "..");
 const ctx = { console };
 ctx.globalThis = ctx;
 vm.createContext(ctx);
-for (const f of ["font.js", "display.js", "data-source.js", "screens.js"]) {
+for (const f of ["font.js", "display.js", "data-source.js", "wxicons.js", "screens.js"]) {
   vm.runInContext(fs.readFileSync(path.join(root, "js", f), "utf8"), ctx);
 }
 const { Framebuffer, FONT_3X5, Screens, ScoreSource } = vm.runInContext("({ Framebuffer, FONT_3X5, Screens, ScoreSource })", ctx);
@@ -326,5 +326,50 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   ccase(CL("digits", { wd: 2.5, date: "2026-13-40" }), -5000, 840);
   ccase({ style: "edge" }, 86399999, 0);
   ccase(null, 1234567, -300);
-  process.stdout.write(JSON.stringify({ transit: transitCases, clock: clockCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+  /* Weather: real data (the Open-Meteo test reply, summed up by the server's own code) at four times,
+     every layout, every kind, the scene's frames, and odd data. */
+  const WM = await import(require("url").pathToFileURL(path.join(root, "server", "src", "weather.js")).href);
+  const RAW = JSON.parse(fs.readFileSync(path.join(root, "server", "tests", "fixtures", "open-meteo-boston.json"), "utf8"));
+  const weatherCases = [], weatherPages = [];
+  const wcase = (name, w, layout, clock, t) => { const fb = fresh(); Screens.drawWeather(fb, w, layout, clock, t); weatherCases.push({ name, w, layout, clock, t, pixels: hex(fb) }); };
+  const wbase = (ms, place) => { const s = WM.summarize(RAW, ms); delete s._daily; return JSON.parse(JSON.stringify({ layouts: WM.LAYOUTS, ready: true, place, ...s, golf: { place: "LEICESTER", days: WM.weekend(RAW, ms) } })); };
+  const TIMES = ["2026-12-16T21:45:00Z", "2026-12-17T07:00:00Z", "2026-12-17T14:00:00Z", "2026-12-18T17:30:00Z"].map(Date.parse);
+  for (const ms of TIMES) for (const place of ["BOSTON", null]) for (const lay of WM.LAYOUTS) for (const clock of ["4:45 PM", ""]) wcase("real " + ms, wbase(ms, place), lay, clock, 0);
+  const KINDS = ["clear", "clearn", "partly", "partlyn", "cloudy", "fog", "rain", "snow", "storm"];
+  for (const k of KINDS) {
+    const w = wbase(TIMES[0], "SOMERVILLE");
+    w.now.k = k; w.now.name = k.toUpperCase();
+    w.hours.forEach((h, i) => { h.k = KINDS[(i + KINDS.indexOf(k)) % 9]; });
+    w.days.forEach((d) => { d.k = k; });
+    w.golf.days.forEach((d) => { d.k = k; });
+    for (const lay of WM.LAYOUTS) wcase("kind " + k, w, lay, "12:58 AM", 0);
+    for (const t of [0, 1, 2, 3, 37, 59, 60, 61, 62, 63, 500, 9999, 123456, 17999999]) wcase("scene " + k + " " + t, w, "scene", t % 2 ? "9:09 AM" : "", t);
+  }
+  const wodd = wbase(TIMES[0], "NORTH ANDOVER XX");
+  Object.assign(wodd.now, { t: -14, feels: -27, hi: 104, lo: -3, w: 47, g: 88, d: 359, uv: 15, p: 100, name: "FREEZING DRIZZLE" });
+  wodd.hours.forEach((h, i) => { h.t = -40 + i * 7; h.p = (i * 13) % 101; h.w = i * 3; h.g = i * 5; h.d = (i * 47) % 360; });
+  wodd.today.forEach((h, i) => { h.uv = [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 13, 7, 5, 3, 1, 0][i]; h.w = 40 - i * 2; h.g = 60 - i; h.d = i * 23; });
+  wodd.days.forEach((d, i) => { d.hi = 100 + i; d.lo = -20 - i; d.w = 5 + i * 9; d.g = 99; d.uv = i * 2; d.p = i * 17; d.d = i * 61; });
+  wodd.golf.days.forEach((d, i) => { d.hi = -5 + i * 60; d.lo = -30; d.uv = 11 + i; d.w = 100; d.g = 120; });
+  for (const hourNow of [5, 6, 13, 21, 22]) for (const lay of WM.LAYOUTS) wcase("odd " + hourNow, { ...wodd, hourNow }, lay, "10:05 AM", 7);
+  const holes = wbase(TIMES[1], "BOSTON");
+  Object.assign(holes.now, { t: null, feels: null, hi: null, lo: null, w: null, g: null, d: null, uv: null, p: null });
+  holes.hours.forEach((h, i) => { if (i % 2) { h.t = null; h.p = null; h.uv = null; h.w = null; h.g = null; h.d = null; } });
+  holes.today.forEach((h, i) => { if (i % 3) { h.uv = null; h.w = null; h.g = null; h.d = null; } });
+  holes.days.forEach((d, i) => { if (i % 2) { d.hi = null; d.lo = null; d.w = null; d.g = null; d.d = null; d.uv = null; d.p = null; } });
+  holes.golf.days[1] = { wd: "SAT", hi: null, lo: null, k: "fog", uv: null, w: null, g: null, d: null };
+  for (const lay of WM.LAYOUTS) wcase("missing values", holes, lay, "", 3);
+  const short = wbase(TIMES[0], "BOSTON");
+  short.hours = short.hours.slice(0, 3); short.today = short.today.slice(5, 9); short.days = short.days.slice(0, 2); short.golf.days = short.golf.days.slice(0, 2);
+  for (const lay of WM.LAYOUTS) wcase("short lists", short, lay, "1:00 PM", 0);
+  const empty = { ...wbase(TIMES[0], "BOSTON"), hours: [], today: [], days: [], golf: null };
+  for (const lay of WM.LAYOUTS) wcase("empty lists", empty, lay, "1:00 PM", 0);
+  wcase("not ready, no place", { layouts: ["now"], ready: false, noPlace: true }, "now", "", 0);
+  wcase("not ready, waiting", { layouts: ["now"], ready: false, noPlace: false }, "now", "", 0);
+  wcase("no weather", null, "now", "", 0);
+  wcase("unknown layout", wbase(TIMES[0], "BOSTON"), "nope", "4:45 PM", 0);
+  for (const layouts of [WM.LAYOUTS, ["now"], ["windday", "discgolf"], [], ["nope", "graph"], null])
+    for (const ms of [0, 7999, 8000, 15999, 16000, 1797457641281, 1797457641281 + 8000])
+      for (const pageMs of [8000, 3000, 120000]) weatherPages.push({ w: layouts === null ? null : { layouts }, ms, pageMs, want: Screens.weatherPage(layouts === null ? null : { layouts }, ms, pageMs) });
+  process.stdout.write(JSON.stringify({ weather: weatherCases, weatherPages, transit: transitCases, clock: clockCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
 })();

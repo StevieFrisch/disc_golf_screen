@@ -99,6 +99,21 @@ def main():
         if hexof(fb) != case["pixels"]:
             transit_failures += 1
             print("FAIL  transit %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    weather_failures = 0
+    for case in js["weather"]:
+        fb = pixels.Framebuffer(128, 64)
+        screens.draw_weather(fb, case["w"], case["layout"], case["clock"], case["t"])
+        if hexof(fb) != case["pixels"]:
+            weather_failures += 1
+            if weather_failures <= 5:
+                print("FAIL  weather %s, %s: %s" % (case["name"], case["layout"], first_diff(case["pixels"], hexof(fb))))
+    for c in js["weatherPages"]:
+        got = screens.weather_page(c["w"], c["ms"], c["pageMs"])
+        if got != c["want"]:
+            weather_failures += 1
+            print("FAIL  weather page %r at %d ms: browser %r, Python %r" % (c["w"], c["ms"], c["want"], got))
+    print(("PASS" if not weather_failures else "FAIL") + "  weather                              %d screens, %d page picks" % (len(js["weather"]), len(js["weatherPages"])))
+    failures += weather_failures
     clock_failures = 0
     for case in js["clock"]:
         fb = pixels.Framebuffer(128, 64)

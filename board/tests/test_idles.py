@@ -1,6 +1,6 @@
 """
 Idle animations test: board/lib/idles.py must run and draw exactly like js/idles.js. Every animation,
-two seeds and brightnesses, 700 ticks (the snake 3,100, so it dies and restarts): seed and tick compared after every step, pixels every 7 ticks,
+two seeds and brightnesses, 700 ticks (the snake 3,100: seed 2 gets stuck at tick 1,552 and restarts): seed and tick compared after every step, pixels every 7 ticks,
 both drawn in full and drawn by changes only every tick (how the S3 draws it), with the clock text
 changing every 100 ticks. Also checks the browser's fast-forward (the mirror) against stepping.
 
