@@ -26,7 +26,7 @@ import idles
 import life
 import screens
 
-FIRMWARE = "py-v15"
+FIRMWARE = "py-v16"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -356,7 +356,7 @@ class Board:
             # The page comes from the server's time of day (the mirror does the same); the scene moves every 100 ms.
             ms = self.clock_ms(now) % 86400000
             lay = screens.weather_page(self.weather, ms, self.page_ms()) or "now"
-            text = self.clock_text(now) if lay in ("now", "hours", "scene") else ""
+            text = self.clock_text(now) if lay in screens.WEATHER_CLOCK else ""
             frame = ms // 100 if lay == "scene" else 0
             self._weather = (lay, text, frame)
             return ("weather", self.data_version, lay, text, frame, self.fb.brightness)

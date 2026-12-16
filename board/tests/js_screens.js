@@ -364,6 +364,20 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   for (const lay of WM.LAYOUTS) wcase("short lists", short, lay, "1:00 PM", 0);
   const empty = { ...wbase(TIMES[0], "BOSTON"), hours: [], today: [], days: [], golf: null };
   for (const lay of WM.LAYOUTS) wcase("empty lists", empty, lay, "1:00 PM", 0);
+  /* Rain or snow this hour: real 15-minute steps at four times, then made-up ones for each message. */
+  for (const iso of ["2026-12-16T22:05:00Z", "2026-12-16T22:50:00Z", "2026-12-16T23:10:00Z", "2026-12-16T23:20:00Z"]) for (const place of ["CAMBRIDGE", null]) wcase("precip " + iso, wbase(Date.parse(iso), place), "precip", "5:05 PM", 0);
+  const pq = (ps, k, start) => ps.map((p, i) => { const m = (start || 17 * 60 + 15) + i * 15; return { end: String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"), p, s: k === "snow" ? p : 0, k: k || "rain" }; });
+  const pw = (soon, hourNow, minuteNow, place) => ({ ...wbase(TIMES[0], place === undefined ? "BOSTON" : place), soon, hourNow, minuteNow });
+  const PSETS = [
+    ["rain in 25", pq([0, 0, 30, 80, 120, 40, 0, 0]), 17, 5], ["snow now 2h", pq([12, 40, 60, 80, 100, 120, 90, 70], "snow"), 17, 2], ["dry then later", pq([0, 0, 0, 0, 0, 9, 20, 0]), 17, 3],
+    ["dry all", pq([0, 0, 0, 0, 0, 0, 0, 0]), 17, 10], ["drizzle 3", pq([3, 3, 2, 1, 0, 0, 0, 0]), 17, 10], ["just wet", pq([0, 4, 0, 0, 0, 0, 0, 0]), 17, 14],
+    ["heavy", pq([999, 400, 49, 50, 51, 52, 1, 0]), 17, 1], ["mixed", [{ end: "17:15", p: 20, s: 28, k: "snow" }, { end: "17:30", p: 24, s: 0, k: "rain" }, { end: "17:45", p: 0, s: 0, k: "rain" }, { end: "18:00", p: 16, s: 5, k: "snow" }], 17, 0],
+    ["midnight", pq([0, 8, 16, 0, 0, 0, 0, 0], "rain", 23 * 60 + 45), 23, 40], ["empty", [], 17, 0], ["short", pq([0, 30]), 17, 7], ["start at now", pq([0, 30, 0, 0]), 17, 15]
+  ];
+  for (const [name, soon, h, m] of PSETS) for (const place of ["BOSTON", "NORTH ANDOVER XX", null]) wcase("precip " + name, pw(soon, h, m, place), "precip", place === null ? "" : "12:58 AM", 0);
+  const nochance = pw(pq([0, 0, 0, 0, 0, 0, 0, 0]), 17, 0);
+  nochance.hours = [];
+  wcase("precip no hours", nochance, "precip", "", 0);
   wcase("not ready, no place", { layouts: ["now"], ready: false, noPlace: true }, "now", "", 0);
   wcase("not ready, waiting", { layouts: ["now"], ready: false, noPlace: false }, "now", "", 0);
   wcase("no weather", null, "now", "", 0);

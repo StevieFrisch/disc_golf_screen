@@ -1526,7 +1526,9 @@ def draw_clock(fb, clock, ms_utc, offset):
 # Read the pixel map in js/screens.js; this must draw the same pixels (board/tests/test_screens.py).
 import wxicons  # noqa: E402
 
-WEATHER_LAYOUTS = ("now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf")
+WEATHER_LAYOUTS = ("now", "hours", "days", "graph", "precip", "scene", "uvday", "windday", "windweek", "discgolf")
+WEATHER_CLOCK = ("now", "hours", "precip", "scene")   # the layouts that show the clock
+WET_MILS = 4   # 0.004 inch in 15 minutes counts as rain or snow
 WX = {
     "text": (230, 230, 235), "dim": (120, 122, 135), "faint": (40, 40, 50), "amber": (255, 170, 40), "rain": (70, 140, 255),
     "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (80, 130, 200), "windNow": (120, 175, 255), "fill": (45, 28, 6),
@@ -1780,6 +1782,82 @@ def _wx_graph(fb, w):
     fb.set_pixel(xs[0], ys[0], WX["text"])
 
 
+def _wx_minutes(hhmm):
+    p = str(hhmm).split(":")
+    return int(p[0]) * 60 + int(p[1])
+
+
+def _wx_time12(m):
+    m %= 1440
+    h, mm = m // 60, m % 60
+    return "%d:%02d" % (h % 12 or 12, mm)
+
+
+def _wx_inches(mils):
+    h = (mils + 5) // 10
+    return "%d.%02d" % (h // 100, h % 100)
+
+
+def _wx_precip(fb, w, clock):
+    q = (w.get("soon") or [])[:8]
+    n = len(q)
+    now_min = (w.get("hourNow") or 0) * 60 + (w.get("minuteNow") or 0)
+    first = -1
+    for i in range(n):
+        if q[i]["p"] >= WET_MILS:
+            first = i
+            break
+    kind = "SNOW" if first >= 0 and q[first].get("k") == "snow" else "RAIN"
+    if not n:
+        msg, sub = "THIS HOUR", "NO 15-MINUTE FORECAST YET"
+    elif first == 0:
+        msg = kind + " NOW"
+        stop = -1
+        for i in range(1, n):
+            if q[i]["p"] < WET_MILS:
+                stop = i
+                break
+        sub = "FOR 2 HOURS OR MORE" if stop < 0 else "UNTIL ABOUT " + _wx_time12(_wx_minutes(q[stop - 1]["end"]))
+    elif 0 < first < 4:
+        mins = (_wx_minutes(q[first]["end"]) - 15 - now_min) % 1440
+        msg = kind + " IN " + str(mins) + " MIN" if mins > 0 else kind + " NOW"
+        sub = "FROM ABOUT " + _wx_time12(_wx_minutes(q[first]["end"]) - 15)
+    else:
+        msg = "DRY THIS HOUR"
+        sub = kind + " FROM ABOUT " + _wx_time12(_wx_minutes(q[first]["end"]) - 15) if first > 0 else "NONE IN THE NEXT 2 HOURS"
+    _wx_mid2(fb, msg, 64, 1, WX["text"] if 0 <= first < 4 else WX["dim"], 2)
+    fb.draw_text(sub, 2, 13, WX["dim"])
+    place = w.get("place")
+    if place and 2 + fb.text_width(sub) + 4 <= 127 - fb.text_width(place):
+        fb.draw_text_right(place, 126, 13, WX["place"])
+    for i in range(8):
+        x = 4 + i * 15
+        fb.fill_rect(x, 45, 13, 1, WX["faint"])
+        if i >= n:
+            continue
+        p = q[i]["p"]
+        h = min(24, 2 + p // 2) if p else 0
+        if h:
+            fb.fill_rect(x, 45 - h, 13, h, _wx_scale(_wet_color(q[i].get("k")), 1000 if i < 4 else 550))
+    fb.fill_rect(63, 20, 1, 26, WX["faint"])
+    fb.draw_text("NOW", 4, 49, WX["dim"])
+    _wx_mid(fb, "30M", 33, 49, WX["dim"])
+    _wx_mid(fb, "1H", 63, 49, WX["dim"])
+    _wx_mid(fb, "90M", 93, 49, WX["dim"])
+    fb.draw_text_right("2H", 122, 49, WX["dim"])
+    total = 0
+    for i in range(min(4, n)):
+        total += q[i]["p"]
+    hours = w.get("hours") or []
+    hr = hours[0] if hours else None
+    if total >= WET_MILS:
+        fb.draw_text(("UNDER 0.01" if total < 5 else _wx_inches(total)) + " IN THIS HOUR", 2, 57, WX["text"])
+    else:
+        fb.draw_text("CHANCE THIS HOUR " + (str(hr["p"]) + "%" if hr and hr.get("p") is not None else "--"), 2, 57, WX["dim"])
+    if clock:
+        fb.draw_text_right(clock, 126, 57, WX["dim"])
+
+
 _WX_CLOUDS = ((0, 4, 12), (60, 0, 7), (105, 8, 10))
 
 
@@ -1998,6 +2076,8 @@ def draw_weather(fb, weather, layout, clock, t=0):
         _wx_graph(fb, weather)
     elif layout == "scene":
         _wx_scene(fb, weather, clock, t or 0)
+    elif layout == "precip":
+        _wx_precip(fb, weather, clock)
     elif layout == "uvday":
         _wx_uv_day(fb, weather)
     elif layout == "windday":

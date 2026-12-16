@@ -24,7 +24,7 @@
  *   }],
  *   players: [{                       // only the players your friend follows
  *     id: "p1",
- *     name: "Rowan Hale",
+ *     name: "David Fleck",
  *     boardName: "R. HALE",           // optional; built from name if missing
  *     eventId: "cedar",
  *     division: "MPO",                // optional; event pages group by event and division
@@ -65,12 +65,13 @@ var ScoreSource = (function () {
   };
 
   var FOLLOWED = [
-    ["p1", "Rowan Hale", "cedar", "MPO"], ["p2", "Jasper Quill", "cedar", "MPO"], ["p3", "Tess Morrow", "cedar", "FPO"],
-    ["p4", "Ike Barlow", "cedar", "MPO"], ["p5", "Nora Vance", "cedar", "FPO"], ["p6", "Cal Dorsey", "cedar", "MPO"],
+    /* p1, p2, p4, p10 and p14 carry the owner's test names (2026-12-16); the rest are invented. */
+    ["p1", "David Fleck", "cedar", "MPO"], ["p2", "Stevie Frisch", "cedar", "MPO"], ["p3", "Tess Morrow", "cedar", "FPO"],
+    ["p4", "Andrew Cochran", "cedar", "MPO"], ["p5", "Nora Vance", "cedar", "FPO"], ["p6", "Cal Dorsey", "cedar", "MPO"],
     ["p7", "Mira Lund", "cedar", "FPO"], ["p8", "Theo Raskin", "cedar", "MPO"],
-    ["p9", "Wren Abbott", "lake", "FPO"], ["p10", "Felix Ortega", "lake", "MPO"], ["p11", "Juno Park", "lake", "FPO"],
+    ["p9", "Wren Abbott", "lake", "FPO"], ["p10", "Stephen Durning", "lake", "MPO"], ["p11", "Juno Park", "lake", "FPO"],
     ["p12", "Sam Kettering", "lake", "MPO"],
-    ["p13", "Lena Strand", "granite", "FPO"], ["p14", "Otis Fairweather", "granite", "MPO"]
+    ["p13", "Lena Strand", "granite", "FPO"], ["p14", "Kevin Shields", "granite", "MPO"]
   ];
 
   /* Invented course pars, the same for every sample event (par 61 over 18 holes). */

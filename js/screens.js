@@ -1282,6 +1282,10 @@ var Screens = (function () {
    *             NOW, temperature, condition, place right
    *   graph     temperature 2x, icon S, place, H and L of the 24 hours; line chart x 14-126, y 17-42
    *             with a soft fill; chance bars y 45-51; times y 57
+   *   precip    rain or snow this hour: a message 2x (SNOW NOW, RAIN IN 25 MIN, DRY THIS HOUR) at y 1, when it
+   *             stops or starts y 13, place right; eight 15-minute bars at x 4 + 15 i (bottom y 45, this hour
+   *             bright, the next dimmer, a line at x 63), NOW 30M 1H 90M 2H y 49; this hour's amount or chance
+   *             y 57, clock right
    *   scene     ground y 56-63, sky by condition (sun or moon, drifting clouds, rain, snow, lightning,
    *             fog), temperature 3x, condition, H/L and place on a dark patch, clock bottom right
    *   uvday     UV now 2x and its level; place; sunscreen hours and the peak right; a bar per hour
@@ -1293,7 +1297,10 @@ var Screens = (function () {
    *   discgolf  WEEKEND AHEAD (the owner's name for it, 2026-12-16) and the course, cut to 70 px; three columns of 43: day, icon M, high 2x, low, wind arrow,
    *             speed and gusts, UV and its level
    */
-  var WEATHER_LAYOUTS = ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"];
+  var WEATHER_LAYOUTS = ["now", "hours", "days", "graph", "precip", "scene", "uvday", "windday", "windweek", "discgolf"];
+  /* The layouts that show the clock (the board redraws them each minute). */
+  var WEATHER_CLOCK = ["now", "hours", "precip", "scene"];
+  var WET_MILS = 4;   /* 0.004 inch in 15 minutes counts as rain or snow (server/src/weather.js) */
   var WX = {
     text: [230, 230, 235], dim: [120, 122, 135], faint: [40, 40, 50], amber: [255, 170, 40], rain: [70, 140, 255],
     snow: [200, 220, 255], place: [150, 140, 110], wind: [80, 130, 200], windNow: [120, 175, 255], fill: [45, 28, 6],
@@ -1451,6 +1458,50 @@ var Screens = (function () {
       lastRight = lx + fb.textWidth(lab);
     }
     fb.setPixel(xs[0], ys[0], WX.text);
+  }
+
+  /* "17:15" -> 1035 minutes; "5:15" for the board. */
+  function wxMinutes(hhmm) { var p = String(hhmm).split(":"); return Number(p[0]) * 60 + Number(p[1]); }
+  function wxTime12(m) { m = mod(m, 1440); var h = fd(m, 60), mm = m % 60; return (h % 12 || 12) + ":" + (mm < 10 ? "0" : "") + mm; }
+  function wxInches(mils) { var h = fd(mils + 5, 10); return fd(h, 100) + "." + (h % 100 < 10 ? "0" : "") + (h % 100); }
+
+  function drawWxPrecip(fb, w, clock) {
+    var q = (w.soon || []).slice(0, 8), n = q.length, i;
+    var nowMin = (w.hourNow || 0) * 60 + (w.minuteNow || 0);
+    var first = -1;
+    for (i = 0; i < n; i++) if (q[i].p >= WET_MILS) { first = i; break; }
+    var kind = first >= 0 && q[first].k === "snow" ? "SNOW" : "RAIN", msg, sub;
+    if (!n) { msg = "THIS HOUR"; sub = "NO 15-MINUTE FORECAST YET"; }
+    else if (first === 0) {
+      msg = kind + " NOW";
+      var stop = -1;
+      for (i = 1; i < n; i++) if (q[i].p < WET_MILS) { stop = i; break; }
+      sub = stop < 0 ? "FOR 2 HOURS OR MORE" : "UNTIL ABOUT " + wxTime12(wxMinutes(q[stop - 1].end));
+    } else if (first > 0 && first < 4) {
+      var mins = mod(wxMinutes(q[first].end) - 15 - nowMin, 1440);
+      msg = mins > 0 ? kind + " IN " + mins + " MIN" : kind + " NOW";
+      sub = "FROM ABOUT " + wxTime12(wxMinutes(q[first].end) - 15);
+    } else {
+      msg = "DRY THIS HOUR";
+      sub = first > 0 ? kind + " FROM ABOUT " + wxTime12(wxMinutes(q[first].end) - 15) : "NONE IN THE NEXT 2 HOURS";
+    }
+    wxMid2(fb, msg, 64, 1, first >= 0 && first < 4 ? WX.text : WX.dim, 2);
+    wxText(fb, sub, 2, 13, WX.dim);
+    if (w.place && 2 + fb.textWidth(sub) + 4 <= 127 - fb.textWidth(w.place)) wxRight(fb, w.place, 126, 13, WX.place);
+    for (i = 0; i < 8; i++) {
+      var x = 4 + i * 15;
+      fb.fillRect(x, 45, 13, 1, WX.faint);
+      if (i >= n) continue;
+      var h = q[i].p ? Math.min(24, 2 + fd(q[i].p, 2)) : 0;
+      if (h) fb.fillRect(x, 45 - h, 13, h, wxScale(wetColor(q[i].k), i < 4 ? 1000 : 550));
+    }
+    fb.fillRect(63, 20, 1, 26, WX.faint);
+    wxText(fb, "NOW", 4, 49, WX.dim); wxMid(fb, "30M", 33, 49, WX.dim); wxMid(fb, "1H", 63, 49, WX.dim); wxMid(fb, "90M", 93, 49, WX.dim); wxRight(fb, "2H", 122, 49, WX.dim);
+    var sum = 0;
+    for (i = 0; i < Math.min(4, n); i++) sum += q[i].p;
+    var hr = (w.hours || [])[0];
+    wxText(fb, sum >= WET_MILS ? (sum < 5 ? "UNDER 0.01" : wxInches(sum)) + " IN THIS HOUR" : "CHANCE THIS HOUR " + (hr && hr.p !== null && hr.p !== undefined ? hr.p + "%" : "--"), 2, 57, sum >= WET_MILS ? WX.text : WX.dim);
+    if (clock) wxRight(fb, clock, 126, 57, WX.dim);
   }
 
   /* The living scene, frame t (one per 100 ms of the server's time). */
@@ -1614,6 +1665,7 @@ var Screens = (function () {
     else if (layout === "days") drawWxDays(fb, weather);
     else if (layout === "graph") drawWxGraph(fb, weather);
     else if (layout === "scene") drawWxScene(fb, weather, clock, t || 0);
+    else if (layout === "precip") drawWxPrecip(fb, weather, clock);
     else if (layout === "uvday") drawWxUvDay(fb, weather);
     else if (layout === "windday") drawWxWindDay(fb, weather);
     else if (layout === "windweek") drawWxWindWeek(fb, weather);
@@ -1629,6 +1681,7 @@ var Screens = (function () {
     drawWeather: drawWeather,
     weatherPage: weatherPage,
     WEATHER_LAYOUTS: WEATHER_LAYOUTS,
+    WEATHER_CLOCK: WEATHER_CLOCK,
     clockState: clockState,
     clockAt: clockAt,
     CLOCK_STYLES: CLOCK_STYLES,

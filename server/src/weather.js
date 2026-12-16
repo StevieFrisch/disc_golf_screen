@@ -9,21 +9,28 @@
  *              Weather state is on screen; the raw reply is kept in D1 (weather:<lat>,<lon>) and
  *              summed up for the board at each check-in, so the hours stay right between reads.
  *   board      reply.weather: the layouts he switched on, the place, now, the next 24 hours,
- *              today 6 AM to 9 PM (UV and wind), the next 7 days and the disc golf weekend.
+ *              today 6 AM to 9 PM (UV and wind), the next 7 days, the disc golf weekend, and rain
+ *              or snow in 15-minute steps for the next 2 hours (`soon`, `wet` while it falls or is
+ *              due within the hour). Shuffle mode sends the layouts he switched on; single-screen
+ *              mode sends his one layout, plus his rain-or-snow layout while `wet` (owner, 2026-12-16).
  *              Whole numbers only; temperatures in Fahrenheit, wind in mph.
  */
 import { getValue, putValue } from "./store.js";
 import { forFont } from "./spotify.js";
 
 /* The layouts he can switch on, in the board's order (sketch numbers on weather-ideas.html: 1 2 3 4 5 9 12 13 14). */
-export const LAYOUTS = ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"];
+export const LAYOUTS = ["now", "hours", "days", "graph", "precip", "scene", "uvday", "windday", "windweek", "discgolf"];
+export const MODES = ["shuffle", "single"];
+/* Rain or snow counts from 0.004 inch (0.1 mm) in a 15-minute step: the board shows thousandths of an inch. */
+const WET_MILS = 4;
 export const READ_EVERY_MS = 10 * 60 * 1000;
 const FAILED_WAIT_MS = 5 * 60 * 1000;
 const STALE_MS = 3 * 60 * 60 * 1000;   // an older reading is not shown at all
 const FORECAST = "https://api.open-meteo.com/v1/forecast";
 const GEOCODE = "https://geocoding-api.open-meteo.com/v1/search";
 const USER_AGENT = "disc-golf-scoreboard (personal LED board)";
-const CURRENT = "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index";
+const CURRENT = "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index,precipitation";
+const MINUTELY = "precipitation,snowfall,weather_code";
 const HOURLY = "temperature_2m,precipitation_probability,weather_code,uv_index,wind_speed_10m,wind_gusts_10m,wind_direction_10m,is_day";
 const DAILY = "weather_code,temperature_2m_max,temperature_2m_min,uv_index_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,precipitation_probability_max";
 const WEEKDAYS = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
@@ -66,13 +73,13 @@ export async function search(env, q) {
 async function read(env, place, now) {
   const url = bases(env).forecast + "?" + new URLSearchParams({
     latitude: String(place.lat), longitude: String(place.lon), timezone: "auto", temperature_unit: "fahrenheit", wind_speed_unit: "mph",
-    forecast_days: "8", current: CURRENT, hourly: HOURLY, daily: DAILY
+    precipitation_unit: "inch", forecast_days: "8", current: CURRENT, hourly: HOURLY, daily: DAILY, minutely_15: MINUTELY, forecast_minutely_15: "12"
   });
   const res = await fetch(url, { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error("forecast " + res.status);
   const raw = await res.json();
   if (!raw || !raw.current || !raw.hourly || !raw.daily) throw new Error("forecast without data");
-  const saved = { at: now, raw: { utc_offset_seconds: raw.utc_offset_seconds || 0, current: raw.current, hourly: raw.hourly, daily: raw.daily } };
+  const saved = { at: now, raw: { utc_offset_seconds: raw.utc_offset_seconds || 0, current: raw.current, hourly: raw.hourly, daily: raw.daily, minutely_15: raw.minutely_15 || null } };
   await putValue(env, placeKey(place), saved);
   return saved;
 }
@@ -97,7 +104,8 @@ export async function pollIfOld(env, place, now = Date.now(), olderThan = READ_E
 export function placesFor(w) {
   const out = [];
   if (w && cleanPlace(w.home)) out.push(cleanPlace(w.home));
-  if (w && (w.layouts || []).includes("discgolf") && cleanPlace(w.golf)) out.push(cleanPlace(w.golf));
+  const uses = (w && w.mode === "single") ? [w.single, w.wetExtra && w.wetExtra.on ? w.wetExtra.layout : null] : (w && w.layouts) || [];
+  if (uses.includes("discgolf") && cleanPlace(w.golf)) out.push(cleanPlace(w.golf));
   return out;
 }
 
@@ -174,8 +182,26 @@ export function summarize(raw, now) {
   if (first < 0) first = 0;
   const days = [];
   for (let i = first; i < Math.min(D.time.length, first + 7); i++) days.push(dayAt(i));
+  /* Rain or snow in the next 8 quarter hours (each value is the 15 minutes before its time), in thousandths of an inch. */
+  const soon = [];
+  const M = raw.minutely_15;
+  if (M && Array.isArray(M.time)) {
+    const nowIso = local.slice(0, 16);
+    for (let i = 0; i < M.time.length && soon.length < 8; i++) {
+      if (String(M.time[i]) <= nowIso) continue;
+      const mils = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v * 1000) : 0);
+      const p = mils(M.precipitation && M.precipitation[i]), s = mils(M.snowfall && M.snowfall[i]);
+      const k = kindOf(M.weather_code ? M.weather_code[i] : null, 1);
+      soon.push({ end: String(M.time[i]).slice(11, 16), p, s, k: s > 0 || k === "snow" ? "snow" : "rain" });
+    }
+  }
+  const nowMils = typeof C.precipitation === "number" && C.precipitation > 0 ? Math.round(C.precipitation * 1000) : 0;
+  const wet = nowMils >= WET_MILS || soon.slice(0, 4).some((q) => q.p >= WET_MILS);
   return {
     hourNow: Number(local.slice(11, 13)),
+    minuteNow: Number(local.slice(14, 16)),
+    soon,
+    wet,
     now: {
       t: num(C.temperature_2m), feels: num(C.apparent_temperature), hum: num(C.relative_humidity_2m), k: kindOf(C.weather_code, C.is_day),
       name: nameOf(C.weather_code, C.is_day), w: num(C.wind_speed_10m), g: num(C.wind_gusts_10m), d: dir(C.wind_direction_10m), uv: num(C.uv_index),
@@ -202,18 +228,32 @@ export function weekend(raw, now) {
   return out;
 }
 
+/*
+ * The layouts on the board: in shuffle mode the ones he switched on; in single-screen mode his one
+ * layout, plus his rain-or-snow layout while it rains or snows this hour (`wet`).
+ */
+export function layoutsFor(w, wet) {
+  if (w && w.mode === "single") {
+    const one = LAYOUTS.includes(w.single) ? w.single : "now";
+    const extra = w.wetExtra && w.wetExtra.on && LAYOUTS.includes(w.wetExtra.layout) && w.wetExtra.layout !== one ? w.wetExtra.layout : null;
+    return wet && extra ? [one, extra] : [one];
+  }
+  return ((w && w.layouts) || []).filter((l) => LAYOUTS.includes(l));
+}
+
 /* reply.weather for the board, or null when there is nothing to show (no place yet, or no reading). */
 export async function forBoard(env, w, now = Date.now()) {
   const home = cleanPlace(w && w.home);
-  const layouts = ((w && w.layouts) || []).filter((l) => LAYOUTS.includes(l));
+  let layouts = layoutsFor(w, false);
   if (!home || !layouts.length) return { layouts, ready: false, noPlace: !home };
   const saved = await getValue(env, placeKey(home));
   if (!saved || now - saved.at > STALE_MS || now < saved.at - 60000) return { layouts, ready: false, noPlace: false };
   const s = summarize(saved.raw, now);
   delete s._daily;
+  layouts = layoutsFor(w, s.wet);
   const out = { layouts, ready: true, readAt: new Date(saved.at).toISOString(), place: w.showPlace === false ? null : placeName(home.name), ...s };
   const golf = cleanPlace(w.golf);
-  if (layouts.includes("discgolf")) {
+  if (layoutsFor(w, true).includes("discgolf")) {
     const g = golf ? await getValue(env, placeKey(golf)) : null;
     out.golf = golf && g && now - g.at <= STALE_MS ? { place: placeName(golf.name, 20), days: weekend(g.raw, now) } : null;
   }
@@ -228,7 +268,7 @@ export async function forPhone(env, w, now = Date.now()) {
     const saved = await getValue(env, placeKey(p));
     if (!saved) return { place: p, readAt: null };
     const s = summarize(saved.raw, now);
-    return { place: p, readAt: new Date(saved.at).toISOString(), now: s.now };
+    return { place: p, readAt: new Date(saved.at).toISOString(), now: s.now, wet: s.wet };
   };
   const failed = await getValue(env, "weather_failed");
   return { home: await one(home), golf: await one(golf), problem: failed && now - failed.at < FAILED_WAIT_MS ? "The weather could not be read just now. It tries again in a few minutes." : null };

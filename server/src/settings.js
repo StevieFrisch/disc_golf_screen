@@ -17,7 +17,7 @@ export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
-import { LAYOUTS as WEATHER_LAYOUTS, cleanPlace } from "./weather.js";
+import { LAYOUTS as WEATHER_LAYOUTS, MODES as WEATHER_MODES, cleanPlace } from "./weather.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -129,7 +129,7 @@ export function defaultSettings(roster) {
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
     /* Weather (feature 6): his place, the disc golf course, the layouts he switched on, the place name on the board. */
-    weather: { home: null, golf: null, layouts: WEATHER_LAYOUTS.slice(), showPlace: true },
+    weather: { home: null, golf: null, layouts: WEATHER_LAYOUTS.slice(), showPlace: true, mode: "shuffle", single: "now", wetExtra: { on: false, layout: "precip" } },
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim", dim: DIM_BRIGHTNESS },
@@ -239,8 +239,15 @@ export function cleanSettings(input, current) {
     home: "home" in wi ? cleanPlace(wi.home) : cleanPlace(wb.home),
     golf: "golf" in wi ? cleanPlace(wi.golf) : cleanPlace(wb.golf),
     layouts: WEATHER_LAYOUTS.filter((l) => (Array.isArray(wi.layouts) ? wi.layouts : Array.isArray(wb.layouts) ? wb.layouts : WEATHER_LAYOUTS).includes(l)),
-    showPlace: "showPlace" in wi ? wi.showPlace !== false : wb.showPlace !== false
+    showPlace: "showPlace" in wi ? wi.showPlace !== false : wb.showPlace !== false,
+    /* Shuffle through his layouts, or one layout (plus one more while it rains or snows this hour). */
+    mode: WEATHER_MODES.includes(wi.mode) ? wi.mode : WEATHER_MODES.includes(wb.mode) ? wb.mode : "shuffle",
+    single: WEATHER_LAYOUTS.includes(wi.single) ? wi.single : WEATHER_LAYOUTS.includes(wb.single) ? wb.single : "now"
   };
+  const xb = wb.wetExtra && typeof wb.wetExtra === "object" ? wb.wetExtra : {};
+  const xi = wi.wetExtra && typeof wi.wetExtra === "object" ? wi.wetExtra : {};
+  out.weather.wetExtra = { on: "on" in xi ? xi.on === true : xb.on === true,
+    layout: WEATHER_LAYOUTS.includes(xi.layout) ? xi.layout : WEATHER_LAYOUTS.includes(xb.layout) ? xb.layout : "precip" };
   /* Transit: older settings kept stops without directions; they start empty. */
   const t = out.transit && typeof out.transit === "object" ? out.transit : {};
   const ti = input.transit && typeof input.transit === "object" ? input.transit : {};

@@ -812,10 +812,37 @@
       <section aria-labelledby="wx-layouts-title">
         <h2 id="wx-layouts-title">Layouts</h2>
         <fieldset>
-          <legend class="sr-legend">Weather layouts on the board</legend>
-          <div class="group options thumbs" id="wx-layouts"></div>
+          <legend class="sr-legend">Shuffle or a single screen</legend>
+          <div class="segmented" id="wx-mode">
+            <label><input type="radio" name="wx-mode" value="shuffle">Shuffle</label>
+            <label><input type="radio" name="wx-mode" value="single">Single screen</label>
+          </div>
         </fieldset>
-        <p class="foot" id="wx-layouts-note">The board shows the ones switched on, one per page, in this order.</p>
+        <div id="wx-shuffle-area">
+          <p class="foot" id="wx-layouts-note">The board shows the ones switched on, one per page, in this order.</p>
+          <fieldset>
+            <legend class="sr-legend">Weather layouts to shuffle between</legend>
+            <div class="group options thumbs" id="wx-layouts"></div>
+          </fieldset>
+        </div>
+        <div id="wx-single-area" hidden>
+          <fieldset>
+            <legend class="sr-legend">The weather screen on the board</legend>
+            <div class="group options thumbs" id="wx-single"></div>
+          </fieldset>
+          <div class="group" style="margin-top: 10px">
+            <div class="cell">
+              <label for="wx-wet-on">When it rains or snows this hour</label>
+              <input type="checkbox" id="wx-wet-on">
+            </div>
+            <div class="cell stack" id="wx-wet-row">
+              <label for="wx-wet-layout">Also show</label>
+              <select id="wx-wet-layout"></select>
+              <canvas class="thumb" id="thumb-wx-wet" aria-hidden="true"></canvas>
+            </div>
+          </div>
+          <p class="foot" id="wx-wet-note"></p>
+        </div>
       </section>
 
       <section aria-labelledby="wx-golf-title">
@@ -1115,7 +1142,7 @@
         if (id === "golf") return "golf:" + (s.layout || "events");
         if (id === "transit") return s.transit && s.transit.one && s.transit.one.on ? "one:" + (s.transit.one.view || "strip") : "transit";
         if (id === "clock") return "clock:" + (s.clockStyle || "digits");
-        if (id === "weather") return "weather:" + ((s.weather && s.weather.layouts && s.weather.layouts[0]) || "now");
+        if (id === "weather") return "weather:" + ((s.weather && (s.weather.mode === "single" ? s.weather.single : s.weather.layouts && s.weather.layouts[0])) || "now");
         if (id === "idle") return idleThumb();
         if (id === "nextup") return "idle:basket";
         return id;
@@ -1941,7 +1968,7 @@
 
       /* ---------- Weather page ---------- */
 
-      var WX_NAMES = { now: "Right now", hours: "Now and the next hours", days: "Five days", graph: "The next 24 hours", scene: "A living scene",
+      var WX_NAMES = { now: "Right now", hours: "Now and the next hours", days: "Five days", graph: "The next 24 hours", precip: "Rain or snow this hour", scene: "A living scene",
         uvday: "UV through the day", windday: "Wind today", windweek: "Wind this week", discgolf: "Weekend Ahead" };
       function placeText(p) { return p ? p.name + (p.region ? ", " + p.region : "") : "Not set yet"; }
       function renderWeather() {
@@ -1977,6 +2004,50 @@
         }
         box.querySelectorAll('input[name="wx-layout"]').forEach(function (c) { c.checked = (w.layouts || []).indexOf(c.value) !== -1; });
         $("wx-layouts-note").textContent = "The board shows the ones switched on, one per page, in this order.";
+        /* Shuffle, or one screen (plus one more while it rains or snows this hour). */
+        var single = w.mode === "single", one = w.single || "now", extra = w.wetExtra || { on: false, layout: "precip" };
+        $("wx-mode").querySelectorAll("input").forEach(function (x) { x.checked = x.value === (single ? "single" : "shuffle"); });
+        $("wx-shuffle-area").hidden = single;
+        $("wx-single-area").hidden = !single;
+        var sbox = $("wx-single");
+        if (!sbox.children.length) {
+          (data.options.weatherLayouts || Object.keys(WX_NAMES)).forEach(function (id) {
+            var lab = el("label"), input = el("input"), span = el("span");
+            input.type = "radio";
+            input.name = "wx-single";
+            input.value = id;
+            input.addEventListener("change", function () {
+              if (!this.checked) return;
+              var me = this;
+              save({ weather: { single: id } }).then(function () { me.focus(); });
+            });
+            span.appendChild(el("strong", null, WX_NAMES[id] || id));
+            var c = el("canvas", "thumb");
+            c.setAttribute("aria-hidden", "true");
+            setThumb(c, "weather:" + id);
+            span.appendChild(c);
+            lab.appendChild(input);
+            lab.appendChild(document.createTextNode(" "));
+            lab.appendChild(span);
+            sbox.appendChild(lab);
+          });
+        }
+        sbox.querySelectorAll('input[name="wx-single"]').forEach(function (c) { c.checked = c.value === one; });
+        $("wx-wet-on").checked = extra.on === true;
+        $("wx-wet-row").hidden = extra.on !== true;
+        var sel = $("wx-wet-layout");
+        sel.textContent = "";
+        (data.options.weatherLayouts || Object.keys(WX_NAMES)).forEach(function (id) {
+          if (id === one) return;
+          var o = el("option", null, WX_NAMES[id] || id);
+          o.value = id;
+          sel.appendChild(o);
+        });
+        sel.value = extra.layout !== one ? extra.layout : "precip";
+        setThumb($("thumb-wx-wet"), "weather:" + sel.value);
+        var wet = data.weather && data.weather.home && data.weather.home.wet;
+        $("wx-wet-note").textContent = extra.on !== true ? "On: while rain or snow falls or is due within the hour, the board also shows a second layout, one page each."
+          : "While rain or snow falls or is due within the hour, the board shows both, one page each." + (wet === true ? " It is raining or snowing there this hour, so both show now." : wet === false ? " Dry there this hour." : "");
         var info = data.weather || {}, h = info.home, n = h && h.now;
         $("wx-now").textContent = info.problem ? info.problem
           : n ? "Now: " + (n.t === null ? "--" : n.t + "\u00b0F") + ", " + n.name.toLowerCase() + ", wind " + (n.w === null ? "--" : n.w + " mph") + (n.g !== null ? " (gusts " + n.g + ")" : "") + ", UV " + (n.uv === null ? "--" : n.uv) + ". Read at " + new Date(h.readAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
@@ -2033,6 +2104,21 @@
       placeFinder("home");
       placeFinder("golf");
       $("wx-show-place").addEventListener("change", function () { save({ weather: { showPlace: this.checked } }); });
+      $("wx-mode").querySelectorAll("input").forEach(function (x) {
+        x.addEventListener("change", function () {
+          if (!this.checked) return;
+          var me = this;
+          save({ weather: { mode: this.value } }).then(function () { me.focus(); });
+        });
+      });
+      $("wx-wet-on").addEventListener("change", function () {
+        $("wx-wet-row").hidden = !this.checked;
+        save({ weather: { wetExtra: { on: this.checked } } });
+      });
+      $("wx-wet-layout").addEventListener("change", function () {
+        setThumb($("thumb-wx-wet"), "weather:" + this.value);
+        save({ weather: { wetExtra: { layout: this.value } } });
+      });
 
       /* ---------- Clock page ---------- */
 

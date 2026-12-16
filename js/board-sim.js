@@ -31,7 +31,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v15";
+  var FIRMWARE = "web-v16";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
@@ -127,7 +127,7 @@
   function weatherNow(now) {
     var ms = ((clockNow(now) % 86400000) + 86400000) % 86400000;
     var layout = Screens.weatherPage(state.weather, ms, pageMs()) || "now";
-    return { layout: layout, clock: ["now", "hours", "scene"].indexOf(layout) !== -1 ? lifeClock(now) : "", t: layout === "scene" ? Math.floor(ms / 100) : 0 };
+    return { layout: layout, clock: Screens.WEATHER_CLOCK.indexOf(layout) !== -1 ? lifeClock(now) : "", t: layout === "scene" ? Math.floor(ms / 100) : 0 };
   }
   function clockOffset() { return state.display ? state.display.utcOffset || 0 : -new Date().getTimezoneOffset(); }
 

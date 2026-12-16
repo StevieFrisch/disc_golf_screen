@@ -169,7 +169,7 @@ var BoardMirror = (function () {
           var wms = (((Date.now() + clockOffset) % 86400000) + 86400000) % 86400000;
           var wl = Screens.weatherPage(view.weather, wms, d.pageSeconds * 1000) || "now";
           shownWeather = wl;
-          Screens.drawWeather(fb, view.weather, wl, ["now", "hours", "scene"].indexOf(wl) !== -1 && typeof Life !== "undefined" ? Life.clockText(Date.now() + clockOffset, d.utcOffset) : "", wl === "scene" ? Math.floor(wms / 100) : 0);
+          Screens.drawWeather(fb, view.weather, wl, Screens.WEATHER_CLOCK.indexOf(wl) !== -1 && typeof Life !== "undefined" ? Life.clockText(Date.now() + clockOffset, d.utcOffset) : "", wl === "scene" ? Math.floor(wms / 100) : 0);
         } else if (!at && view.spotify && view.spotify.item && Screens.drawSpotify) {
           /* Spotify state: the song where it is now (Spotify's reading moved on by the time since, whole seconds like the board). */
           screen = "spotify";

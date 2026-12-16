@@ -13,7 +13,7 @@ var Thumbs = (function () {
   var W = 128, H = 64;
   var PARS = [3, 4, 3, 3, 5, 3, 4, 3, 3, 4, 3, 3, 5, 3, 4, 3, 3, 4];
   var EVENT = { id: "cedar", code: "CRO", name: "Cedar Ridge Open", status: "live", round: 2, totalRounds: 3, color: [60, 200, 90],
-    leaders: { MPO: { id: "lead", name: "Ike Barlow", place: 1, tied: false, toPar: -12, roundToPar: -6, thru: 11, rounds: [-6] } } };
+    leaders: { MPO: { id: "lead", name: "David Fleck", place: 1, tied: false, toPar: -12, roundToPar: -6, thru: 11, rounds: [-6] } } };
   var NEXT_UP = { id: "winter", name: "Winter Chill Cup", status: "upcoming", startDate: "2027-01-09", color: [120, 200, 255] };
 
   function holes(diffs) { return PARS.map(function (p, i) { return i < diffs.length ? p + diffs[i] : null; }); }
@@ -22,14 +22,14 @@ var Thumbs = (function () {
       thru: diffs.length, status: "playing", holes: holes(diffs), pars: PARS.slice(), lastHole: diffs.length, rounds: rounds };
   }
   var PLAYERS = [
-    pl("a", "Rowan Hale", 2, false, -10, -4, [0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0], [-6]),
-    pl("b", "Mara Quinn", 4, true, -7, -3, [-1, 0, 0, 0, -1, 0, 1, -1, 0, 0, -1, 0], [-4]),
-    pl("c", "Theo Lindqvist", 9, false, -4, -1, [0, 0, 1, -1, 0, -1, 0, 0, 0], [-3]),
-    pl("d", "June Okafor", 15, true, -1, 1, [0, 1, 0, 0, 0, -1, 1, 0, 0, 0], [-2])
+    pl("a", "Stevie Frisch", 2, false, -10, -4, [0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0], [-6]),
+    pl("b", "Andrew Cochran", 4, true, -7, -3, [-1, 0, 0, 0, -1, 0, 1, -1, 0, 0, -1, 0], [-4]),
+    pl("c", "Stephen Durning", 9, false, -4, -1, [0, 0, 1, -1, 0, -1, 0, 0, 0], [-3]),
+    pl("d", "Kevin Shields", 15, true, -1, 1, [0, 1, 0, 0, 0, -1, 1, 0, 0, 0], [-2])
   ];
   var GOLF = { updatedAt: "2026-12-16T17:00:00Z", events: [EVENT, NEXT_UP], players: PLAYERS };
   var DONE = { updatedAt: GOLF.updatedAt, events: [{ id: "cedar", code: "CRO", name: "Cedar Ridge Open", status: "complete", round: 3, totalRounds: 3, color: [60, 200, 90],
-    leaders: { MPO: { id: "lead", name: "Ike Barlow", place: 1, tied: false, toPar: -17, rounds: [-6, -7, -4] } } }],
+    leaders: { MPO: { id: "lead", name: "David Fleck", place: 1, tied: false, toPar: -17, rounds: [-6, -7, -4] } } }],
     players: PLAYERS.map(function (p, i) { return { id: p.id, name: p.name, eventId: "cedar", division: "MPO", place: p.place, tied: p.tied,
       toPar: p.toPar - 3 + i, status: "finished", rounds: [p.rounds[0], p.roundToPar, -3 + i] }; }) };
   var SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
@@ -53,7 +53,8 @@ var Thumbs = (function () {
   var WX_DAYS = [["WED", 38, 27, "snow", 1, 18, 32, 315, 80], ["THU", 31, 22, "cloudy", 2, 9, 18, 270, 20], ["FRI", 35, 24, "partly", 2, 7, 14, 225, 10],
     ["SAT", 41, 33, "rain", 1, 11, 20, 180, 60], ["SUN", 36, 25, "clear", 2, 16, 30, 315, 0], ["MON", 33, 21, "cloudy", 1, 8, 15, 0, 10], ["TUE", 37, 26, "partly", 2, 6, 12, 45, 10]];
   var WEATHER = {
-    layouts: ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"], ready: true, place: "BOSTON", hourNow: 15,
+    layouts: ["now", "hours", "days", "graph", "precip", "scene", "uvday", "windday", "windweek", "discgolf"], ready: true, place: "BOSTON", hourNow: 15, minuteNow: 5, wet: true,
+    soon: [0, 6, 18, 34, 40, 22, 8, 0].map(function (p, i) { var m = 15 * 60 + 15 + i * 15; return { end: Math.floor(m / 60) + ":" + (m % 60 < 10 ? "0" : "") + (m % 60), p: p, s: p, k: "snow" }; }),
     now: { t: 34, feels: 27, hum: 64, k: "snow", name: "LIGHT SNOW", w: 12, g: 25, d: 315, uv: 1, hi: 38, lo: 27, p: 80 },
     hours: [34, 33, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 19, 21, 24, 26, 28, 29, 30, 30, 31].map(function (t, i) {
       return { h: (15 + i) % 24, t: t, p: [20, 60, 80, 70, 30, 10, 5, 5, 0][i] || 0, k: i < 4 ? "snow" : i < 8 ? "cloudy" : (15 + i) % 24 < 7 ? "clearn" : "partly", uv: 0, w: 12 - (i % 5), g: 24 - (i % 7), d: 315 };

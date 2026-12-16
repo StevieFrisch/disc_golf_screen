@@ -1,6 +1,7 @@
 /*
  * Weather (server/src/weather.js): weather codes, the board's summary of a real Open-Meteo reply
- * (fixtures/open-meteo-boston.json, read 2026-12-16 at 4:45 PM in Boston), the disc golf weekend,
+ * (fixtures/open-meteo-boston.json, read 2026-12-16 at 4:45 PM in Boston; its 15-minute rain and
+ * snow are from a read at 5:15 PM the same day), the rain or snow this hour, the disc golf weekend,
  * place names, settings, reading at most every 10 minutes, and the place search, with a fake
  * Open-Meteo.  Run from the repo root:  node server/tests/test_weather.mjs
  */
@@ -83,7 +84,7 @@ await check("place names: the board's letters, cut at a whole word", () => {
 await check("settings: a sixth board state, layouts in the board's order, places checked, a choice between rounds and events", () => {
   const D = defaultSettings();
   eq(BOARD_STATES.includes("weather") && BETWEEN_CHOICES.includes("weather") && BETWEEN_EVENT_CHOICES.includes("weather"), true);
-  eq(D.weather, { home: null, golf: null, layouts: weather.LAYOUTS, showPlace: true });
+  eq(D.weather, { home: null, golf: null, layouts: weather.LAYOUTS, showPlace: true, mode: "shuffle", single: "now", wetExtra: { on: false, layout: "precip" } });
   const s = cleanSettings({ state: "weather", weather: { home: HOME, layouts: ["discgolf", "nope", "now", "now"], showPlace: false } }, D);
   eq([s.state, s.weather.layouts, s.weather.showPlace, s.weather.home.name, s.weather.golf], ["weather", ["now", "discgolf"], false, "Boston", null]);
   const t = cleanSettings({ weather: { golf: COURSE } }, s);
@@ -98,7 +99,8 @@ await check("reading: one forecast request with all it needs, then nothing for 1
   await weather.pollIfOld(env, HOME, NOW);
   eq(log.length, 1);
   eq([log[0].host, log[0].q.temperature_unit, log[0].q.wind_speed_unit, log[0].q.timezone, log[0].q.forecast_days, log[0].ua], ["api.open-meteo.com", "fahrenheit", "mph", "auto", "8", "disc-golf-scoreboard (personal LED board)"]);
-  eq(["uv_index", "wind_gusts_10m", "apparent_temperature"].every((v) => log[0].q.current.includes(v)) && log[0].q.daily.includes("uv_index_max") && log[0].q.hourly.includes("wind_direction_10m"), true);
+  eq(["uv_index", "wind_gusts_10m", "apparent_temperature", "precipitation"].every((v) => log[0].q.current.includes(v)) && log[0].q.daily.includes("uv_index_max") && log[0].q.hourly.includes("wind_direction_10m"), true);
+  eq([log[0].q.minutely_15, log[0].q.forecast_minutely_15, log[0].q.precipitation_unit], ["precipitation,snowfall,weather_code", "12", "inch"]);
   await weather.pollIfOld(env, HOME, NOW + 9 * 60000);
   eq(log.length, 1, "within 10 minutes");
   await weather.pollIfOld(env, HOME, NOW + 10 * 60000);
@@ -139,6 +141,46 @@ await check("place search: US only, duplicates dropped, nothing stored", async (
   eq(env.DB.rows.size, 0);
   eq((await weather.search(env, "a")).results, [], "too short: not even asked");
   eq(log.length, 1);
+});
+
+await check("rain or snow this hour: 15-minute steps after now, in thousandths of an inch, wet while it falls or is due", () => {
+  const at = (iso) => weather.summarize(RAW, Date.parse(iso));
+  const s = at("2026-12-16T22:05:00Z");   // 5:05 PM: the first step is the 15 minutes to 5:15
+  eq(s.soon.slice(0, 5), [{ end: "17:15", p: 20, s: 28, k: "snow" }, { end: "17:30", p: 24, s: 28, k: "snow" }, { end: "17:45", p: 24, s: 28, k: "snow" }, { end: "18:00", p: 16, s: 0, k: "rain" }, { end: "18:15", p: 4, s: 0, k: "rain" }]);
+  eq([s.soon.length, s.wet, s.minuteNow], [8, true, 5]);
+  const later = at("2026-12-16T23:10:00Z");   // 6:10 PM: drizzle ends at 6:15, dry after
+  eq([later.soon.map((q) => q.p), later.wet], [[4, 0, 0, 0, 0, 0, 0, 0], true]);
+  const dry = at("2026-12-16T23:20:00Z");
+  eq([dry.soon.map((q) => q.p).every((p) => p === 0), dry.wet], [true, true], "the current reading still shows 0.02 inch falling");
+  const noNow = JSON.parse(JSON.stringify(RAW));
+  noNow.current.precipitation = 0;
+  eq(weather.summarize(noNow, Date.parse("2026-12-16T23:20:00Z")).wet, false, "dry now and for the next hour");
+  const old = JSON.parse(JSON.stringify(RAW));
+  delete old.minutely_15;
+  eq(weather.summarize(old, Date.parse("2026-12-16T22:05:00Z")).soon, [], "an older reading without 15-minute data");
+});
+
+await check("shuffle or single screen; in single screen one more layout only while it rains or snows this hour", () => {
+  const D = defaultSettings();
+  eq(weather.layoutsFor(D.weather, true), weather.LAYOUTS, "shuffle: the layouts switched on");
+  const single = cleanSettings({ weather: { mode: "single", single: "windday", wetExtra: { on: true } } }, D).weather;
+  eq([single.mode, single.single, single.wetExtra], ["single", "windday", { on: true, layout: "precip" }]);
+  eq([weather.layoutsFor(single, false), weather.layoutsFor(single, true)], [["windday"], ["windday", "precip"]]);
+  eq(weather.layoutsFor({ ...single, wetExtra: { on: false, layout: "precip" } }, true), ["windday"], "the extra is off");
+  eq(weather.layoutsFor({ ...single, wetExtra: { on: true, layout: "windday" } }, true), ["windday"], "the same layout twice");
+  eq(weather.layoutsFor({ ...single, wetExtra: { on: true, layout: "hours" } }, true), ["windday", "hours"], "another layout he picks");
+  const bad = cleanSettings({ weather: { mode: "loop", single: "nope", wetExtra: { on: "yes", layout: "nope" } } }, D).weather;
+  eq([bad.mode, bad.single, bad.wetExtra], ["shuffle", "now", { on: false, layout: "precip" }]);
+  eq(weather.placesFor({ home: HOME, golf: COURSE, mode: "single", single: "now", wetExtra: { on: true, layout: "discgolf" } }).length, 2, "the course is read for the extra layout too");
+});
+
+await check("the board's reply in single screen: the extra layout while wet", async () => {
+  const env = { DB: fakeDb() };
+  fakeOpenMeteo();
+  const w = { home: HOME, golf: null, mode: "single", single: "now", wetExtra: { on: true, layout: "precip" }, layouts: [], showPlace: true };
+  await weather.pollIfOld(env, HOME, NOW);
+  const r = await weather.forBoard(env, w, Date.parse("2026-12-16T22:05:00Z"));
+  eq([r.layouts, r.wet, r.soon.length], [["now", "precip"], true, 8]);
 });
 
 console.log(count + " weather rules: " + (failures ? failures + " FAILED" : "all passed"));
