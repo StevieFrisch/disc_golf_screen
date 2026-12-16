@@ -294,11 +294,14 @@ Built (2026-12-16), with two more owner's requests: a "Show album cover" switch 
 tab (`settings.spotifyCover`, on by default; off sends no cover, the board shows the text screen),
 and text too long for its space scrolls instead of being cut: still for 2 s, one pixel every
 100 ms until its end shows, still for 2 s, back to the start, timed by the song's position so the
-board and the mirror scroll alike and paused text stands still. Without a cover the title is now
-always 2x (scrolling when long) instead of two lines at 1x. Board version 6 redraws only the parts
+board and the mirror scroll alike and paused text stands still. (Version 6 made the title without a
+cover always 2x and scrolling; version 8 brought the two lines back, see below.) Board version 6 redraws only the parts
 that change (a scrolled line, the bar and times once a second); the cover is drawn once per album.
-Without a cover, a small record (9 x 9) turns in the bottom right corner next to the song length
-(owner, 2026-12-16, board version 7), timed by the song position, so it stands still when paused.
+Without a cover, a small record (9 x 9) turns just above the right end of the bar (owner,
+2026-12-16, board version 7, moved up from the corner in version 8), timed by the song position, so
+it stands still when paused. Without a cover a title too wide for 2x goes on two lines again,
+split between whole words; only the second line scrolls, and only if the rest is still too wide
+(owner, 2026-12-16, board version 8).
 Still to check on hardware day: drawing time on the S3 (the cover is 2,304 pixels; a scrolled line
 about 380).
 

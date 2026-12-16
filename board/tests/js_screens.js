@@ -158,6 +158,9 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["podcast over an hour", { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 4 * 3600000 + 5000, progressMs: 0, playing: true }, 3 * 3600000 + 61000],
     ["accents and symbols", { ...song, title: "Café Déjà Vu!", artists: ["Beyoncé", "Sigur Rós"], album: "Ægæan; [Live] 100% ~" }, 12345],
     ["negative position", song, -500],
+    ["two lines, both full", { ...song, title: "Everybody Wants to Rule the World Tonight and Again" }, 30000],
+    ["one 1x line of 31 letters", { ...song, title: "ABCDEFGHIJKLMNOP QRSTUVWXYZABCD" }, 30000],
+    ["long title, second line scrolls", { ...song, title: "Everybody Wants to Rule the World (Remastered 2014 Version with Extra Words)" }, 30000],
     ["record, long time", { ...song, durationMs: 3 * 3600000 }, 2 * 3600000 + 59 * 60000 + 59000]
   ];
   /* A made-up 48 x 48 cover: 180 colors in bands and a circle (drawing test only; the server makes real ones). */

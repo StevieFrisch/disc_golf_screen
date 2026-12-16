@@ -865,13 +865,38 @@ def spotify_layout(fb, sp, has_art):
         if album:
             lines.append({"text": str(album), "x": X, "y": 31, "w": AW, "s": 1, "c": SPOTIFY["album"]})
         return {"lines": lines, "barX": X, "barW": AW, "barY": 45, "timeY": 51, "right": X + AW - 1}
-    if title:
-        lines.append({"text": str(title), "x": 2, "y": 11, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
+    title = str(title or "")
+    y = 11
+    if title and scaled_width(fb, title, 2) <= W - 4:
+        lines.append({"text": title, "x": 2, "y": y, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
+        y += 14
+    else:
+        for t in spotify_title_lines(fb, title, W - 4):
+            lines.append({"text": t, "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["title"]})
+            y += 7
+        y += 2
     if artists:
-        lines.append({"text": artists, "x": 2, "y": 25, "w": W - 4, "s": 1, "c": SPOTIFY["artist"]})
+        lines.append({"text": artists, "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["artist"]})
+        y += 7
     if album:
-        lines.append({"text": str(album), "x": 2, "y": 32, "w": W - 4, "s": 1, "c": SPOTIFY["album"]})
-    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 15, "record": {"x": W - 11, "y": 54}}
+        lines.append({"text": str(album), "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["album"]})
+    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 3, "record": {"x": W - 11, "y": 40}}
+
+
+def spotify_title_lines(fb, title, max_w):
+    """A title too wide for 2x on two 1x lines: whole words that fit on the first, the rest on the
+    second (which scrolls if still too wide). A first word too wide alone: one scrolling line."""
+    words = [w for w in str(title).split(" ") if w]
+    if not words:
+        return []
+    if scaled_width(fb, words[0], 1) > max_w:
+        return [" ".join(words)]
+    first, i = words[0], 1
+    while i < len(words) and scaled_width(fb, first + " " + words[i], 1) <= max_w:
+        first += " " + words[i]
+        i += 1
+    rest = " ".join(words[i:])
+    return [first, rest] if rest else [first]
 
 
 def _line_width(fb, line):

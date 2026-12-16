@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v7"
+FIRMWARE = "py-v8"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one

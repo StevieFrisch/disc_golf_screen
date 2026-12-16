@@ -625,11 +625,15 @@ var Screens = (function () {
    * Without a cover:
    *   y 0-6    band (dim green; dim amber when paused), "NOW PLAYING ON SPOTIFY" or
    *            "PAUSED ON SPOTIFY" at x 2, y 1
-   *   y 11-20  title at 2x, x 2-125
-   *   y 25     artists (joined by ", "), y 32 album, x 2-125
-   *   y 50-52  progress bar x 2-125; y 57 time so far (left) and length (right edge x 113)
-   *   x 117-125, y 54-62  a small record turning at 33 rpm (owner, 2026-12-16), one of 8 steps
-   *            by the song position (spotifyRecordStep), so it stands still while paused
+   *   y 11-20  title at 2x if it fits in 124 px; then artists (joined by ", ") y 25, album y 32
+   *   else     title on two lines at 1x (y 11, 18), split between whole words (spotifyTitleLines);
+   *            only the second line scrolls, and only if the rest is still too wide (owner,
+   *            2026-12-16); then artists and album 7 px apart from 2 px under the title
+   *   x 2-125  every line; y 50-52 progress bar x 2-125; y 57 time so far (left) and length
+   *            (right edge x 125)
+   *   x 117-125, y 40-48  a small record over the right end of the bar, turning at 33 rpm (owner,
+   *            2026-12-16), one of 8 steps by the song position (spotifyRecordStep), so it stands
+   *            still while paused
    * With a cover (owner's layout A):
    *   y 0-6    the same band
    *   x 0-47, y 10-57  the cover
@@ -721,10 +725,33 @@ var Screens = (function () {
       if (sp.album) lines.push({ text: String(sp.album), x: X, y: 31, w: AW, s: 1, c: SPOTIFY.album });
       return { lines: lines, barX: X, barW: AW, barY: 45, timeY: 51, right: X + AW - 1 };
     }
-    if (sp.title) lines.push({ text: String(sp.title), x: 2, y: 11, w: W - 4, s: 2, c: SPOTIFY.title });
-    if (artists) lines.push({ text: artists, x: 2, y: 25, w: W - 4, s: 1, c: SPOTIFY.artist });
-    if (sp.album) lines.push({ text: String(sp.album), x: 2, y: 32, w: W - 4, s: 1, c: SPOTIFY.album });
-    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 15, record: { x: W - 11, y: 54 } };
+    var title = String(sp.title || ""), y = 11;
+    if (title && scaledWidth(fb, title, 2) <= W - 4) {
+      lines.push({ text: title, x: 2, y: y, w: W - 4, s: 2, c: SPOTIFY.title });
+      y += 14;
+    } else {
+      spotifyTitleLines(fb, title, W - 4).forEach(function (t) {
+        lines.push({ text: t, x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.title });
+        y += 7;
+      });
+      y += 2;
+    }
+    if (artists) { lines.push({ text: artists, x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.artist }); y += 7; }
+    if (sp.album) lines.push({ text: String(sp.album), x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.album });
+    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 3, record: { x: W - 11, y: 40 } };
+  }
+
+  /* A title too wide for 2x on two 1x lines: as many whole words as fit on the first, the rest on
+     the second (which scrolls if still too wide). A first word too wide alone: one scrolling line. */
+  function spotifyTitleLines(fb, title, maxW) {
+    var words = String(title).split(" ").filter(function (w) { return w; });
+    if (!words.length) return [];
+    var width = function (t) { return scaledWidth(fb, t, 1); };
+    if (width(words[0]) > maxW) return [words.join(" ")];
+    var first = words[0], i = 1;
+    while (i < words.length && width(first + " " + words[i]) <= maxW) first += " " + words[i++];
+    var rest = words.slice(i).join(" ");
+    return rest ? [first, rest] : [first];
   }
 
   function lineWidth(fb, line) { return scaledWidth(fb, line.text, line.s); }
@@ -786,6 +813,7 @@ var Screens = (function () {
     drawSpotifyProgress: drawSpotifyProgress,
     drawSpotifyRecord: drawSpotifyRecord,
     spotifyRecordStep: spotifyRecordStep,
+    spotifyTitleLines: spotifyTitleLines,
     buildPages: buildPages,
     drawPage: drawPage,
     drawLeaderboard: drawLeaderboard,
