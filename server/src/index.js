@@ -49,6 +49,7 @@ import screensJs from "../../js/screens.js";
 import lifeJs from "../../js/life.js";
 import mirrorJs from "../../js/board-mirror.js";
 import thumbsJs from "../../js/thumbs.js";
+import dotoFont from "./fonts/doto-latin.woff2";
 import mirrorHtml from "./mirror.html";
 import spotifySetupHtml from "./spotify-setup.html";
 import * as releases from "./releases.js";
@@ -612,6 +613,10 @@ export default {
       }
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       if (url.pathname === "/spotify/callback") return await handleSpotifyCallback(request, env, url);
+      /* The phone page's dot font (Doto, SIL Open Font License, src/fonts/Doto-OFL.txt). */
+      if (url.pathname === "/fonts/doto-latin.woff2") {
+        return new Response(dotoFont, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } });
+      }
       if (url.pathname === "/spotify/setup") {
         if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
         return new Response(spotifySetupHtml.replace("{{CALLBACK}}", url.origin + "/spotify/callback"), { headers: PAGE_HEADERS });

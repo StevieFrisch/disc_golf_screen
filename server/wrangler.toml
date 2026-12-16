@@ -31,3 +31,9 @@ fallthrough = true
 type = "Text"
 globs = ["**/js/font.js", "**/js/display.js", "**/js/screens.js", "**/js/life.js", "**/js/board-mirror.js", "**/js/thumbs.js"]
 fallthrough = true
+
+# The phone page's dot font (Doto, SIL Open Font License: src/fonts/Doto-OFL.txt), served at /fonts/doto-latin.woff2.
+[[rules]]
+type = "Data"
+globs = ["**/fonts/*.woff2"]
+fallthrough = true
