@@ -13,8 +13,9 @@
  * ends a sign-in 180 days after it was made, however often it is used; the phone page warns before.
  * A refresh may hand back a new refresh token, which replaces the old one. "invalid_grant" means
  * the sign-in is over: the tokens are dropped and he signs in again.
- * What is playing (D1 "spotify_now"): read once a minute only while the board state is Spotify and
- * the board is on. Overwritten each time, never kept as a history (Spotify's rules). A 429 answer
+ * What is playing (D1 "spotify_now"): read only while the board state is Spotify and the board is
+ * on: when the board checks in (every FAST_CHECKIN_SECONDS in that state) or the phone's mirror
+ * asks, if the last reading is older than FRESH_MS; and by the every-minute job as a fallback. Overwritten each time, never kept as a history (Spotify's rules). A 429 answer
  * stops all calls until its Retry-After has passed.
  * Sign out deletes the tokens and what was playing.
  * A sign-in belongs to the Spotify app it was made with: each one carries a fingerprint of the
@@ -36,6 +37,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const STALE_MS = 5 * 60 * 1000;      // what was playing, older than this, is not shown
 const MIN_BACKOFF_MS = 60 * 1000;
 const CLIENT_RETRY_MS = 10 * 60 * 1000;
+/* How often the board checks in while it shows Spotify, and how old a reading may be before a check-in asks Spotify again. */
+export const FAST_CHECKIN_SECONDS = 5;
+export const FRESH_MS = 4000;
 
 /* Fingerprint of the Spotify app (its Client ID), so a sign-in made with another app is noticed. */
 async function appPrint(env) {
@@ -276,11 +280,24 @@ function itemForBoard(item) {
   return { ...rest, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
 }
 
+/* Ask Spotify only if the saved reading is older than olderThan ms (several askers, one read). */
+export async function pollIfOld(env, now = Date.now(), olderThan = FRESH_MS) {
+  const saved = await getValue(env, "spotify_now");
+  if (saved && now - saved.at >= 0 && now - saved.at < olderThan) return saved;
+  return poll(env, now);
+}
+
+export async function signedIn(env, now = Date.now()) {
+  const auth = await loadAuth(env, now);
+  return Boolean(auth && auth.refresh);
+}
+
 /* What goes to the board: the song (or null), with when it was read, so the board can move the progress bar. */
 export async function forBoard(env, now = Date.now()) {
   const saved = await getValue(env, "spotify_now");
   if (!saved || !saved.item || now - saved.at > STALE_MS) return { item: null, readAt: saved ? new Date(saved.at).toISOString() : null };
-  return { item: itemForBoard(saved.item), readAt: new Date(saved.at).toISOString() };
+  /* Never later than the reply's own time (the board subtracts the two). */
+  return { item: itemForBoard(saved.item), readAt: new Date(Math.min(saved.at, now)).toISOString() };
 }
 
 /* For the phone page: never a token. */

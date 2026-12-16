@@ -124,7 +124,7 @@ class FakeBoard:
     def power_on(self):
         self.up = updater.Updater(self.root, log=lambda m: print("        board:", m))
         self.folder = self.up.start()
-        self.ask = checkin.Checkin(Session(), SERVER, BOARD_TOKEN, "py-v4", extra=self.up.query)
+        self.ask = checkin.Checkin(Session(), SERVER, BOARD_TOKEN, "py-v5", extra=self.up.query)
         return self.folder
 
     def run_code(self, reply):
@@ -191,7 +191,7 @@ def main():
         reply, restarted = b.check_in()
         check(restarted and b.up.version() == v1 and b.up.in_trial(), "restarted into release %s, on trial" % v1)
         out = b.boot_and_run()
-        check(out is not None and out.startswith("py-v4"), "the downloaded code runs and draws: %s" % out)
+        check(out is not None and out.startswith("py-v5"), "the downloaded code runs and draws: %s" % out)
         files = sorted(os.listdir(b.folder))
         check("app.py" in files and "updater.py" not in files, "files: " + ", ".join(files))
 

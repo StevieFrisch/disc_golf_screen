@@ -368,6 +368,14 @@ def spotify_shows_the_song_and_moves_the_bar():
 
 
 @test
+def spotify_read_just_after_the_reply_time_is_not_a_day_old():
+    b, s = make()
+    s.answer = (200, spotify_reply(read_age_ms=-30))  # readAt 30 ms after serverTime
+    run(b, 0, 100)
+    assert b.fb.canvas.pixels == spotify_screen(SONG, 134000)
+
+
+@test
 def spotify_redraws_once_a_second_only():
     b, s = make()
     s.answer = (200, spotify_reply())
@@ -394,8 +402,73 @@ def spotify_paused_stays_put():
 def spotify_stops_at_the_end_of_the_song():
     b, s = make()
     s.answer = (200, spotify_reply(dict(SONG, progressMs=250000)))
-    run(b, 0, 50000)
+    run(b, 0, 3000)  # read 5 s before: 255 s + 2 s reaches the end (257 s) and stays there
     assert b.fb.canvas.pixels == spotify_screen(SONG, 257000)
+
+
+def times_of_requests(b, s, start, end):
+    """Steps from start to end; returns the step times at which a check-in went out."""
+    out = []
+    t = start
+    while t < end:
+        n = len(s.requests)
+        b.step(t)
+        if len(s.requests) > n:
+            out.append(t)
+        t += board_app.FRAME_MS
+    return out
+
+
+@test
+def spotify_checks_in_every_5_seconds_when_asked():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds=5))
+    got = times_of_requests(b, s, 0, 20100)
+    assert got == [0, 5000, 10000, 15000, 20000], got
+    assert b.status(20000)["checkinEveryMs"] == 5000
+
+
+@test
+def never_faster_than_5_seconds():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds=1))
+    got = times_of_requests(b, s, 0, 10100)
+    assert got == [0, 5000, 10000], got
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds="2"))
+    got = times_of_requests(b, s, 10100, 130100)
+    assert got == [15000, 75000], got  # the one already planned, then junk means once a minute
+
+
+@test
+def without_the_servers_ask_once_a_minute():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=0)))
+    got = times_of_requests(b, s, 0, 120100)
+    assert got == [0, 60000, 120000], got
+
+
+@test
+def one_more_check_in_just_after_a_song_ends():
+    b, s = make()
+    # Read 5 s before the reply, 2 s left: the song ends at 2000 ms on the board, check-in at 3500.
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=250000), checkinSeconds=5))
+    got = times_of_requests(b, s, 0, 4000)
+    assert got == [0, 3500], got
+    paused = dict(SONG, progressMs=250000, playing=False)  # paused: no extra one
+    b2, s2 = make()
+    s2.answer = (200, spotify_reply(paused, checkinSeconds=5))
+    assert times_of_requests(b2, s2, 0, 5100) == [0, 5000]
+
+
+@test
+def failed_fast_check_in_waits_the_normal_minute():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds=5))
+    times_of_requests(b, s, 0, 100)
+    s.down = True
+    got = times_of_requests(b, s, 100, 70100)
+    assert got == [5000, 65000], got  # no hammering (and no quick restart) while the network is down
+    assert b.screen(70000)[0] == "spotify"  # keeps the last song
 
 
 @test

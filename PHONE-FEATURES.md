@@ -238,6 +238,18 @@ owner can test with his own Premium account first, then store the friend's value
 for the same app keeps the sign-in; a wrong one shows a note on the Spotify tab.
 Later: album art.
 
+### Faster updates (2026-12-16, owner: "every 5 s")
+
+Every second was ruled out: on the S3 each check-in is a blocking HTTPS request (probably 0.5 to 2
+s), the free Cloudflare plan allows 100,000 requests and 100,000 writes a day, and Spotify does not
+publish its limits. Built instead: in the Spotify state (signed in, board on) the server asks the
+board to check in every 5 seconds (`display.checkinSeconds`, board version 5), and the board also
+checks in 1.5 s after a playing song should end. Each check-in (and the phone's mirror, which now
+refreshes as often) gets a Spotify reading at most 4 s old; they share one read. About 17,000
+check-ins and Spotify reads a day while Spotify shows; nothing changes in the other states. On the
+laptop board new songs showed after 0.5 to 3.9 s. On hardware day: check that 5 s check-ins do
+not make the screen stutter; if they do, set `FAST_CHECKIN_SECONDS` to 10 in `server/src/spotify.js`.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

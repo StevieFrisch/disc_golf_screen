@@ -30,7 +30,9 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v4";
+  var FIRMWARE = "web-v5";
+  var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
+  var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
   var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
     album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
@@ -127,8 +129,24 @@
     return "One list: " + page.rows.map(function (r) { return r.player.name; }).join(", ");
   }
 
+  /* After a good check-in: faster while the server asks (Spotify state), and one just after a
+     playing song should end, so the next song shows at once (like the board). */
+  function planNextCheckIn(started) {
+    var every = POLL_MS, fast = state.display && state.display.checkinSeconds;
+    if (typeof fast === "number" && fast > 0) every = Math.min(every, Math.max(FASTEST_CHECKIN_MS, fast * 1000));
+    dbg.every = every;
+    var next = started + every, sp = state.spotify && state.spotify.item;
+    if (sp && sp.playing && sp.durationMs > 0 && mode === "server") {
+      var end = state.spotify.base + sp.durationMs - (sp.progressMs || 0) + SONG_END_GRACE_MS;
+      if (end > started && end < next) next = end;
+    }
+    dbg.nextAt = next;
+  }
+
+  var checking = false;
   function checkIn() {
     var started = Date.now();
+    checking = true;
     dbg.nextAt = started + POLL_MS;
     var fetching = mode === "server" ? ServerSource.fetchSnapshot({ fw: FIRMWARE, query: screenReport() }) : ScoreSource.fetchSnapshot();
     fetching.then(function (snap) {
@@ -146,6 +164,8 @@
       else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
       else state.spotify = null;
       if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
+      planNextCheckIn(started);
+      checking = false;
       state.snapshot = snap;
       dbg.askedLayout = state.display ? state.display.layout : null;
       fb.brightness = state.display ? state.display.brightness : 1;
@@ -160,6 +180,8 @@
       dbg.failures++;
       dbg.failuresInRow++;
       dbg.lastError = err && err.message ? err.message : String(err);
+      dbg.every = POLL_MS;
+      checking = false;
       if (dbg.failuresInRow >= RESTART_AFTER_FAILURES) {
         dbg.restarts++;
         dbg.failuresInRow = 0;
@@ -338,7 +360,7 @@
     fillKv("dbg-connection", [
       ["Source", mode === "server" ? "Server (like the real board)" : "Built-in sample data" + (params.get("source") === "sample" ? " (?source=sample)" : " (no server token saved)")],
       ["Server", mode === "server" ? ServerSource.config().url : "none"],
-      ["Check-in every", POLL_MS / 1000 + " s"],
+      ["Check-in every", (dbg.every || POLL_MS) / 1000 + " s" + (dbg.every && dbg.every < POLL_MS ? " (the server asked: Spotify)" : "")],
       ["Last check-in", time(dbg.lastOk), dbg.lastOk ? "ok" : "warn"],
       ["Took", dbg.lastMs == null ? "-" : dbg.lastMs + " ms"],
       ["Next check-in", "in " + secs + " s"],
@@ -490,7 +512,7 @@
   } else {
     renderStatus();
     checkIn();
-    setInterval(checkIn, POLL_MS);
+    setInterval(function () { if (!checking && Date.now() >= dbg.nextAt) checkIn(); }, 100);
     setInterval(tick, FRAME_MS);
     setInterval(renderStatus, 1000);
   }

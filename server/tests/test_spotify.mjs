@@ -343,5 +343,28 @@ await check("a refused Client ID or secret waits 10 minutes, tells the phone, an
   if (!got || !got.item) throw new Error("did not recover after the fix");
 });
 
+await check("check-ins and the mirror share one Spotify read every 4 seconds", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  const reads = () => fake.log.filter((x) => x.path === "/v1/me/player/currently-playing").length;
+  await spotify.pollIfOld(env, T0 + 60000);
+  await spotify.pollIfOld(env, T0 + 61000);
+  await spotify.pollIfOld(env, T0 + 63999);
+  eq(reads(), 1, "within 4 s");
+  await spotify.pollIfOld(env, T0 + 64000);
+  eq(reads(), 2, "after 4 s");
+  await spotify.pollIfOld(env, T0 + 70000, 30000);
+  eq(reads(), 2, "the every-minute fallback waits 30 s");
+});
+
+await check("the board never gets a reading time later than the reply's", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  await spotify.poll(env, T0 + 60050);
+  eq((await spotify.forBoard(env, T0 + 60000)).readAt, new Date(T0 + 60000).toISOString());
+});
+
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));
 process.exit(failures ? 1 : 0);

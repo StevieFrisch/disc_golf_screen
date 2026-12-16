@@ -142,8 +142,14 @@ var BoardMirror = (function () {
       }
     }
 
-    refresh();
-    setInterval(function () { if (document.visibilityState === "visible") refresh(); }, POLL_MS);
+    /* As often as the board checks in: every few seconds while it shows Spotify, else every POLL_MS. */
+    function later() {
+      var fast = view && view.display && view.display.checkinSeconds;
+      setTimeout(function () {
+        (document.visibilityState === "visible" ? refresh() : Promise.resolve()).then(later, later);
+      }, typeof fast === "number" && fast >= 5 ? fast * 1000 : POLL_MS);
+    }
+    refresh().then(later, later);
     setInterval(draw, 100);
     return { refresh: refresh };
   }

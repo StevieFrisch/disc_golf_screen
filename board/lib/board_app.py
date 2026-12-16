@@ -24,7 +24,9 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v4"
+FIRMWARE = "py-v5"
+FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
+SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
 LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
@@ -44,6 +46,7 @@ class Board:
         self.checkin = checkin
         self.restart_hook = restart
         self.checkin_ms = checkin_ms
+        self.checkin_every = checkin_ms  # faster while showing Spotify (the server's display.checkinSeconds)
         self.rssi = rssi
         self.check_ins = 0
         self.failures = 0
@@ -147,7 +150,28 @@ class Board:
             # How old Spotify's reading was when the server replied (times of day; across midnight too).
             read = life.ms_of_day(sp.get("readAt") or "")
             age = 0 if (t is None or read is None) else (t - read) % 86400000
+            if age > 86400000 - 60000:  # read a moment after the reply's time (not a day ago)
+                age = 0
             self.spotify = (sp["item"], now - age)
+        self.plan_next_checkin(now)
+
+    def plan_next_checkin(self, now):
+        """After a good check-in: the server may ask for faster check-ins (Spotify state), and a
+        playing song gets one more just after it should end, so the next song shows at once."""
+        every = self.checkin_ms
+        fast = self.display.get("checkinSeconds") if self.display else None
+        if isinstance(fast, (int, float)) and not isinstance(fast, bool) and fast > 0:
+            every = min(every, max(FASTEST_CHECKIN_MS, int(fast * 1000)))
+        self.checkin_every = every
+        nxt = now + every
+        if self.spotify and self.spotify[0].get("playing"):
+            sp = self.spotify[0]
+            dur = sp.get("durationMs") or 0
+            if dur > 0:
+                end = self.spotify[1] + dur - (sp.get("progressMs") or 0) + SONG_END_GRACE_MS
+                if now < end < nxt:
+                    nxt = end
+        self.next_checkin_at = nxt
 
     def spotify_shown(self):
         return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
@@ -266,7 +290,7 @@ class Board:
             "lastOkAgoMs": None if self.last_ok_at is None else now - self.last_ok_at,
             "lastCheckinMs": self.last_checkin_ms,
             "nextCheckinInMs": None if self.next_checkin_at is None else max(0, self.next_checkin_at - now),
-            "checkinEveryMs": self.checkin_ms,
+            "checkinEveryMs": self.checkin_every,
             "lastDrawMs": self.last_draw_ms,
             "askedLayout": self.asked_layout,
             "layout": self.layout(),

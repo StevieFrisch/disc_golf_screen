@@ -177,6 +177,8 @@ async function handleBoard(request, env, url) {
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   });
 
+  /* Spotify state: a fresh reading for this check-in (a failed read still answers the board). */
+  await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
   const reply = await boardReply(env, settings, snapshot, now);
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
@@ -184,11 +186,11 @@ async function handleBoard(request, env, url) {
 }
 
 /* What he plays on Spotify, read only while the board shows it (Spotify state, board on). */
-async function pollSpotify(env, settings) {
+async function pollSpotify(env, settings, olderThan = spotify.FRESH_MS) {
   settings = settings || (await loadSettings(env));
   if (settings.state !== "spotify" || !spotify.ready(env)) return null;
   if (!displayFor(settings, new Date()).on) return null;
-  return spotify.poll(env);
+  return spotify.pollIfOld(env, Date.now(), olderThan);
 }
 
 /* Spotify sends the phone back here after the sign-in. Only a sign-in started on the phone page is accepted. */
@@ -256,6 +258,9 @@ async function handleAdmin(request, env, url) {
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
   const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime()) } : {};
+  const display = { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until };
+  /* Showing Spotify: check in every few seconds, so a new song or a pause shows soon (boards from version 5). */
+  if (settings.state === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
   return {
     ...extra,
     v: 1,
@@ -263,7 +268,7 @@ async function boardReply(env, settings, snapshot, now) {
     source: activeSource(env, settings).name,
     demo: settings.demo,
     /* layout: the round layout, or "results" between and after rounds. phase and phaseUntil are for the mirror. */
-    display: { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until },
+    display,
     snapshot: view.snapshot
   };
 }
@@ -456,6 +461,7 @@ async function handleSettings(request, env, url, token) {
     const settings = await loadSettings(env);
     const snapshot = await currentSnapshot(env, settings);
     const status = boardStatus(await getValue(env, "board_status"), now);
+    await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
     return json({
       ...(await boardReply(env, settings, snapshot, now)),
       status,
@@ -524,6 +530,7 @@ export default {
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(refresh(env).catch((err) => console.error("refresh failed:", err.message)));
-    ctx.waitUntil(pollSpotify(env).catch((err) => console.error("spotify failed:", err.message)));
+    /* Fallback when nobody checks in: the board and the mirror keep the reading fresher. */
+    ctx.waitUntil(pollSpotify(env, null, 30000).catch((err) => console.error("spotify failed:", err.message)));
   }
 };
