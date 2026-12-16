@@ -756,40 +756,21 @@ def draw_loading(fb):
     fb.draw_text_center("LOADING SCORES", fb.height // 2 - 3, COLOR["dim"])
 
 
-# Spotify "now playing" (feature 3). Same pixel map as drawSpotify in js/screens.js.
+# Spotify "now playing" (feature 3). Same pixel map as drawSpotify in js/screens.js, with or
+# without the album cover, and the same scrolling for text wider than its space.
 SPOTIFY = {
     "green": (30, 215, 96), "title": (235, 235, 235), "artist": (170, 170, 170),
     "album": (90, 90, 90), "bar": (40, 40, 40), "time": (170, 170, 170),
 }
+SCROLL_STEP_MS = 100
+SCROLL_PAUSE_MS = 2000
+BLACK = (0, 0, 0)
 
 
 def clock_time(ms):
     s = max(0, int(ms // 1000))
     h, m, sec = s // 3600, (s // 60) % 60, s % 60
     return (("%d:%02d" % (h, m)) if h else str(m)) + ":%02d" % sec
-
-
-def wrap_lines(fb, text, max_w, most):
-    """Whole words on up to `most` lines; a word too long for a line is cut; '..' when cut short."""
-    lines = []
-    cur = ""
-    for w in str(text).split(" "):
-        if not w:
-            continue
-        nxt = cur + " " + w if cur else w
-        if fb.text_width(nxt) <= max_w:
-            cur = nxt
-        else:
-            if cur:
-                lines.append(cur)
-            cur = w
-    if cur:
-        lines.append(cur)
-    lines = [fb.fit(l, max_w) for l in lines]
-    if len(lines) > most:
-        lines = lines[:most]
-        lines[most - 1] = fb.fit(lines[most - 1], max_w - 8) + ".."
-    return lines
 
 
 def spotify_position(sp, read_at_ms, now_ms):
@@ -799,34 +780,119 @@ def spotify_position(sp, read_at_ms, now_ms):
     return min(pos, dur) if dur > 0 else pos
 
 
-def draw_spotify(fb, sp, position_ms):
+def spotify_scroll(text_w, area_w, pos_ms):
+    over = text_w - area_w
+    if over <= 0:
+        return 0
+    travel = over * SCROLL_STEP_MS
+    t = int(math.floor(max(0, pos_ms))) % (SCROLL_PAUSE_MS * 2 + travel)
+    if t < SCROLL_PAUSE_MS:
+        return 0
+    t -= SCROLL_PAUSE_MS
+    return t // SCROLL_STEP_MS if t < travel else over
+
+
+def draw_clipped(fb, text, x, y, c, s, x0, x1):
+    """Text at scale s drawn only between x0 and x1 (inclusive); unknown characters as '?'."""
+    f = fb.font
+    t = str(text).upper()
+    unknown = f.GLYPHS["?"]
+    for i in range(len(t)):
+        gx = x + i * f.ADVANCE * s
+        if gx > x1 or gx + f.WIDTH * s <= x0:
+            continue
+        g = f.GLYPHS.get(t[i], unknown)
+        for r in range(f.HEIGHT):
+            bits = g[r]
+            for k in range(f.WIDTH):
+                if not bits & (1 << (f.WIDTH - 1 - k)):
+                    continue
+                for dy in range(s):
+                    for dx in range(s):
+                        px = gx + k * s + dx
+                        if x0 <= px <= x1:
+                            fb.set_pixel(px, y + r * s + dy, c)
+
+
+def spotify_layout(fb, sp, has_art):
+    lines = []
     W = fb.width
-    paused = not sp.get("playing")
-    band = COLOR["amber"] if paused else SPOTIFY["green"]
-    fb.fill_rect(0, 0, W, 7, scale(band, 0.25))
-    fb.draw_text("PAUSED ON SPOTIFY" if paused else "NOW PLAYING ON SPOTIFY", 2, 1, band)
-    y = 11
-    title = str(sp.get("title") or "")
-    if title and scaled_width(fb, title, 2) <= W - 4:
-        draw_scaled(fb, title, 2, y, SPOTIFY["title"], 2)
-        y += 14
-    else:
-        for line in wrap_lines(fb, title, W - 4, 2):
-            fb.draw_text(line, 2, y, SPOTIFY["title"])
-            y += 7
-        y += 2
     artists = ", ".join(sp.get("artists") or [])
+    title = sp.get("title")
+    album = sp.get("album")
+    if has_art:
+        X, AW = 52, 74
+        if title:
+            lines.append({"text": str(title), "x": X, "y": 13, "w": AW, "s": 1, "c": SPOTIFY["title"]})
+        if artists:
+            lines.append({"text": artists, "x": X, "y": 23, "w": AW, "s": 1, "c": SPOTIFY["artist"]})
+        if album:
+            lines.append({"text": str(album), "x": X, "y": 31, "w": AW, "s": 1, "c": SPOTIFY["album"]})
+        return {"lines": lines, "barX": X, "barW": AW, "barY": 45, "timeY": 51, "right": X + AW - 1}
+    if title:
+        lines.append({"text": str(title), "x": 2, "y": 11, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
     if artists:
-        fb.draw_text(fb.fit(artists, W - 4), 2, y, SPOTIFY["artist"])
-        y += 7
-    if sp.get("album"):
-        fb.draw_text(fb.fit(sp["album"], W - 4), 2, y, SPOTIFY["album"])
+        lines.append({"text": artists, "x": 2, "y": 25, "w": W - 4, "s": 1, "c": SPOTIFY["artist"]})
+    if album:
+        lines.append({"text": str(album), "x": 2, "y": 32, "w": W - 4, "s": 1, "c": SPOTIFY["album"]})
+    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 3}
+
+
+def _line_width(fb, line):
+    return scaled_width(fb, line["text"], line["s"])
+
+
+def spotify_scrolls(fb, lay, position_ms):
+    """How far each line is scrolled now (a line is redrawn when its number changes)."""
+    return tuple(spotify_scroll(_line_width(fb, l), l["w"], position_ms) for l in lay["lines"])
+
+
+def draw_spotify_line(fb, line, position_ms):
+    fb.fill_rect(line["x"], line["y"], line["w"], 5 * line["s"], BLACK)
+    off = spotify_scroll(_line_width(fb, line), line["w"], position_ms)
+    draw_clipped(fb, line["text"], line["x"] - off, line["y"], line["c"], line["s"], line["x"], line["x"] + line["w"] - 1)
+
+
+def draw_spotify_progress(fb, sp, position_ms, lay):
+    """The bar and the two times; they move in whole seconds."""
+    paused = not sp.get("playing")
+    position_ms = (int(max(0, position_ms or 0)) // 1000) * 1000
+    fb.fill_rect(lay["barX"], lay["barY"], lay["barW"], 3, SPOTIFY["bar"])
+    fb.fill_rect(lay["barX"], lay["timeY"], lay["barW"], 5, BLACK)
     dur = sp.get("durationMs") or 0
     pos = max(0, min(position_ms or 0, dur if dur else float("inf")))
-    fb.fill_rect(2, 50, W - 4, 3, SPOTIFY["bar"])
     if dur > 0:
-        w = js_round((W - 4) * pos / dur)
+        w = js_round(lay["barW"] * pos / dur)
         if w > 0:
-            fb.fill_rect(2, 50, w, 3, scale(SPOTIFY["green"], 0.4) if paused else SPOTIFY["green"])
-        fb.draw_text_right(clock_time(dur), W - 3, 57, SPOTIFY["time"])
-    fb.draw_text(clock_time(pos), 2, 57, SPOTIFY["time"])
+            fb.fill_rect(lay["barX"], lay["barY"], w, 3, scale(SPOTIFY["green"], 0.4) if paused else SPOTIFY["green"])
+        fb.draw_text_right(clock_time(dur), lay["right"], lay["timeY"], SPOTIFY["time"])
+    fb.draw_text(clock_time(pos), lay["barX"], lay["timeY"], SPOTIFY["time"])
+
+
+def draw_art(fb, art, x0, y0):
+    """art: {"size", "palette": [(r, g, b), ...], "index": bytes, one palette index per pixel}."""
+    n = art["size"]
+    pal = art["palette"]
+    idx = art["index"]
+    for y in range(n):
+        row = y * n
+        for x in range(n):
+            i = idx[row + x]
+            fb.set_pixel(x0 + x, y0 + y, pal[i] if i < len(pal) else BLACK)
+
+
+def draw_spotify_band(fb, sp):
+    paused = not sp.get("playing")
+    band = COLOR["amber"] if paused else SPOTIFY["green"]
+    fb.fill_rect(0, 0, fb.width, 7, scale(band, 0.25))
+    fb.draw_text("PAUSED ON SPOTIFY" if paused else "NOW PLAYING ON SPOTIFY", 2, 1, band)
+
+
+def draw_spotify(fb, sp, position_ms, art=None):
+    draw_spotify_band(fb, sp)
+    if art:
+        draw_art(fb, art, 0, 10)
+    lay = spotify_layout(fb, sp, bool(art))
+    for line in lay["lines"]:
+        draw_spotify_line(fb, line, position_ms)
+    draw_spotify_progress(fb, sp, position_ms, lay)

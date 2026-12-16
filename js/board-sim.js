@@ -30,7 +30,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v5";
+  var FIRMWARE = "web-v6";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
@@ -64,7 +64,7 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, timeBase: null, spotify: null };
+      life: null, lifeAt: 0, timeBase: null, spotify: null, art: null, artFailed: null };
     fb.brightness = 1;
   }
 
@@ -92,6 +92,11 @@
   }
 
   /* Spotify state: the song, with the board time at which its position was progressMs (like the board). */
+  /* The cover, if it is the one the song names (downloaded once per album, like the board). */
+  function shownArt() {
+    return state.art && state.spotify && state.spotify.item.art === state.art.id ? state.art : null;
+  }
+
   function spotifyShown() {
     return Boolean(state.spotify && !(state.display && !state.display.on) && state.snapshot && !state.pages.length);
   }
@@ -161,6 +166,13 @@
       state.timeBase = reply && reply.serverTime ? [Date.parse(reply.serverTime), Date.now()] : null;
       var sp = reply && reply.spotify;
       if (sp && sp.item) state.spotify = { item: sp.item, base: Date.now() - Math.max(0, Date.parse(reply.serverTime) - Date.parse(sp.readAt)) };
+      if (state.spotify && state.spotify.item.art && (!state.art || state.art.id !== state.spotify.item.art) && mode === "server") {
+        var wantArt = state.spotify.item.art;
+        if (!state.artFailed || state.artFailed[0] !== wantArt || Date.now() - state.artFailed[1] >= 60000) {
+          ServerSource.fetchArt(wantArt).then(function (a) { state.art = a; state.artFailed = null; },
+            function () { state.art = null; state.artFailed = [wantArt, Date.now()]; });
+        }
+      }
       else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
       else state.spotify = null;
       if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
@@ -222,7 +234,7 @@
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
-    else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Math.floor(Screens.spotifyPosition(state.spotify.item, state.spotify.base, now) / 1000) * 1000);
+    else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Screens.spotifyPosition(state.spotify.item, state.spotify.base, now), shownArt());
     else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
@@ -422,7 +434,10 @@
     ref.clear();
     var snap = state.snapshot;
     if (f.screen === "loading") Screens.drawLoading(ref);
-    else if (f.screen === "spotify" && f.spotify) Screens.drawSpotify(ref, f.spotify[0], f.spotify[1]);
+    else if (f.screen === "spotify" && f.spotify) {
+      if (f.spotify[2] && (!py.art || py.art.id !== f.spotify[2])) { loadPyArt(); return; }  /* cover not here yet */
+      Screens.drawSpotify(ref, f.spotify[0], f.spotify[1], f.spotify[2] ? py.art : null);
+    }
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {
@@ -443,6 +458,14 @@
       var px = Math.floor(first / 3);
       py.lastDiff = diff + " values differ on the " + f.screen + " screen, first at x=" + (px % 128) + " y=" + Math.floor(px / 128);
     }
+  }
+
+  var pyArtBusy = false;
+  function loadPyArt() {
+    if (pyArtBusy) return;
+    pyArtBusy = true;
+    pyGet("/art").then(function (a) { pyArtBusy = false; py.art = a ? ServerSource.decodeArt(a) : null; },
+      function () { pyArtBusy = false; });
   }
 
   function pollFrame() {

@@ -63,6 +63,26 @@ var BoardMirror = (function () {
       return life;
     }
 
+    /* The album cover the song names, downloaded once per album (like the board); none while it loads. */
+    var cover = null, coverBusy = null, coverFailed = null;
+    function coverFor(sp) {
+      if (!sp.art) return null;
+      if (cover && cover.id === sp.art) return cover;
+      if (coverBusy !== sp.art && !(coverFailed && coverFailed[0] === sp.art && Date.now() - coverFailed[1] < 60000)) {
+        var id = coverBusy = sp.art;
+        fetch(opts.base + "/api/art?id=" + encodeURIComponent(id), { cache: "no-store" }).then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          return r.json();
+        }).then(function (a) {
+          var raw = atob(a.pixels), index = new Uint8Array(raw.length);
+          for (var i = 0; i < raw.length; i++) index[i] = raw.charCodeAt(i);
+          cover = { id: a.id, size: a.size, palette: a.palette, index: index };
+          coverBusy = null;
+        }).catch(function () { coverBusy = null; coverFailed = [id, Date.now()]; });
+      }
+      return null;
+    }
+
     function refresh() {
       return fetch(opts.base + "/api/view", { cache: "no-store" }).then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -114,7 +134,7 @@ var BoardMirror = (function () {
           screen = "spotify";
           var sp = view.spotify.item;
           var pos = Screens.spotifyPosition(sp, Date.parse(view.spotify.readAt), Date.now() + clockOffset);
-          Screens.drawSpotify(fb, sp, Math.floor(pos / 1000) * 1000);
+          Screens.drawSpotify(fb, sp, pos, coverFor(sp));
         } else if (!at) {
           screen = "idle";
           if (d.idle === "life" && typeof Life !== "undefined") {

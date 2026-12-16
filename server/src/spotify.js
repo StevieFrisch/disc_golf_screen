@@ -17,6 +17,10 @@
  * on: when the board checks in (every FAST_CHECKIN_SECONDS in that state) or the phone's mirror
  * asks, if the last reading is older than FRESH_MS; and by the every-minute job as a fallback. Overwritten each time, never kept as a history (Spotify's rules). A 429 answer
  * stops all calls until its Retry-After has passed.
+ * Album cover (D1 "spotify_art", the current album only): made once per album by spotify-art.js;
+ * the song sent to the board carries only its id ("art"), the board downloads it from
+ * /api/board/art when that id changes. A cover that could not be made is tried again after
+ * ART_RETRY_MS. Sign out deletes it too.
  * Sign out deletes the tokens and what was playing.
  * A sign-in belongs to the Spotify app it was made with: each one carries a fingerprint of the
  * app's Client ID ("app"). When the owner stores another app's values, the old sign-in ends at
@@ -24,9 +28,11 @@
  * A refused Client ID or secret ("invalid_client") waits CLIENT_RETRY_MS before trying again and
  * the phone says so; the sign-in itself is kept, since a corrected secret makes it work again.
  *
- * Local testing only (needs DEV=1): SPOTIFY_ACCOUNTS_BASE and SPOTIFY_API_BASE point at a fake Spotify.
+ * Local testing only (needs DEV=1): SPOTIFY_ACCOUNTS_BASE, SPOTIFY_API_BASE and SPOTIFY_IMAGE_BASE
+ * (album covers) point at a fake Spotify.
  */
 import { getValue, putValue } from "./store.js";
+import { pickImage, coverId, fetchArt } from "./spotify-art.js";
 
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -37,6 +43,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const STALE_MS = 5 * 60 * 1000;      // what was playing, older than this, is not shown
 const MIN_BACKOFF_MS = 60 * 1000;
 const CLIENT_RETRY_MS = 10 * 60 * 1000;
+const ART_RETRY_MS = 10 * 60 * 1000;
 /* How often the board checks in while it shows Spotify, and how old a reading may be before a check-in asks Spotify again. */
 export const FAST_CHECKIN_SECONDS = 5;
 export const FRESH_MS = 4000;
@@ -53,6 +60,7 @@ async function endSignIn(env, auth, now, why) {
   await putValue(env, "spotify_auth", ended);
   await putValue(env, "spotify_now", null);
   await putValue(env, "spotify_backoff", null);
+  await putValue(env, "spotify_art", null);
   return ended;
 }
 
@@ -161,6 +169,7 @@ export async function signOut(env) {
   await putValue(env, "spotify_now", null);
   await putValue(env, "spotify_signin", null);
   await putValue(env, "spotify_backoff", null);
+  await putValue(env, "spotify_art", null);
 }
 
 /* A working access token, renewed when it is about to run out; null when signed out or the sign-in ended. */
@@ -221,6 +230,8 @@ export function mapPlaying(body) {
     durationMs: Number(item.duration_ms) || 0,
     /* Spotify asks for a link back to the content: the phone shows it ("Open in Spotify"). */
     url: spotifyUrl(item.external_urls && item.external_urls.spotify),
+    /* The cover to download (Spotify's image host only); never sent to the board or the phone. */
+    cover: pickImage(episode ? (item.images || (item.show && item.show.images)) : item.album && item.album.images),
     progressMs: Math.max(0, Number(body.progress_ms) || 0),
     playing: Boolean(body.is_playing)
   };
@@ -253,6 +264,10 @@ export async function poll(env, now = Date.now()) {
       let body = null;
       try { body = await res.json(); } catch (e) { /* empty */ }
       saved = { at: now, item: mapPlaying(body) };
+      if (saved.item && saved.item.cover) {
+        saved.item.coverId = await coverId(saved.item.cover);
+        await ensureArt(env, saved.item.cover, saved.item.coverId, now);
+      }
     } else {
       throw new Error("Spotify currently-playing returned HTTP " + res.status);
     }
@@ -275,9 +290,31 @@ export function forFont(text) {
     .replace(/\s+/g, " ").trim();
 }
 
-function itemForBoard(item) {
-  const { url, ...rest } = item;  // the board cannot open links
-  return { ...rest, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
+/* Make the board's cover for this album, unless it is already made (or failed a moment ago). */
+async function ensureArt(env, url, id, now) {
+  const stored = await getValue(env, "spotify_art");
+  if (stored && stored.id === id && (!stored.failed || now - stored.at < ART_RETRY_MS)) return;
+  try {
+    const imageBase = env.DEV === "1" && env.SPOTIFY_IMAGE_BASE ? env.SPOTIFY_IMAGE_BASE : null;
+    await putValue(env, "spotify_art", { id, at: now, ...(await fetchArt(url, undefined, imageBase)) });
+  } catch (err) {
+    console.warn("spotify cover failed:", err.message);
+    await putValue(env, "spotify_art", { id, at: now, failed: true });
+  }
+}
+
+/* The board's cover by id, or null (another album now, or it could not be made). */
+export async function art(env, id) {
+  const stored = await getValue(env, "spotify_art");
+  if (!stored || stored.failed || !id || stored.id !== id) return null;
+  return { id: stored.id, size: stored.size, palette: stored.palette, pixels: stored.pixels };
+}
+
+function itemForBoard(item, cover) {
+  const { url, cover: coverUrl, coverId: id, ...rest } = item;  // the board cannot open links
+  const out = { ...rest, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
+  if (cover && id && cover.id === id && !cover.failed) out.art = id;
+  return out;
 }
 
 /* Ask Spotify only if the saved reading is older than olderThan ms (several askers, one read). */
@@ -293,11 +330,12 @@ export async function signedIn(env, now = Date.now()) {
 }
 
 /* What goes to the board: the song (or null), with when it was read, so the board can move the progress bar. */
-export async function forBoard(env, now = Date.now()) {
+export async function forBoard(env, now = Date.now(), withCover = true) {
   const saved = await getValue(env, "spotify_now");
   if (!saved || !saved.item || now - saved.at > STALE_MS) return { item: null, readAt: saved ? new Date(saved.at).toISOString() : null };
+  const cover = withCover ? await getValue(env, "spotify_art") : null;
   /* Never later than the reply's own time (the board subtracts the two). */
-  return { item: itemForBoard(saved.item), readAt: new Date(Math.min(saved.at, now)).toISOString() };
+  return { item: itemForBoard(saved.item, cover), readAt: new Date(Math.min(saved.at, now)).toISOString() };
 }
 
 /* For the phone page: never a token. */
@@ -321,6 +359,13 @@ export async function status(env, now = Date.now()) {
   }
   /* What is playing, as Spotify wrote it (the phone shows the whole text), while it is fresh. */
   const saved = out.signedIn ? await getValue(env, "spotify_now") : null;
-  if (saved && now - saved.at <= STALE_MS) out.now = { item: saved.item, readAt: new Date(saved.at).toISOString() };
+  if (saved && saved.item && now - saved.at <= STALE_MS) {
+    const { cover, coverId: id, ...item } = saved.item;  // the phone gets the cover through /api/art, like the board
+    const made = id ? await getValue(env, "spotify_art") : null;
+    if (made && made.id === id && !made.failed) item.art = id;
+    out.now = { item, readAt: new Date(saved.at).toISOString() };
+  } else if (saved && now - saved.at <= STALE_MS) {
+    out.now = { item: null, readAt: new Date(saved.at).toISOString() };
+  }
   return out;
 }

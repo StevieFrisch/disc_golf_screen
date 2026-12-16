@@ -24,7 +24,8 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v5"
+FIRMWARE = "py-v6"
+ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
 LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
@@ -35,7 +36,7 @@ RESTART_AFTER_FAILURES = 5
 
 
 class Board:
-    def __init__(self, fb, checkin, restart=None, checkin_ms=CHECKIN_MS, rssi=None):
+    def __init__(self, fb, checkin, restart=None, checkin_ms=CHECKIN_MS, rssi=None, fetch_art=None):
         """
         fb: pixels.Framebuffer. checkin: callable(rssi, report) returning the server's reply or
         raising; report is {"page": key, "age": ms} for the page on screen, or None.
@@ -44,6 +45,8 @@ class Board:
         """
         self.fb = fb
         self.checkin = checkin
+        # Downloads an album cover by id (checkin.Checkin.fetch_art); without it, no covers.
+        self.fetch_art = fetch_art or getattr(checkin, "fetch_art", None)
         self.restart_hook = restart
         self.checkin_ms = checkin_ms
         self.checkin_every = checkin_ms  # faster while showing Spotify (the server's display.checkinSeconds)
@@ -73,6 +76,10 @@ class Board:
         self.fb.brightness = 1
         self._drawn = None
         self.spotify = None     # (song, board ms when its position was progressMs) in the Spotify state
+        self.art = None         # the album cover ({"id", "size", "palette", "index"}), downloaded once per album
+        self.art_failed = None  # (id, ms, why) of a cover that could not be downloaded
+        self._spotify_lay = None  # (key, layout) of the Spotify screen
+        self._spotify_pos = 0     # song position for the screen being drawn
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
@@ -124,7 +131,38 @@ class Board:
         self.last_error = None
         self.last_ok_at = now
         self.apply(reply, now)
+        self.update_art(now)
         return True
+
+    def update_art(self, now):
+        """Download the album cover when the song names a different one (Spotify state)."""
+        want = self.spotify[0].get("art") if self.spotify else None
+        if not want:
+            return
+        if self.art and self.art["id"] == want:
+            return
+        if self.art_failed and self.art_failed[0] == want and now - self.art_failed[1] < ART_RETRY_MS:
+            return
+        if not self.fetch_art:
+            return
+        try:
+            self.art = self.fetch_art(want)
+            self.art_failed = None
+        except Exception as err:  # noqa: BLE001 - no cover: the screen without one
+            self.art = None
+            self.art_failed = (want, now, str(err) or type(err).__name__)
+
+    def shown_art(self):
+        if self.art and self.spotify and self.spotify[0].get("art") == self.art["id"]:
+            return self.art
+        return None
+
+    def spotify_layout(self, sp, art):
+        key = (sp.get("title"), tuple(sp.get("artists") or ()), sp.get("album"), bool(sp.get("playing")),
+               sp.get("durationMs"), art["id"] if art else None)
+        if not self._spotify_lay or self._spotify_lay[0] != key:
+            self._spotify_lay = (key, screens.spotify_layout(self.fb, sp, bool(art)))
+        return self._spotify_lay
 
     def apply(self, reply, now):
         current = self.pages[self.page_index] if self.pages else None
@@ -232,10 +270,13 @@ class Board:
         if not self.snapshot:
             return ("loading",)
         if self.spotify_shown():
-            # Redrawn once a second: the time shows whole seconds and the bar moves at most a pixel or two.
+            # Changes when the song, the second or a scrolling line changes (draw() redraws only those parts).
+            sp = self.spotify[0]
             t = now if now is not None else self.spotify[1]
-            pos = screens.spotify_position(self.spotify[0], self.spotify[1], t)
-            return ("spotify", self.data_version, pos // 1000, self.fb.brightness)
+            pos = screens.spotify_position(sp, self.spotify[1], t)
+            key, lay = self.spotify_layout(sp, self.shown_art())
+            self._spotify_pos = pos
+            return ("spotify", key, pos // 1000, screens.spotify_scrolls(self.fb, lay, pos), self.fb.brightness)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -259,13 +300,29 @@ class Board:
             if clock:
                 self.last_draw_ms = clock() - started
             return True
+        if kind == "spotify":
+            before = self._drawn
+            sp, pos = self.spotify[0], self._spotify_pos
+            lay = self._spotify_lay[1]
+            if before and before[0] == "spotify" and before[1] == want[1] and before[4] == want[4]:
+                # Same song, cover and brightness: only the lines that scrolled, and the bar and times once a second.
+                for i, line in enumerate(lay["lines"]):
+                    if before[3][i] != want[3][i]:
+                        screens.draw_spotify_line(fb, line, pos)
+                if before[2] != want[2]:
+                    screens.draw_spotify_progress(fb, sp, pos, lay)
+            else:
+                fb.clear()
+                screens.draw_spotify(fb, sp, pos, self.shown_art())
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
         fb.clear()
         if kind == "loading":
             screens.draw_loading(fb)
         elif kind == "idle":
             screens.draw_idle(fb, self.snapshot, self.frame)
-        elif kind == "spotify":
-            screens.draw_spotify(fb, self.spotify[0], want[2] * 1000)
         elif kind == "page":
             screens.draw_page(fb, self.pages[self.page_index], self.page_index, len(self.pages))
         self._drawn = want
@@ -291,6 +348,8 @@ class Board:
             "lastCheckinMs": self.last_checkin_ms,
             "nextCheckinInMs": None if self.next_checkin_at is None else max(0, self.next_checkin_at - now),
             "checkinEveryMs": self.checkin_every,
+            "cover": self.art["id"] if self.art else None,
+            "coverProblem": self.art_failed[2] if self.art_failed else None,
             "lastDrawMs": self.last_draw_ms,
             "askedLayout": self.asked_layout,
             "layout": self.layout(),

@@ -76,7 +76,10 @@ def main():
 
     for case in js["spotify"]:
         fb = fresh()
-        screens.draw_spotify(fb, case["sp"], case["pos"])
+        art = case["art"]
+        if art:
+            art = {"size": art["size"], "palette": [tuple(c) for c in art["palette"]], "index": bytes(art["index"])}
+        screens.draw_spotify(fb, case["sp"], case["pos"], art)
         screens_checked += 1
         if hexof(fb) != case["pixels"]:
             failures += 1
@@ -86,7 +89,12 @@ def main():
         if got != c["want"]:
             failures += 1
             print("FAIL  spotify position: browser %r, Python %r" % (c["want"], got))
-    print("%s  %-36s %d screens, %d positions" % ("PASS" if not failures else "FAIL", "spotify now playing", len(js["spotify"]), len(js["positions"])))
+    for c in js["scrolls"]:
+        got = screens.spotify_scroll(c["tw"], c["aw"], c["p"])
+        if got != c["want"]:
+            failures += 1
+            print("FAIL  spotify scroll %r: browser %r, Python %r" % (c, c["want"], got))
+    print("%s  %-36s %d screens, %d positions, %d scrolls" % ("PASS" if not failures else "FAIL", "spotify now playing", len(js["spotify"]), len(js["positions"]), len(js["scrolls"])))
 
     for case in js["cases"]:
         problems = []

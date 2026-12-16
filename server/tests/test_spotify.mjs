@@ -6,6 +6,12 @@
  * Run from the repo root:  node server/tests/test_spotify.mjs
  */
 import * as spotify from "../src/spotify.js";
+import * as art from "../src/spotify-art.js";
+import { readFileSync } from "fs";
+
+const FIXTURES = new URL("./fixtures/", import.meta.url);
+const jpeg = (name) => new Uint8Array(readFileSync(new URL(name, FIXTURES)));
+const COVERS = { "/image/cov64": jpeg("cover-64.jpg"), "/image/noisy": jpeg("cover-noisy-64.jpg"), "/image/wide": jpeg("cover-wide.jpg"), "/image/broken": new Uint8Array([1, 2, 3, 4]) };
 
 let failures = 0;
 let count = 0;
@@ -57,7 +63,11 @@ function fakeSpotify(opts = {}) {
   const fake = async (url, init = {}) => {
     const u = new URL(url);
     const headers = init.headers || {};
-    log.push({ path: u.pathname, query: Object.fromEntries(u.searchParams), method: init.method || "GET", headers, body: init.body || "" });
+    log.push({ host: u.hostname, path: u.pathname, query: Object.fromEntries(u.searchParams), method: init.method || "GET", headers, body: init.body || "" });
+    if (u.hostname === "i.scdn.co") {
+      const bytes = COVERS[u.pathname];
+      return bytes ? new Response(bytes, { status: 200, headers: { "content-type": "image/jpeg" } }) : new Response("", { status: 404 });
+    }
     if (u.pathname === "/api/token") {
       if (headers.authorization !== "Basic " + btoa("cid:csecret")) return new Response(JSON.stringify({ error: "invalid_client" }), { status: 400 });
       const f = new URLSearchParams(init.body);
@@ -155,9 +165,9 @@ await check("what is playing: a song, only what the screen shows", async () => {
   await signIn(env, fake);
   const got = await spotify.poll(env, T0 + 60000);
   eq(got.item, { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair", durationMs: 251000,
-    url: "https://open.spotify.com/track/abc123", progressMs: 61000, playing: true });
+    url: "https://open.spotify.com/track/abc123", cover: null, progressMs: 61000, playing: true });
   const board = await spotify.forBoard(env, T0 + 70000);
-  const { url, ...forBoard } = got.item;
+  const { url, cover, ...forBoard } = got.item;
   eq(board, { item: forBoard, readAt: new Date(T0 + 60000).toISOString() }, "the board gets no link");
   if (/popularity|images|scdn/.test(JSON.stringify([...env.DB.rows.values()]))) throw new Error("kept more than the screen needs");
 });
@@ -167,7 +177,7 @@ await check("what is playing: a podcast, paused; nothing playing", async () => {
   const fake = (globalThis.fetch = fakeSpotify());
   await signIn(env, fake);
   fake.state.playing = EPISODE;
-  eq((await spotify.poll(env, T0 + 60000)).item, { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 1800000, url: null, progressMs: 5000, playing: false });
+  eq((await spotify.poll(env, T0 + 60000)).item, { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 1800000, url: null, cover: null, progressMs: 5000, playing: false });
   fake.state.playing = null;
   eq((await spotify.poll(env, T0 + 120000)).item, null);
   eq((await spotify.forBoard(env, T0 + 130000)).item, null);
@@ -364,6 +374,99 @@ await check("the board never gets a reading time later than the reply's", async 
   await signIn(env, fake);
   await spotify.poll(env, T0 + 60050);
   eq((await spotify.forBoard(env, T0 + 60000)).readAt, new Date(T0 + 60000).toISOString());
+});
+
+/* ---------- album cover ---------- */
+
+const withCover = (path, sizes = [640, 300, 64]) => ({ ...SONG, item: { ...SONG.item,
+  album: { name: "Songs from the Big Chair", images: sizes.map((n, i) => ({ url: "https://i.scdn.co" + (i === sizes.length - 1 ? path : path + "big" + n), width: n, height: n })) } } });
+const coverLoads = (fake) => fake.log.filter((x) => x.host === "i.scdn.co").map((x) => x.path);
+
+await check("cover: 48 x 48, at most 200 colors, panel colors only, the same every time", async () => {
+  for (const name of ["cover-64.jpg", "cover-noisy-64.jpg"]) {
+    const a = art.makeArt(jpeg(name)), b = art.makeArt(jpeg(name));
+    eq(JSON.stringify(a) === JSON.stringify(b), true, "same twice");
+    const index = Uint8Array.from(atob(a.pixels), (c) => c.charCodeAt(0));
+    eq([a.size, index.length], [48, 2304]);
+    if (a.palette.length > 200 || a.palette.length < 2) throw new Error("palette " + a.palette.length);
+    for (const c of a.palette) for (const v of c) if (art.cut5(v) !== v) throw new Error("not a panel color: " + c);
+    for (const i of index) if (i >= a.palette.length) throw new Error("index past the palette");
+  }
+  eq(art.makeArt(jpeg("cover-noisy-64.jpg")).palette.length, 200, "many colors merged to 200");
+});
+
+await check("cover: a picture that is not square is fitted inside, never cropped", async () => {
+  const a = art.makeArt(jpeg("cover-wide.jpg"));
+  const index = Uint8Array.from(atob(a.pixels), (c) => c.charCodeAt(0));
+  const rgb = (x, y) => a.palette[index[y * 48 + x]];
+  eq([rgb(0, 0), rgb(47, 11), rgb(0, 36)], [[0, 0, 0], [0, 0, 0], [0, 0, 0]], "black above and below");
+  if (rgb(0, 12).join() === "0,0,0" || rgb(47, 35).join() === "0,0,0") throw new Error("the picture's own corners are missing");
+});
+
+await check("cover: picks the smallest size of at least 48 pixels, only from Spotify's image host", async () => {
+  const im = (u, n) => ({ url: "https://i.scdn.co/image/" + u, width: n, height: n });
+  eq(art.pickImage([im("a", 640), im("b", 300), im("c", 64)]), "https://i.scdn.co/image/c");
+  eq(art.pickImage([im("a", 640), im("b", 32)]), "https://i.scdn.co/image/a");
+  eq(art.pickImage([im("a", 40), im("b", 32)]), "https://i.scdn.co/image/a", "all small: the biggest");
+  eq(art.pickImage([{ url: "https://evil.example/image/x", width: 64, height: 64 }, { url: "http://i.scdn.co/image/y", width: 64, height: 64 }]), null);
+  eq(art.pickImage(undefined), null);
+});
+
+await check("cover: made once per album, named to the board by a short id, never by its address", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = withCover("/image/cov64");
+  await spotify.poll(env, T0 + 60000);
+  await spotify.poll(env, T0 + 65000);
+  await spotify.poll(env, T0 + 70000);
+  eq(coverLoads(fake), ["/image/cov64"], "downloaded once, the 64 px one");
+  const board = (await spotify.forBoard(env, T0 + 70000)).item;
+  if (!/^[0-9a-f]{12}$/.test(board.art)) throw new Error("art id " + board.art);
+  if (JSON.stringify(board).includes("scdn")) throw new Error("cover address sent to the board");
+  const made = await spotify.art(env, board.art);
+  eq([made.size, made.id], [48, board.art]);
+  eq(await spotify.art(env, "someotherid0"), null, "only the current cover");
+  eq((await spotify.forBoard(env, T0 + 70000, false)).item.art, undefined, "Show cover off");
+  const phone = (await spotify.status(env, T0 + 70000)).now.item;
+  eq([phone.art, phone.cover, phone.coverId], [board.art, undefined, undefined]);
+  fake.state.playing = withCover("/image/noisy");
+  await spotify.poll(env, T0 + 75000);
+  eq(coverLoads(fake), ["/image/cov64", "/image/noisy"], "next album");
+  const next = (await spotify.forBoard(env, T0 + 75000)).item.art;
+  if (next === board.art) throw new Error("same id for another album");
+  eq(await spotify.art(env, board.art), null, "the old cover is gone");
+});
+
+await check("cover: a broken or missing picture gives no cover, tried again after 10 minutes", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = withCover("/image/broken");
+  await spotify.poll(env, T0 + 60000);
+  eq((await spotify.forBoard(env, T0 + 60000)).item.art, undefined);
+  await spotify.poll(env, T0 + 65000);
+  eq(coverLoads(fake).length, 1, "not again at once");
+  await spotify.poll(env, T0 + 60000 + 600001);
+  eq(coverLoads(fake).length, 2, "again after 10 minutes");
+  fake.state.playing = withCover("/image/missing");
+  await spotify.poll(env, T0 + 60000 + 700000);
+  eq((await spotify.forBoard(env, T0 + 60000 + 700000)).item.art, undefined, "404");
+  fake.state.playing = withCover("/image/cov64", [30]);  // only a tiny one: still used
+  await spotify.poll(env, T0 + 60000 + 800000);
+  if (!(await spotify.forBoard(env, T0 + 60000 + 800000)).item.art) throw new Error("small cover not used");
+});
+
+await check("cover: sign out and the end of a sign-in delete it", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = withCover("/image/cov64");
+  await spotify.poll(env, T0 + 60000);
+  const id = (await spotify.forBoard(env, T0 + 60000)).item.art;
+  await spotify.signOut(env);
+  eq(await spotify.art(env, id), null);
+  eq(env.DB.rows.get("spotify_art"), "null");
 });
 
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));

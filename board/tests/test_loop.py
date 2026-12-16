@@ -3,6 +3,7 @@ Tests the board's main loop (board/lib/board_app.py) and check-in (board/lib/che
 with a fake clock and a fake server, so minutes of board time run in a moment.
 Each test is one rule from board-sim.html. Run from the repo root:  python3 board/tests/test_loop.py
 """
+import binascii
 import json
 import os
 import sys
@@ -49,6 +50,7 @@ class FakeServer:
 
     def __init__(self):
         self.answer = (200, reply([player(1, 1)]))
+        self.art_answer = (404, {"error": "not found"})  # GET /api/board/art
         self.down = False
         self.requests = []
         self.responses = []
@@ -57,7 +59,7 @@ class FakeServer:
         self.requests.append((url, headers, timeout))
         if self.down:
             raise OSError("network down")
-        status, body = self.answer
+        status, body = self.art_answer if "/api/board/art?" in url else self.answer
         r = FakeResponse(status, body if isinstance(body, str) else json.dumps(body))
         self.responses.append(r)
         return r
@@ -469,6 +471,107 @@ def failed_fast_check_in_waits_the_normal_minute():
     got = times_of_requests(b, s, 100, 70100)
     assert got == [5000, 65000], got  # no hammering (and no quick restart) while the network is down
     assert b.screen(70000)[0] == "spotify"  # keeps the last song
+
+
+def make_cover(seed):
+    palette = [[(i * 37 + seed) % 256, (i * 91) % 256, (i * 53 + 40) % 256] for i in range(150)]
+    index = bytes(((y * 3 + (x >> 3) + seed) % 150) for y in range(48) for x in range(48))
+    return {"size": 48, "palette": palette, "pixels": binascii.b2a_base64(index).decode().strip()}
+
+
+def cover_for_drawing(c, art_id):
+    return {"id": art_id, "size": 48, "palette": [tuple(x) for x in c["palette"]], "index": binascii.a2b_base64(c["pixels"])}
+
+
+LONG = dict(SONG, title="Everybody Wants to Rule the World", artists=["Tears for Fears", "Someone Else"],
+            album="Songs from the Big Chair (Super Deluxe Edition)", progressMs=0)
+
+
+def art_requests(s):
+    return [r[0] for r in s.requests if "/api/board/art?" in r[0]]
+
+
+@test
+def spotify_cover_downloaded_once_per_album_and_drawn():
+    b, s = make()
+    c1 = make_cover(1)
+    s.art_answer = (200, c1)
+    s.answer = (200, spotify_reply(dict(SONG, art="aaa111"), checkinSeconds=5))
+    run(b, 0, 15100)
+    assert len(art_requests(s)) == 1, art_requests(s)
+    assert art_requests(s)[0].endswith("/api/board/art?id=aaa111")
+    want = pixels.Framebuffer(128, 64)
+    screens.draw_spotify(want, SONG, b._spotify_pos, cover_for_drawing(c1, "aaa111"))
+    assert b.fb.canvas.pixels == want.canvas.pixels
+    s.art_answer = (200, make_cover(2))
+    s.answer = (200, spotify_reply(dict(SONG, art="bbb222"), checkinSeconds=5))
+    run(b, 15100, 25100)
+    assert len(art_requests(s)) == 2 and art_requests(s)[1].endswith("id=bbb222"), art_requests(s)
+
+
+@test
+def spotify_cover_works_when_the_check_in_is_wrapped():
+    """On the S3 (lib/app.py) and the laptop runner the check-in is a wrapper function: the cover
+    download is passed on its own."""
+    server = FakeServer()
+    fb = pixels.Framebuffer(128, 64)
+    ask = checkin.Checkin(server, "http://server.test/", "secret-token", board_app.FIRMWARE)
+    b = board_app.Board(fb, lambda rssi, report=None: ask(rssi, report), rssi=lambda: -61, fetch_art=ask.fetch_art)
+    server.art_answer = (200, make_cover(1))
+    server.answer = (200, spotify_reply(dict(SONG, art="aaa111"), checkinSeconds=5))
+    run(b, 0, 100)
+    assert b.shown_art() is not None and b.status(100)["cover"] == "aaa111"
+
+
+@test
+def spotify_cover_off_or_missing_draws_the_screen_without_one():
+    b, s = make()
+    s.art_answer = (200, make_cover(1))
+    s.answer = (200, spotify_reply(dict(SONG), checkinSeconds=5))  # no "art": cover switched off or none
+    run(b, 0, 6100)
+    assert art_requests(s) == []
+    assert b.fb.canvas.pixels == spotify_screen(SONG, b._spotify_pos)
+
+
+@test
+def spotify_cover_failing_is_tried_again_after_a_minute():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, art="aaa111"), checkinSeconds=5))
+    run(b, 0, 30100)
+    assert len(art_requests(s)) == 1
+    assert b.fb.canvas.pixels == spotify_screen(dict(SONG, art="aaa111"), b._spotify_pos)  # without a cover meanwhile
+    s.art_answer = (200, make_cover(1))
+    run(b, 30100, 65100)
+    assert len(art_requests(s)) == 2, art_requests(s)
+    assert b.shown_art() is not None
+    s.art_answer = (200, {"size": 48, "palette": [], "pixels": "AAAA"})  # wrong size: refused
+    s.answer = (200, spotify_reply(dict(SONG, art="ccc333"), checkinSeconds=5))
+    run(b, 65100, 70100)
+    assert b.shown_art() is None
+
+
+@test
+def spotify_partial_redraws_match_a_full_drawing():
+    b, s = make()
+    c1 = make_cover(3)
+    s.art_answer = (200, c1)
+    for with_cover in (True, False):
+        item = dict(LONG, art="aaa111") if with_cover else dict(LONG)
+        s.answer = (200, spotify_reply(item, checkinSeconds=60))
+        b2, s2 = make()
+        s2.art_answer = s.art_answer
+        s2.answer = s.answer
+        t, checked, partial = 0, 0, 0
+        while t < 14000:
+            before = b2._drawn
+            if b2.step(t) and before and before[0] == "spotify" and before[1] == b2._drawn[1]:
+                partial += 1
+                want = pixels.Framebuffer(128, 64)
+                screens.draw_spotify(want, item, b2._spotify_pos, b2.shown_art())
+                assert b2.fb.canvas.pixels == want.canvas.pixels, (with_cover, t)
+                checked += 1
+            t += board_app.FRAME_MS
+        assert partial > 40, partial  # lines scrolled many times without a full redraw
 
 
 @test

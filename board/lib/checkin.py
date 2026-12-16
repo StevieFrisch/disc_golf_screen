@@ -11,10 +11,13 @@ urllib gets "403, error code 1010"), so the board never depends on what its libr
 
 Cloud updates: `extra` (optional) returns more query values for each check-in (the release
 running and any update report, from the starter's updater), and fetch_file() downloads one file
-of a release: GET <server>/api/board/file?v=<n>&name=<file>, same token.
+of a release: GET <server>/api/board/file?v=<n>&name=<file>, same token. fetch_art() downloads
+the album cover a Spotify reply names: GET <server>/api/board/art?id=<id>, same token.
 
 Never print or log the token.
 """
+
+import binascii
 
 TIMEOUT_S = 15
 
@@ -57,6 +60,33 @@ class Checkin:
             if res.status_code != 200:
                 raise CheckinError("Download of %s returned an error (%d)" % (name, res.status_code))
             return res.content
+        finally:
+            try:
+                res.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def fetch_art(self, art_id):
+        """The album cover the reply named: {"id", "size", "palette": [(r, g, b)], "index": bytes}. Raises CheckinError."""
+        url = self.base + "/api/board/art?id=" + _quote(art_id)
+        try:
+            res = self.session.get(url, headers=self._headers(), timeout=TIMEOUT_S)
+        except Exception as err:  # noqa: BLE001
+            raise CheckinError("Could not download the cover: " + (str(err) or type(err).__name__))
+        try:
+            if res.status_code != 200:
+                raise CheckinError("Cover download returned an error (%d)" % res.status_code)
+            body = res.json()
+            size = int(body["size"])
+            index = binascii.a2b_base64(body["pixels"])
+            if size <= 0 or size > 64 or len(index) != size * size:
+                raise CheckinError("Cover has the wrong size")
+            palette = [tuple(int(v) for v in c[:3]) for c in body["palette"][:255]]
+            return {"id": art_id, "size": size, "palette": palette, "index": index}
+        except CheckinError:
+            raise
+        except Exception as err:  # noqa: BLE001
+            raise CheckinError("Cover was not readable: " + (str(err) or type(err).__name__))
         finally:
             try:
                 res.close()

@@ -201,7 +201,7 @@ def main(up):
         microcontroller.reset()
 
 
-    app = Board(fb, checkin, restart=restart, rssi=rssi)
+    app = Board(fb, checkin, restart=restart, rssi=rssi, fetch_art=ask_server.fetch_art)
 
     # ---------- main loop: 10 frames a second ----------
 

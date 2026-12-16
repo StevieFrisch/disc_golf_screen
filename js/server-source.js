@@ -72,6 +72,24 @@ var ServerSource = (function () {
     });
   }
 
+  /* The album cover a Spotify reply names (GET /api/board/art), as { id, size, palette, index }. */
+  function fetchArt(id) {
+    return fetch(base() + "/api/board/art?id=" + encodeURIComponent(id), {
+      headers: { Authorization: "Bearer " + config.token },
+      cache: "no-store"
+    }).then(function (res) {
+      if (!res.ok) throw new Error("Cover download returned an error (" + res.status + ").");
+      return res.json();
+    }).then(decodeArt);
+  }
+
+  function decodeArt(a) {
+    var raw = atob(a.pixels), index = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) index[i] = raw.charCodeAt(i);
+    if (!(a.size > 0 && a.size <= 64) || index.length !== a.size * a.size) throw new Error("Cover has the wrong size.");
+    return { id: a.id, size: a.size, palette: a.palette, index: index };
+  }
+
   function configure(next) {
     if (typeof next.url === "string") config.url = next.url.trim() || "http://127.0.0.1:8787";
     if (typeof next.token === "string") config.token = next.token.trim();
@@ -84,6 +102,8 @@ var ServerSource = (function () {
     setScenario: function (id) { return post("/dev/scenario?id=" + encodeURIComponent(id)); },
     configure: configure,
     config: function () { return { url: config.url, token: config.token, tick: config.tick }; },
-    lastReply: function () { return last; }
+    lastReply: function () { return last; },
+    fetchArt: fetchArt,
+    decodeArt: decodeArt
   };
 })();

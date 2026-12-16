@@ -250,6 +250,59 @@ check-ins and Spotify reads a day while Spotify shows; nothing changes in the ot
 laptop board new songs showed after 0.5 to 3.9 s. On hardware day: check that 5 s check-ins do
 not make the screen stutter; if they do, set `FAST_CHECKIN_SECONDS` to 10 in `server/src/spotify.js`.
 
+### Album cover (planned and built 2026-12-16)
+
+The owner asked for the album cover on the left of the song title. Sketch: `spotify-art-sketches.png`
+(a made-up cover): A. 48 x 48 cover under the full-width "NOW PLAYING ON SPOTIFY" band, text on
+the right (19 letters a line), bar and time on the right. B. the cover fills the left panel
+(64 x 64), everything else on the right panel (15 letters a line, "NOW PLAYING" / "ON SPOTIFY" on
+two lines). C. 32 x 32 cover next to the title, bar and time full width as now.
+
+How the picture gets to the board (recommended):
+1. Spotify's reply lists the cover in several sizes (read the sizes at run time; usually 640, 300
+   and 64 px JPEG, to confirm on the first real read). The server fetches the smallest one that is
+   at least the size on the board, once per album.
+2. The server decodes the JPEG (plain JavaScript; needs a JPEG decoder file in `server/src`, see
+   below), shrinks it to the board size by averaging, cuts colors to the panel's 5 bits and to at
+   most 200 colors (the board's 256-color palette also holds the text colors), always the same
+   way, so the board and the mirror get identical pixels.
+3. The result (a palette plus one byte per pixel: about 2.9 KB at 48 x 48, 4.7 KB at 64 x 64) is
+   kept in D1 for the current album only (Spotify allows temporary copies, no history) and served
+   at `/api/board/art?id=` (board token) and to the mirror. The song in the board's reply carries
+   only `art` (a short id); the board downloads the cover only when that id changes.
+4. Board (version 6): draws the cover once per album and after that redraws only the text, bar and
+   time once a second (drawing 2,300 to 4,100 pixels every second may be too slow in Python on the
+   S3). No cover (some podcasts, a failed download): today's text-only screen.
+5. Tests: the pixel test compares browser and Python drawing with covers; server tests for the
+   decoding, shrinking and color steps on fixed test images; check on the laptop board, then the
+   S3's drawing time on hardware day.
+
+Other ways looked at: the board decoding the JPEG itself (`jpegio` exists for the Matrix Portal S3)
+would need it to download pictures (it only talks to the owner's server, which would have to pass
+them on), shrinks only by halves (64, 32), draws outside the board's palette, and the mirror could
+not match it pixel for pixel. Cloudflare's own image resizing is free up to 5,000 new pictures a
+month, but it returns compressed images (AVIF, WebP, JPEG), not pixels, so a decoder is needed
+anyway.
+
+Owner's choices (2026-12-16): layout A (48 x 48 cover under the full-width band), and a small,
+widely used open-source JPEG decoder copied into `server/src` as one file (its license kept with
+it; nothing to install).
+
+Built (2026-12-16), with two more owner's requests: a "Show the album cover" switch on the Spotify
+tab (`settings.spotifyCover`, on by default; off sends no cover, the board shows the text screen),
+and text too long for its space scrolls instead of being cut: still for 2 s, one pixel every
+100 ms until its end shows, still for 2 s, back to the start, timed by the song's position so the
+board and the mirror scroll alike and paused text stands still. Without a cover the title is now
+always 2x (scrolling when long) instead of two lines at 1x. Board version 6 redraws only the parts
+that change (a scrolled line, the bar and times once a second); the cover is drawn once per album.
+Still to check on hardware day: drawing time on the S3 (the cover is 2,304 pixels; a scrolled line
+about 380).
+
+Still open:
+- Spotify's rules allow resizing a cover but not cropping or changing it; shrinking to a few dozen
+  pixels and 5-bit color is not mentioned. Spotify answered quickly about the text attribution;
+  the owner may want to ask the same about the cover.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

@@ -72,6 +72,7 @@ export function defaultSettings(roster) {
     state: "golf",
     idleScreen: "basket",
     lifeColor: "red",
+    spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -149,6 +150,7 @@ export function cleanSettings(input, current) {
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
+  if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);

@@ -550,8 +550,12 @@
             <label for="sp-on"><span>Show Spotify on the board</span><span class="sub" id="sp-on-sub">Instead of disc golf. Also on the Board tab.</span></label>
             <input type="checkbox" id="sp-on">
           </div>
+          <div class="cell">
+            <label for="sp-cover"><span>Show the album cover</span><span class="sub">On the left of the song, 48 by 48 pixels.</span></label>
+            <input type="checkbox" id="sp-cover">
+          </div>
         </div>
-        <p class="foot">The board shows the song, artist, album and how far along it is, with "Now playing on Spotify" on top. When nothing plays, it shows the idle screen. Switching it off goes back to disc golf.</p>
+        <p class="foot">The board shows the song, artist, album and how far along it is, with "Now playing on Spotify" on top. Text too long for the screen scrolls. When nothing plays, it shows the idle screen. Switching it off goes back to disc golf.</p>
       </section>
 
       <section aria-labelledby="sp-now-title">
@@ -1516,6 +1520,7 @@
         }
         $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14) || sp.waitingWhy === "client"));
         $("sp-on").checked = onBoard;
+        $("sp-cover").checked = data.settings.spotifyCover !== false;
         $("sp-on").disabled = !onBoard && !sp.signedIn;
         $("sp-on-sub").textContent = !onBoard && !sp.signedIn ? "Sign in first." : "Instead of disc golf. Also on the Board tab.";
         renderSpotifyNow();
@@ -1589,6 +1594,7 @@
       });
 
       $("sp-on").addEventListener("change", function () { save({ state: this.checked ? "spotify" : "golf" }); });
+      $("sp-cover").addEventListener("change", function () { save({ spotifyCover: this.checked }); });
       $("sp-signout").addEventListener("click", function () {
         if (!confirm("Sign out of Spotify? The board stops showing Spotify until someone signs in again.")) return;
         say("Signing out...");

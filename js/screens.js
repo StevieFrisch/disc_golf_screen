@@ -620,40 +620,31 @@ var Screens = (function () {
   /*
    * Spotify "now playing" (feature 3; Spotify asked for the word "Spotify" on the screen).
    * sp = { kind, title, artists, album, durationMs, progressMs, playing }; positionMs = where the
-   * song is now (spotifyPosition). Pixel map:
+   * song is now (spotifyPosition); art = { size, palette, index } (the album cover, or null).
+   *
+   * Without a cover:
    *   y 0-6    band (dim green; dim amber when paused), "NOW PLAYING ON SPOTIFY" or
    *            "PAUSED ON SPOTIFY" at x 2, y 1
-   *   y 11     title at 2x if it fits in 124 px (y 11-20), else up to two lines at 1x (y 11, 18),
-   *            the second ending in ".." when cut
-   *   then     artists (joined by ", ") and album, 7 px apart, cut to 124 px
+   *   y 11-20  title at 2x, x 2-125
+   *   y 25     artists (joined by ", "), y 32 album, x 2-125
    *   y 50-52  progress bar x 2-125; y 57 time so far (left) and length (right edge x 125)
+   * With a cover (owner's layout A):
+   *   y 0-6    the same band
+   *   x 0-47, y 10-57  the cover
+   *   x 52-125 title y 13, artists y 23, album y 31 (all 1x), bar y 45-47, times y 51
+   * Text wider than its space scrolls (spotifyScroll): still for SCROLL_PAUSE_MS, then one pixel
+   * every SCROLL_STEP_MS until its end shows, still again, then back to the start. The time is
+   * the song's position, so the board and the mirror scroll alike, and paused text stands still.
    */
   var SPOTIFY = {
     green: [30, 215, 96], title: [235, 235, 235], artist: [170, 170, 170],
     album: [90, 90, 90], bar: [40, 40, 40], time: [170, 170, 170]
   };
+  var SCROLL_STEP_MS = 100, SCROLL_PAUSE_MS = 2000;
 
   function clockTime(ms) {
     var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
     return (h ? h + ":" + (m < 10 ? "0" : "") + m : String(m)) + ":" + (sec < 10 ? "0" : "") + sec;
-  }
-
-  /* Whole words on up to `most` lines of maxW px; a word too long for a line is cut; ".." when cut short. */
-  function wrapLines(fb, text, maxW, most) {
-    var words = String(text).split(" "), lines = [], cur = "";
-    for (var i = 0; i < words.length; i++) {
-      if (!words[i]) continue;
-      var next = cur ? cur + " " + words[i] : words[i];
-      if (fb.textWidth(next) <= maxW) cur = next;
-      else { if (cur) lines.push(cur); cur = words[i]; }
-    }
-    if (cur) lines.push(cur);
-    lines = lines.map(function (l) { return fb.fit(l, maxW); });
-    if (lines.length > most) {
-      lines = lines.slice(0, most);
-      lines[most - 1] = fb.fit(lines[most - 1], maxW - 8) + "..";
-    }
-    return lines;
   }
 
   /* Where the song is now: Spotify's reading moved on by the time since, while playing; never past the end. */
@@ -662,35 +653,110 @@ var Screens = (function () {
     return sp.durationMs > 0 ? Math.min(pos, sp.durationMs) : pos;
   }
 
-  function drawSpotify(fb, sp, positionMs) {
+  /* How far (pixels) text textW wide is moved left in a space areaW wide, at song position posMs. */
+  function spotifyScroll(textW, areaW, posMs) {
+    var over = textW - areaW;
+    if (over <= 0) return 0;
+    var travel = over * SCROLL_STEP_MS, t = Math.floor(Math.max(0, posMs)) % (SCROLL_PAUSE_MS * 2 + travel);
+    if (t < SCROLL_PAUSE_MS) return 0;
+    t -= SCROLL_PAUSE_MS;
+    return t < travel ? Math.floor(t / SCROLL_STEP_MS) : over;
+  }
+
+  /* Text at scale s (1 or 2) drawn only between x0 and x1 (inclusive); unknown characters as "?". */
+  function drawClipped(fb, text, x, y, c, s, x0, x1) {
+    var f = fb.font, t = String(text).toUpperCase();
+    for (var i = 0; i < t.length; i++) {
+      var gx = x + i * f.advance * s;
+      if (gx > x1 || gx + f.width * s <= x0) continue;
+      var g = f.glyphs[t[i]] || f.glyphs["?"];
+      for (var r = 0; r < f.height; r++) {
+        for (var k = 0; k < f.width; k++) {
+          if (g[r][k] !== "#") continue;
+          for (var dy = 0; dy < s; dy++) {
+            for (var dx = 0; dx < s; dx++) {
+              var px = gx + k * s + dx;
+              if (px >= x0 && px <= x1) fb.setPixel(px, y + r * s + dy, c);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /* The lines and the progress row of the Spotify screen, with or without a cover. */
+  function spotifyLayout(fb, sp, hasArt) {
+    var lines = [], W = fb.width;
+    var artists = (sp.artists || []).join(", ");
+    if (hasArt) {
+      var X = 52, AW = 74;
+      if (sp.title) lines.push({ text: String(sp.title), x: X, y: 13, w: AW, s: 1, c: SPOTIFY.title });
+      if (artists) lines.push({ text: artists, x: X, y: 23, w: AW, s: 1, c: SPOTIFY.artist });
+      if (sp.album) lines.push({ text: String(sp.album), x: X, y: 31, w: AW, s: 1, c: SPOTIFY.album });
+      return { lines: lines, barX: X, barW: AW, barY: 45, timeY: 51, right: X + AW - 1 };
+    }
+    if (sp.title) lines.push({ text: String(sp.title), x: 2, y: 11, w: W - 4, s: 2, c: SPOTIFY.title });
+    if (artists) lines.push({ text: artists, x: 2, y: 25, w: W - 4, s: 1, c: SPOTIFY.artist });
+    if (sp.album) lines.push({ text: String(sp.album), x: 2, y: 32, w: W - 4, s: 1, c: SPOTIFY.album });
+    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 3 };
+  }
+
+  function lineWidth(fb, line) { return scaledWidth(fb, line.text, line.s); }
+
+  /* How far each line is scrolled at this position (the board redraws a line when its number changes). */
+  function spotifyScrolls(fb, sp, positionMs, hasArt) {
+    return spotifyLayout(fb, sp, hasArt).lines.map(function (l) { return spotifyScroll(lineWidth(fb, l), l.w, positionMs); });
+  }
+
+  /* One line: its rows cleared, then the text moved left by its scroll and cut to its space. */
+  function drawSpotifyLine(fb, line, positionMs) {
+    fb.fillRect(line.x, line.y, line.w, 5 * line.s, [0, 0, 0]);
+    var off = spotifyScroll(lineWidth(fb, line), line.w, positionMs);
+    drawClipped(fb, line.text, line.x - off, line.y, line.c, line.s, line.x, line.x + line.w - 1);
+  }
+
+  /* The bar and the two times: their rows cleared, then drawn. They move in whole seconds. */
+  function drawSpotifyProgress(fb, sp, positionMs, lay) {
+    var paused = !sp.playing;
+    positionMs = Math.floor(Math.max(0, positionMs || 0) / 1000) * 1000;
+    fb.fillRect(lay.barX, lay.barY, lay.barW, 3, SPOTIFY.bar);
+    fb.fillRect(lay.barX, lay.timeY, lay.barW, 5, [0, 0, 0]);
+    var dur = sp.durationMs || 0, pos = Math.max(0, Math.min(positionMs || 0, dur || Infinity));
+    if (dur > 0) {
+      var w = Math.round(lay.barW * pos / dur);
+      if (w > 0) fb.fillRect(lay.barX, lay.barY, w, 3, paused ? scale(SPOTIFY.green, 0.4) : SPOTIFY.green);
+      fb.drawTextRight(clockTime(dur), lay.right, lay.timeY, SPOTIFY.time);
+    }
+    fb.drawText(clockTime(pos), lay.barX, lay.timeY, SPOTIFY.time);
+  }
+
+  function drawArt(fb, art, x0, y0) {
+    var n = art.size;
+    for (var y = 0; y < n; y++) {
+      for (var x = 0; x < n; x++) fb.setPixel(x0 + x, y0 + y, art.palette[art.index[y * n + x]] || [0, 0, 0]);
+    }
+  }
+
+  /* The whole screen. art: the cover ({ size, palette, index }) or null for the screen without one. */
+  function drawSpotify(fb, sp, positionMs, art) {
     var W = fb.width, paused = !sp.playing;
     var band = paused ? COLOR.amber : SPOTIFY.green;
     fb.fillRect(0, 0, W, 7, scale(band, 0.25));
     fb.drawText(paused ? "PAUSED ON SPOTIFY" : "NOW PLAYING ON SPOTIFY", 2, 1, band);
-    var y = 11, title = String(sp.title || "");
-    if (title && scaledWidth(fb, title, 2) <= W - 4) {
-      drawScaled(fb, title, 2, y, SPOTIFY.title, 2);
-      y += 14;
-    } else {
-      wrapLines(fb, title, W - 4, 2).forEach(function (l) { fb.drawText(l, 2, y, SPOTIFY.title); y += 7; });
-      y += 2;
-    }
-    var artists = (sp.artists || []).join(", ");
-    if (artists) { fb.drawText(fb.fit(artists, W - 4), 2, y, SPOTIFY.artist); y += 7; }
-    if (sp.album) fb.drawText(fb.fit(sp.album, W - 4), 2, y, SPOTIFY.album);
-    var dur = sp.durationMs || 0, pos = Math.max(0, Math.min(positionMs || 0, dur || Infinity));
-    fb.fillRect(2, 50, W - 4, 3, SPOTIFY.bar);
-    if (dur > 0) {
-      var w = Math.round((W - 4) * pos / dur);
-      if (w > 0) fb.fillRect(2, 50, w, 3, paused ? scale(SPOTIFY.green, 0.4) : SPOTIFY.green);
-      fb.drawTextRight(clockTime(dur), W - 3, 57, SPOTIFY.time);
-    }
-    fb.drawText(clockTime(pos), 2, 57, SPOTIFY.time);
+    if (art) drawArt(fb, art, 0, 10);
+    var lay = spotifyLayout(fb, sp, Boolean(art));
+    lay.lines.forEach(function (l) { drawSpotifyLine(fb, l, positionMs); });
+    drawSpotifyProgress(fb, sp, positionMs, lay);
   }
 
   return {
     drawSpotify: drawSpotify,
     spotifyPosition: spotifyPosition,
+    spotifyScroll: spotifyScroll,
+    spotifyScrolls: spotifyScrolls,
+    spotifyLayout: spotifyLayout,
+    drawSpotifyLine: drawSpotifyLine,
+    drawSpotifyProgress: drawSpotifyProgress,
     buildPages: buildPages,
     drawPage: drawPage,
     drawLeaderboard: drawLeaderboard,

@@ -140,13 +140,13 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     "sponsored by everyone", "Cedar Ridge Open", ""];
   /* Spotify "now playing": titles that fit at 2x or not, wrapping and cutting, missing parts, positions. */
   const song = { kind: "track", title: "Dreams", artists: ["Fleetwood Mac"], album: "Rumours", durationMs: 257000, progressMs: 134000, playing: true };
-  const spotifyCases = [
+  const spotifyList = [
     ["short title", song, 134000],
     ["15 letters fit at 2x", { ...song, title: "ABCDEFGHIJKLMNO" }, 0],
     ["16 letters wrap", { ...song, title: "ABCDEFGHIJKLMNOP" }, 1000],
-    ["two lines", { ...song, title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair" }, 61000],
-    ["cut on line two", { ...song, title: "This Is a Very Long Song Title That Goes On and On Well Past Two Whole Lines of Text" }, 30000],
-    ["one huge word", { ...song, title: "Supercalifragilisticexpialidociouslyextraordinarilylong" }, 30000],
+    ["long title", { ...song, title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair" }, 61000],
+    ["long title, very", { ...song, title: "This Is a Very Long Song Title That Goes On and On Well Past Two Whole Lines of Text" }, 30000],
+    ["long single word", { ...song, title: "Supercalifragilisticexpialidociouslyextraordinarilylong" }, 30000],
     ["double spaces, lower case", { ...song, title: "  hello   there  world  is  long enough " }, 30000],
     ["empty title", { ...song, title: "" }, 30000],
     ["many artists", { ...song, artists: ["Simon & Garfunkel", "Crosby, Stills, Nash & Young", "Someone Else Entirely"] }, 30000],
@@ -158,8 +158,28 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["podcast over an hour", { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 4 * 3600000 + 5000, progressMs: 0, playing: true }, 3 * 3600000 + 61000],
     ["accents and symbols", { ...song, title: "Café Déjà Vu!", artists: ["Beyoncé", "Sigur Rós"], album: "Ægæan; [Live] 100% ~" }, 12345],
     ["negative position", song, -500]
-  ].map(([name, sp, pos]) => { const fb = fresh(); Screens.drawSpotify(fb, sp, pos); return { name, sp, pos, pixels: hex(fb) }; });
+  ];
+  /* A made-up 48 x 48 cover: 180 colors in bands and a circle (drawing test only; the server makes real ones). */
+  const art = { size: 48, palette: [], index: [] };
+  for (let i = 0; i < 180; i++) art.palette.push([(i * 37) % 256, (i * 91) % 256, (i * 53 + 40) % 256]);
+  for (let y = 0; y < 48; y++) for (let x = 0; x < 48; x++) {
+    const d = (x - 30) * (x - 30) + (y - 20) * (y - 20);
+    art.index.push(d < 120 ? 179 : (y * 3 + (x >> 3)) % 179);
+  }
+  const moments = [0, 1999, 2000, 2550, 4321, 9000, 61000];
+  const spotifyCases = [];
+  for (const [name, sp, pos] of spotifyList) {
+    for (const withArt of [false, true]) {
+      for (const at of name.startsWith("long") || name === "many artists" ? moments : [pos]) {
+        const fb = fresh();
+        Screens.drawSpotify(fb, sp, at, withArt ? art : null);
+        spotifyCases.push({ name: name + (withArt ? ", cover" : "") + (at !== pos ? " at " + at : ""), sp, pos: at, art: withArt ? art : null, pixels: hex(fb) });
+      }
+    }
+  }
+  const scrolls = [[100, 74, 0], [100, 74, 2000], [100, 74, 2550], [100, 74, 4700], [100, 74, 6700], [74, 74, 5000], [300, 124, 123456.7], [80, 74, -5]]
+    .map(([tw, aw, p]) => ({ tw, aw, p, want: Screens.spotifyScroll(tw, aw, p) }));
   const positions = [[song, 0, 30000], [song, 0, 999999], [{ ...song, playing: false }, 0, 30000], [{ ...song, durationMs: 0 }, 0, 30000], [song, 5000, 1000]]
     .map(([sp, readAt, now]) => ({ sp, readAt, now, want: Screens.spotifyPosition(sp, readAt, now) }));
-  process.stdout.write(JSON.stringify({ spotify: spotifyCases, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+  process.stdout.write(JSON.stringify({ spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
 })();

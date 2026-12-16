@@ -18,6 +18,8 @@
  *   GET  /spotify/setup                  public setup steps for the Spotify app (no secrets; holds the callback address)
  *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
  *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
+ *   GET  /api/board/art?id=<id>          the album cover the board's reply names (board token); also
+ *                                    /s/<SETTINGS_TOKEN>/api/art?id=<id> for the mirror
  *   GET  /api/board/file?v=<n>&name=<file>   one file of a board release (cloud updates), board token
  *   POST /admin/releases             publish a board release (board/tools/publish.py). Header:
  *                                    Authorization: Bearer <PUBLISH_TOKEN>. Body: {mode, title, notes, files}
@@ -215,6 +217,13 @@ function boardAuthorized(request, env) {
   return sameSecret(auth.replace(/^Bearer\s+/i, ""), env.BOARD_TOKEN);
 }
 
+/* The current album cover (spotify-art.js), only by the id the board's reply gives. */
+async function handleArt(env, url) {
+  const cover = await spotify.art(env, (url.searchParams.get("id") || "").slice(0, 40));
+  if (!cover) return json({ error: "not found" }, 404);
+  return json(cover, 200, { "cache-control": "no-store" });
+}
+
 async function handleBoardFile(request, env, url) {
   if (!boardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
   const bytes = await releases.releaseFile(env, url.searchParams.get("v"), url.searchParams.get("name"));
@@ -257,7 +266,7 @@ async function handleAdmin(request, env, url) {
 /* The board's reply; the phone's live mirror gets the same. */
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
-  const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime()) } : {};
+  const extra = settings.state === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) } : {};
   const display = { ...displayFor(settings, now), layout: view.layout, phase: view.phase, phaseUntil: view.until };
   /* Showing Spotify: check in every few seconds, so a new song or a pause shows soon (boards from version 5). */
   if (settings.state === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
@@ -455,6 +464,11 @@ async function handleSettings(request, env, url, token) {
   }
 
   /* Live mirror: what the board gets at its next check-in, plus where the board last said it was. */
+  if (rest === "/api/art") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return await handleArt(env, url);
+  }
+
   if (rest === "/api/view") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const now = new Date();
@@ -503,6 +517,11 @@ export default {
         if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, CORS);
         return await handleBoard(request, env, url);
+      }
+      if (url.pathname === "/api/board/art") {
+        if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+        if (!boardAuthorized(request, env)) return json({ error: "unauthorized" }, 401);
+        return await handleArt(env, url);
       }
       if (url.pathname === "/api/board/file") {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);

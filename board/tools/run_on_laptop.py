@@ -20,6 +20,7 @@ Laptop-only extras (never on the board):
   failed check-ins and the restart after 5 in a row.
 """
 
+import binascii
 import argparse
 import json
 import os
@@ -115,7 +116,7 @@ def main():
         return ask(rssi, report)
 
     fb = pixels.Framebuffer(128, 64)
-    app = board_app.Board(fb, do_checkin, checkin_ms=int(args.checkin * 1000))
+    app = board_app.Board(fb, do_checkin, checkin_ms=int(args.checkin * 1000), fetch_art=ask.fetch_art)
     lock = threading.Lock()
     shown = {"pixels": bytes(len(fb.canvas.pixels)), "seq": 0}
     started_wall = time.time()
@@ -143,6 +144,10 @@ def main():
                                     "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"],
                                     "life": list(shown["life"]) if shown.get("life") else None,
                                     "spotify": shown.get("spotify")})
+                elif self.path.startswith("/art"):
+                    art = app.art
+                    self.send_json(None if not art else {"id": art["id"], "size": art["size"], "palette": art["palette"],
+                                                         "pixels": binascii.b2a_base64(art["index"]).decode().strip()})
                 elif self.path.startswith("/status"):
                     self.send_json({"status": app.status(now), "server": args.server, "tick": tick,
                                     "networkDown": session.down, "startedAt": started_wall,
@@ -180,7 +185,9 @@ def main():
                     shown["seq"] += 1
                     d = app._drawn
                     shown["life"] = (d[1], d[2], d[3], list(d[5])) if d and d[0] == "life" else None  # seed, tick, clock, color
-                    shown["spotify"] = [app.spotify[0], d[2] * 1000] if d and d[0] == "spotify" else None  # song, position drawn
+                    art = app.shown_art() if d and d[0] == "spotify" else None
+                    # song, position drawn, cover id (the cover itself from GET /art)
+                    shown["spotify"] = [app.spotify[0], app._spotify_pos, art["id"] if art else None] if d and d[0] == "spotify" else None
                 s = app.status(t)
             if t - last_report >= 60000:
                 last_report = t
