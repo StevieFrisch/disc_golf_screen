@@ -1043,10 +1043,8 @@ def draw_transit_row(fb, i, row):
     if not row:
         return
     b = row["badge"][:3]
-    tc = row["textColor"]
-    dark = tc[0] + tc[1] + tc[2] < 300
-    fb.fill_rect(0, y, 15, 7, scale(row["color"], 0.45) if dark else row["color"])
-    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, (255, 255, 255) if dark else tc)
+    fb.fill_rect(0, y, 15, 7, row["color"])
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, row["textColor"])
     c = TRANSIT["soon"] if row["soon"] else TRANSIT["live"] if row.get("live") else TRANSIT["sched"]
     label2 = row.get("label2")
     if label2:

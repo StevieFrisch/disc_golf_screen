@@ -814,9 +814,8 @@ var Screens = (function () {
    * or soonest on top ("soonest"). Pixel map:
    *   y 0-6    dim gray band, "NEXT ARRIVALS" at x 2, y 1; the clock right edge x 125
    *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (7 tall, the route's color, its text
-   *            centered at y + 1), where it goes at x 18, and the time with its right edge at x 126;
-   *            a route with dark text (buses: black on yellow) gets white text on its color at 45%,
-   *            so the number is lit rather than left dark
+   *            centered at y + 1, in the route's text color: buses are black on yellow, so their
+   *            number is unlit pixels), where it goes at x 18, and the time with its right edge at x 126
    *   live     a real-time prediction: the time in white with the live icon (5 x 5, arcs from its
    *            bottom right corner) 2 px left of it; a timetable time is gray with no icon
    *            transit.liveIcon false (phone switch): no icon, live times only by their color
@@ -883,9 +882,8 @@ var Screens = (function () {
     fb.fillRect(0, y, fb.width, 8, [0, 0, 0]);
     if (!row) return;
     var b = row.badge.slice(0, 3);
-    var tc = row.textColor, dark = tc[0] + tc[1] + tc[2] < 300;
-    fb.fillRect(0, y, 15, 7, dark ? scale(row.color, 0.45) : row.color);
-    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, dark ? [255, 255, 255] : tc);
+    fb.fillRect(0, y, 15, 7, row.color);
+    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, row.textColor);
     var c = row.soon ? TRANSIT.soon : row.live ? TRANSIT.live : TRANSIT.sched, timeLeft;
     if (row.label2) {
       var w2 = fb.textWidth(row.label2), mins = / MIN$/;

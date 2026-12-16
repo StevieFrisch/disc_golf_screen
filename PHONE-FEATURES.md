@@ -465,8 +465,8 @@ Checked with the real Census and MBTA: 1890 Mass Ave, Cambridge gave a bus stop 
 at 37 m.
 
 Editing and combining (owner, 2026-12-16; board version 11, "py-v11" / "web-v11"):
-- Bus numbers are lit: a line whose MBTA text color is dark (buses: black on yellow) gets white
-  text on its color at 45% (white on full yellow could not be read in the render).
+- Bus numbers were lit for a while (white text on the yellow at 45%); the owner reverted it the same
+  day: buses are black numbers (unlit pixels) on full yellow again, the MBTA's own colors.
 - Following list like a phone's own list: an Edit button right of the "Following" heading (Done to
   leave). In Edit mode each row has a trash can (delete at once) on the left and a handle on the
   right: drag it to move the row (the others slide apart), or hold it over the middle of another row
