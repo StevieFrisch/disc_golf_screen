@@ -137,6 +137,12 @@ players by tag with PDGA number, tag color and name, now or next event, on board
 menu and Remove; an "All on board" box per tag (mixed when some are on); tags with one of 10
 colors (`TAG_COLORS`, unique, colors in use greyed out, so at most 10 tags); PDGA credit.
 
+## Page style (2026-12-15)
+
+The owner compared three styles of the Board tab (grouped list, scoreboard, light) and picked the
+grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
+on/off settings, a three-way switch for the board state, menus shown as values on the right.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

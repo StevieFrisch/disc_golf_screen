@@ -4,62 +4,194 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <meta name="theme-color" content="#16181c">
+  <meta name="theme-color" content="#0f1012">
   <title>Scoreboard settings</title>
   <style>
+    /* Grouped-list style (owner's pick, 2026-12-15: option A of the style mockups). */
     :root {
-      --bg: #16181c;
-      --card: #22252b;
-      --line: #353940;
-      --text: #ececec;
-      --muted: #a3a8b0;
+      --bg: #0f1012;
+      --card: #1c1d21;
+      --raised: #2a2c31;
+      --line: #2a2c31;
+      --text: #f2f2f2;
+      --soft: #c9ccd1;
+      --muted: #8d929a;
       --accent: #ffb000;
-      --ok: #7bd88f;
+      --on-accent: #1a1200;
+      --ok: #5fd47a;
       --bad: #ff7a7a;
-      --radius: 12px;
+      --radius: 14px;
       --tabbar: 64px;
     }
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     html { -webkit-text-size-adjust: 100%; }
     body {
       margin: 0;
       background: var(--bg);
       color: var(--text);
-      font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
     }
     main {
       max-width: 560px;
       margin: 0 auto;
-      padding: 20px 16px calc(var(--tabbar) + 56px + env(safe-area-inset-bottom));
+      padding: 22px 16px calc(var(--tabbar) + 64px + env(safe-area-inset-bottom));
     }
-    h1 { font-size: 1.5rem; margin: 0 0 6px; }
-    h2 { font-size: 1.05rem; margin: 0 0 12px; }
+    h1 { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 4px; }
     p { margin: 0 0 10px; }
-    .muted { color: var(--muted); font-size: 0.92rem; }
-    .phase-now { margin: 4px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 0.92rem; }
-    .phase-now:empty { display: none; }
+    .muted { color: var(--muted); font-size: 0.875rem; }
     .sr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-    .status {
-      display: inline-flex; align-items: center; gap: 8px;
-      font-size: 0.92rem; color: var(--muted);
-    }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); flex: none; }
+    .status { display: inline-flex; align-items: center; gap: 8px; font-size: 0.875rem; color: #a7acb4; margin: 0; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
     .dot.online { background: var(--ok); }
     .dot.offline { background: var(--bad); }
-
     .banner {
-      background: #2e2a1c; border: 1px solid #5a4b1f; color: #f3d98b;
-      border-radius: var(--radius); padding: 10px 12px; margin: 14px 0 0; font-size: 0.92rem;
+      background: #2a2410; color: #f3d98b;
+      border-radius: var(--radius); padding: 10px 14px; margin: 14px 0 0; font-size: 0.875rem;
     }
 
-    section {
-      background: var(--card); border: 1px solid var(--line);
-      border-radius: var(--radius); padding: 16px; margin-top: 16px;
+    /* ---------- sections: a small heading over a group of rows ---------- */
+    section { margin-top: 26px; }
+    section > h2, .group-caption {
+      display: flex; align-items: center; gap: 8px;
+      margin: 0 4px 8px; font-size: 0.8125rem; font-weight: 600;
+      text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
     }
-    [role="tabpanel"]:focus { outline: none; }
-    h2[tabindex]:focus { outline: none; }
+    .group-caption { margin-top: 16px; }
+    [role="tabpanel"]:focus, h2[tabindex]:focus { outline: none; }
     [role="tabpanel"][hidden] { display: none; }
+    .group { background: var(--card); border-radius: var(--radius); }
+    .group.pad { padding: 12px 14px; }
+    .group:not(.pad) > :not([hidden]) ~ :not([hidden]), .quiet-times > * + * { border-top: 1px solid var(--line); }
+    .group + .group { margin-top: 10px; }
+    .cell {
+      display: flex; align-items: center; gap: 12px;
+      min-height: 52px; padding: 8px 14px; margin: 0;
+      color: var(--text); font-size: 1rem;
+    }
+    .cell > label, .cell > .grow { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 1rem; }
+    .cell .sub { display: block; font-size: 0.8125rem; color: var(--muted); }
+    .cell.stack { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 14px; }
+    .cell.stack > label { flex: none; }
+    .cell-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .cell-head label { margin: 0; color: var(--text); font-size: 1rem; }
+    a.cell { text-decoration: none; }
+    .chev { color: #6b7079; }
+    .foot { margin: 8px 4px 0; font-size: 0.8125rem; color: var(--muted); }
+    .foot:empty { display: none; }
+    .phase-now { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--radius); background: var(--card); font-size: 0.875rem; color: var(--soft); }
+    .phase-now:empty { display: none; }
+
+    /* ---------- controls ---------- */
+    label { display: block; font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; }
+    .field { margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+    .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+    .row > .field { flex: 1 1 130px; margin-bottom: 0; }
+
+    input[type="text"], input[type="time"], select {
+      width: 100%; min-height: 44px;
+      font: inherit; color: var(--text);
+      background: var(--raised); border: 1px solid transparent; border-radius: 10px;
+      padding: 8px 12px;
+    }
+    /* In a row, a select or time reads as a value on the right. */
+    .cell > select, .cell > input[type="time"] {
+      width: auto; max-width: 58%; flex: none; min-height: 40px;
+      background-color: transparent; color: var(--soft); text-align: right; text-align-last: right;
+      padding: 6px 24px 6px 8px;
+    }
+    .cell > input[type="time"] { padding-right: 8px; color-scheme: dark; }
+    .cell.stack > select { width: 100%; max-width: none; background-color: var(--raised); color: var(--text); text-align: left; text-align-last: left; padding: 8px 28px 8px 12px; min-height: 44px; }
+    select {
+      -webkit-appearance: none; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%238d929a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 8px center; padding-right: 28px;
+    }
+    input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); margin: 0; }
+    button {
+      min-height: 44px; font: inherit; font-weight: 600;
+      color: var(--on-accent); background: var(--accent);
+      border: 0; border-radius: 10px; padding: 8px 16px; cursor: pointer;
+    }
+    button.secondary { color: var(--text); background: var(--raised); font-weight: 500; padding: 6px 12px; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    :is(button, input, select, a, summary):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    /* Every checkbox is an on/off switch. */
+    input[type="checkbox"] {
+      -webkit-appearance: none; appearance: none; flex: none; margin: 0; cursor: pointer;
+      width: 51px; height: 31px; border-radius: 16px; background: #3a3d43; position: relative;
+      transition: background 0.15s;
+    }
+    input[type="checkbox"]::before {
+      content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%;
+      background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); transition: transform 0.15s;
+    }
+    input[type="checkbox"]:checked { background: var(--accent); }
+    input[type="checkbox"]:checked::before { transform: translateX(20px); }
+    input[type="checkbox"]:indeterminate { background: #7a5a12; }
+    input[type="checkbox"]:indeterminate::before { transform: translateX(10px); }
+    .check { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; color: var(--text); margin: 0; font-size: 1rem; }
+    .check input { order: 2; }
+
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
+
+    /* Three-way (or two-way) switch made of radio buttons. */
+    .segmented { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; padding: 4px; background: var(--card); border-radius: var(--radius); }
+    .segmented.small { background: var(--raised); border-radius: 10px; padding: 3px; flex: none; }
+    .segmented label {
+      position: relative; display: flex; align-items: center; justify-content: center; text-align: center;
+      min-height: 44px; margin: 0; padding: 0 10px; border-radius: 10px; cursor: pointer;
+      color: var(--soft); font-size: 1rem; font-weight: 600;
+    }
+    .segmented.small label { min-height: 38px; border-radius: 8px; font-size: 0.9375rem; padding: 0 12px; }
+    .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .segmented label:has(input:checked) { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+    .segmented label:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+    /* Choices with a description, one row each (idle screens). */
+    .options label {
+      display: flex; gap: 12px; align-items: center; margin: 0; padding: 12px 14px; min-height: 56px;
+      color: var(--text); cursor: pointer;
+    }
+    .options input { accent-color: var(--accent); width: 22px; height: 22px; margin: 0; flex: none; order: 2; }
+    .options strong { display: block; font-weight: 600; }
+    .options span { flex: 1; min-width: 0; }
+    .options span span { display: block; color: var(--muted); font-size: 0.8125rem; }
+    .value { color: var(--soft); font-variant-numeric: tabular-nums; font-size: 1rem; }
+    .quiet-times[hidden] { display: none; }
+
+    .saved {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: calc(var(--tabbar) + 22px + env(safe-area-inset-bottom));
+      width: max-content; max-width: calc(100% - 32px);
+      background: #2c2e33; border-radius: 999px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      padding: 8px 14px; font-size: 0.875rem; z-index: 11; margin: 0;
+    }
+    .saved:empty { visibility: hidden; }
+    .saved.error { color: var(--bad); }
+
+    /* ---------- Board now ---------- */
+    .mirror { background: #000; border-radius: 8px; padding: 6px; margin: 12px 12px 10px; }
+    .mirror canvas { display: block; width: 100%; height: auto; }
+    .now-text { padding: 0 14px 12px; }
+    .now { font-size: 0.875rem; margin: 0 0 2px; color: var(--soft); overflow-wrap: anywhere; }
+    .now-text .muted { margin: 0; font-size: 0.8125rem; }
+    .badge { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; color: var(--on-accent); background: var(--accent); border-radius: 6px; padding: 1px 7px; text-transform: none; }
+    .badge[hidden] { display: none; }
+
+    a { color: var(--accent); }
+    .attribution p { font-size: 0.875rem; }
+    .attribution p:last-child { margin-bottom: 0; }
+    .note-title { font-size: 1rem; font-weight: 600; margin: 0 0 2px; overflow-wrap: anywhere; }
+    .note-date { margin: 0 0 6px; }
+    .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; color: var(--soft); font-size: 0.9375rem; }
+    #notes-latest .note-text:last-child { margin-bottom: 0; }
+    details summary { cursor: pointer; padding: 12px 0 2px; color: var(--text); }
+    details .note-item { padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--line); }
 
     /* ---------- floating tab bar ---------- */
     .tabbar {
@@ -67,86 +199,89 @@
       bottom: calc(10px + env(safe-area-inset-bottom));
       width: min(528px, calc(100% - 24px)); height: var(--tabbar);
       display: flex; gap: 4px; padding: 6px;
-      background: rgba(34, 37, 43, 0.96); border: 1px solid var(--line); border-radius: 18px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      background: rgba(28, 29, 33, 0.96); border: 1px solid var(--line); border-radius: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
       z-index: 10;
     }
     .tabbar button {
       flex: 1; min-height: 0; height: 100%; padding: 0 6px;
-      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.92rem;
-      border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.875rem;
+      border-radius: 14px;
     }
-    .tabbar button[aria-selected="true"] { background: #33373e; color: var(--text); }
-    .tabbar button[aria-selected="true"] .tab-mark { background: var(--accent); }
-    .tab-mark { width: 18px; height: 3px; border-radius: 2px; background: transparent; }
+    .tabbar button[aria-selected="true"] { background: #2c2e33; color: #fff; font-weight: 700; }
+    .tab-mark { display: none; }
 
     /* ---------- players ---------- */
-    .tag-group { margin-top: 14px; }
-    .tag-head {
-      display: flex; align-items: center; gap: 10px;
-      padding: 6px 0; border-bottom: 1px solid var(--line);
+    .add-row { display: flex; gap: 8px; }
+    .add-row input, .add-row select { flex: 1; min-width: 0; }
+    .tag-group { margin-top: 18px; }
+    .tag-head { display: flex; align-items: center; gap: 10px; margin: 0 0 8px 4px; }
+    .tag-head h3 {
+      font-size: 0.8125rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
+      margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere;
     }
-    .tag-head h3 { font-size: 0.98rem; margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
-    .tag-head h3 span.count { color: var(--muted); font-weight: 400; font-size: 0.85rem; white-space: nowrap; }
-    .swatch-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; }
-    .players { list-style: none; margin: 0; padding: 0; }
-    .players li {
-      display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap;
-      padding: 10px 0; border-bottom: 1px solid var(--line);
-    }
+    .tag-head h3 span.count { font-weight: 400; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+    .swatch-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+    .players { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--radius); }
+    .players li { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; padding: 12px 14px; }
+    .players li + li { border-top: 1px solid var(--line); }
     .players .who { flex: 1; min-width: 0; }
-    .players .who strong { display: block; overflow-wrap: anywhere; }
-    .players .who > span { display: block; color: var(--muted); font-size: 0.85rem; }
-    .players .who .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .players .who strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+    .players .who > span { display: block; color: var(--muted); font-size: 0.8125rem; }
+    .players .who .meta .swatch-dot { margin: 0 4px 0 2px; vertical-align: 0; }
     .players .who .live { color: var(--ok); }
     .players .tools { display: flex; gap: 8px; width: 100%; }
-    .players .tools select { flex: 1; min-width: 0; }
+    .players .tools select { flex: 1; min-width: 0; min-height: 40px; }
+    .players .tools button { min-height: 40px; }
     .players li.off .who strong { color: var(--muted); }
-    .empty { color: var(--muted); padding: 4px 0 12px; }
-    .count { font-size: 0.92rem; margin: 12px 0 0; }
-    .onboard { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--text); font-size: 0.92rem; white-space: nowrap; }
-    .onboard input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+    .empty { color: var(--muted); margin: 0; padding: 14px; background: var(--card); border-radius: var(--radius); }
+    .onboard { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
 
     /* ---------- search results ---------- */
-    .results { list-style: none; margin: 10px 0 0; padding: 0; }
-    .results li { display: flex; align-items: stretch; gap: 8px; border-bottom: 1px solid var(--line); }
+    .results { list-style: none; margin: 0; padding: 0; }
+    .results li { display: flex; align-items: stretch; gap: 8px; }
+    .results li + li { border-top: 1px solid var(--line); }
     .results button.pick {
       flex: 1; min-width: 0; text-align: left; background: transparent; color: var(--text);
-      border: 0; border-radius: 8px; padding: 10px 6px; min-height: 44px; font: inherit; cursor: pointer;
+      border: 0; border-radius: 10px; padding: 10px 14px; min-height: 52px; font: inherit; cursor: pointer;
     }
-    .results button.pick:disabled { color: var(--muted); cursor: default; }
-    .results button.pick strong { display: block; overflow-wrap: anywhere; }
-    .results button.pick span { display: block; color: var(--muted); font-size: 0.85rem; }
-    .results a { align-self: center; font-size: 0.85rem; white-space: nowrap; padding: 12px 4px; }
-    .results-note { font-size: 0.85rem; margin: 8px 0 0; }
+    .results button.pick:disabled { color: var(--muted); cursor: default; opacity: 1; }
+    .results button.pick strong { display: block; font-weight: 600; overflow-wrap: anywhere; }
+    .results button.pick span { display: block; color: var(--muted); font-size: 0.8125rem; }
+    .results a { align-self: center; font-size: 0.8125rem; white-space: nowrap; padding: 12px 14px 12px 4px; }
+    #search-area { margin-top: 10px; }
+    #search-area[hidden] { display: none; }
 
     /* ---------- popup card ---------- */
     dialog {
       width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px);
       background: var(--card); color: var(--text);
-      border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+      border: 0; border-radius: 18px; padding: 18px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
     }
-    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-    .card-name { font-size: 1.15rem; font-weight: 700; margin: 0 0 4px; overflow-wrap: anywhere; }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+    .card-name { font-size: 1.25rem; font-weight: 700; margin: 0 0 4px; overflow-wrap: anywhere; }
     .card-name:focus { outline: none; }
     .card-facts { margin: 0 0 14px; }
     .card-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
 
     /* ---------- tags ---------- */
-    .tags { list-style: none; margin: 0 0 12px; padding: 0; }
-    .tags li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .tags { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--radius); }
+    .tags li { padding: 12px 14px; }
+    .tags li + li { border-top: 1px solid var(--line); }
     .tags .tag-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .tags .tag-row input { flex: 1 1 170px; min-width: 0; }
+    .tags .tag-row input { flex: 1 1 150px; min-width: 0; }
     .tags .tag-row .tag-tools { display: flex; gap: 8px; margin-left: auto; }
     .tags .tag-row button { padding: 6px 10px; }
     .tags .tag-row button.arrow { width: 44px; padding: 0; font-size: 1.1rem; }
     .tags .tag-row button.color { width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
     .tags .tag-row button.color .swatch-dot { width: 20px; height: 20px; }
     .tags .move { margin-top: 10px; }
-    .tags .count-note { color: var(--muted); font-size: 0.85rem; margin: 4px 0 0; }
-    .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; border: 0; }
-    .swatches legend { font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; padding: 0; width: 100%; }
+    .tags .count-note { color: var(--muted); font-size: 0.8125rem; margin: 6px 0 0; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; padding: 0; border: 0; }
+    .group.pad > .swatches { margin: 0; }
+    .swatches legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; width: 100%; }
     .swatches label { position: relative; width: 40px; height: 40px; margin: 0; cursor: pointer; }
     .swatches input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
     .swatches .chip {
@@ -157,81 +292,6 @@
     .swatches input:focus-visible + .chip { outline: 3px solid var(--accent); outline-offset: 2px; }
     .swatches input:disabled + .chip { opacity: 0.18; }
     .swatches input:disabled { cursor: not-allowed; }
-
-    label { display: block; font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; }
-    .field { margin-bottom: 14px; }
-    .field:last-child { margin-bottom: 0; }
-    .row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
-    .row > .field { flex: 1 1 130px; margin-bottom: 0; }
-
-    input[type="text"], input[type="time"], select {
-      width: 100%; min-height: 44px;
-      font: inherit; color: var(--text);
-      background: #1a1c21; border: 1px solid #4a4f57; border-radius: 8px;
-      padding: 8px 10px;
-    }
-    input[type="range"] { width: 100%; min-height: 44px; accent-color: var(--accent); }
-    button {
-      min-height: 44px; font: inherit; font-weight: 600;
-      color: #1b1d21; background: var(--accent);
-      border: 0; border-radius: 8px; padding: 8px 16px; cursor: pointer;
-    }
-    button.secondary {
-      color: var(--text); background: transparent;
-      border: 1px solid #4a4f57; font-weight: 500; padding: 6px 12px;
-    }
-    button:disabled { opacity: 0.5; cursor: default; }
-    :is(button, input, select, a, summary):focus-visible {
-      outline: 3px solid var(--accent); outline-offset: 2px;
-    }
-
-    .check { display: flex; align-items: center; gap: 10px; min-height: 44px; color: var(--text); margin: 0 0 8px; }
-    .check input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
-    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-    legend { font-size: 0.92rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
-    .choices { display: flex; gap: 8px; flex-wrap: wrap; }
-    .choices label {
-      display: flex; align-items: center; gap: 8px; margin: 0;
-      min-height: 44px; padding: 0 12px; color: var(--text);
-      border: 1px solid #4a4f57; border-radius: 8px;
-    }
-    .choices input { accent-color: var(--accent); width: 18px; height: 18px; }
-    .options { display: grid; gap: 8px; }
-    .options label {
-      display: flex; gap: 12px; align-items: flex-start; margin: 0; padding: 12px;
-      color: var(--text); border: 1px solid #4a4f57; border-radius: 10px; cursor: pointer;
-    }
-    .options label:has(input:checked) { border-color: var(--accent); background: #2b2a22; }
-    .options input { accent-color: var(--accent); width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
-    .options strong { display: block; }
-    .options span span { display: block; color: var(--muted); font-size: 0.88rem; }
-    .value { color: var(--text); font-variant-numeric: tabular-nums; }
-    .quiet-times[hidden] { display: none; }
-
-    .saved {
-      position: fixed; left: 50%; transform: translateX(-50%);
-      bottom: calc(var(--tabbar) + 20px + env(safe-area-inset-bottom));
-      width: max-content; max-width: calc(100% - 32px);
-      background: #2b2f36; border: 1px solid var(--line); border-radius: 999px;
-      padding: 8px 14px; font-size: 0.9rem; z-index: 11; margin: 0;
-    }
-    .saved:empty { visibility: hidden; }
-    .saved.error { color: var(--bad); border-color: #6b3434; }
-
-    .mirror { background: #000; border: 1px solid #2c2f35; border-radius: 8px; padding: 6px; margin: 0 0 10px; }
-    .mirror canvas { display: block; width: 100%; height: auto; }
-    .now { font-size: 0.92rem; margin: 0 0 4px; overflow-wrap: anywhere; }
-    .badge { display: inline-block; font-size: 0.78rem; font-weight: 600; color: #1b1d21; background: var(--accent); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: 1px; }
-    .badge[hidden] { display: none; }
-    .switch-note { margin: -4px 0 0 32px; }
-
-    a { color: #8fb6ff; }
-    .attribution p { font-size: 0.92rem; }
-    .note-title { font-size: 0.98rem; margin: 0 0 2px; overflow-wrap: anywhere; }
-    .note-date { margin: 0 0 6px; }
-    .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
-    details summary { cursor: pointer; padding: 10px 0; color: var(--text); }
-    details .note-item { padding-top: 8px; border-top: 1px solid var(--line); }
   </style>
 </head>
 <body>
@@ -244,69 +304,88 @@
     <div role="tabpanel" id="panel-board" aria-labelledby="tab-board" tabindex="-1">
       <section aria-labelledby="now-title">
         <h2 id="now-title">Board now <span class="badge" id="demo-badge" hidden>DEMO</span></h2>
-        <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
-        <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
-        <p class="muted" id="mirror-note"></p>
-        <p><a id="mirror-link" href="#">Full-size mirror with details</a></p>
+        <div class="group">
+          <div>
+            <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
+            <div class="now-text">
+              <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
+              <p class="muted" id="mirror-note"></p>
+            </div>
+          </div>
+          <a class="cell" id="mirror-link" href="#"><span class="grow">Full-size mirror with details</span><span class="chev" aria-hidden="true">›</span></a>
+        </div>
       </section>
 
       <section aria-labelledby="state-title">
         <h2 id="state-title">What the board shows</h2>
         <fieldset>
           <legend class="sr-legend">Board state</legend>
-          <div class="options" id="states"></div>
+          <div class="segmented" id="states"></div>
         </fieldset>
-        <label class="check" style="margin-top: 12px"><input type="checkbox" id="demo"> Demo mode</label>
-        <p class="muted switch-note">Disc golf shows made-up rounds instead of real scores: for the off-season or to show it off. Your saved players are kept.</p>
+        <p class="foot" id="state-note"></p>
+        <div class="group" style="margin-top: 12px">
+          <div class="cell">
+            <label for="demo"><span>Demo mode</span><span class="sub">Made-up rounds instead of real scores, for the off-season or to show it off. Your saved players are kept.</span></label>
+            <input type="checkbox" id="demo">
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="display-title">
         <h2 id="display-title">Display</h2>
-        <div class="field">
-          <label for="brightness">Brightness <span class="value" id="brightness-value"></span></label>
-          <input type="range" id="brightness" min="10" max="100" step="5">
+        <div class="group">
+          <div class="cell stack">
+            <div class="cell-head"><label for="brightness">Brightness</label><span class="value" id="brightness-value"></span></div>
+            <input type="range" id="brightness" min="10" max="100" step="5">
+          </div>
+          <div class="cell">
+            <label for="page-seconds">Seconds per page</label>
+            <select id="page-seconds"></select>
+          </div>
         </div>
-        <div class="field">
-          <label for="page-seconds">Seconds per page (when there are several pages)</label>
-          <select id="page-seconds"></select>
-        </div>
+        <p class="foot">Pages only change when there is more than one.</p>
       </section>
 
       <section aria-labelledby="quiet-title">
         <h2 id="quiet-title">Quiet hours</h2>
-        <label class="check"><input type="checkbox" id="quiet-enabled"> Dim or turn off the board overnight</label>
-        <div class="quiet-times" id="quiet-times">
-          <div class="row field">
-            <div class="field">
+        <div class="group">
+          <div class="cell">
+            <label for="quiet-enabled">Dim or turn off overnight</label>
+            <input type="checkbox" id="quiet-enabled">
+          </div>
+          <div class="quiet-times" id="quiet-times">
+            <div class="cell">
               <label for="quiet-start">From</label>
               <input type="time" id="quiet-start">
             </div>
-            <div class="field">
+            <div class="cell">
               <label for="quiet-end">Until</label>
               <input type="time" id="quiet-end">
             </div>
-          </div>
-          <fieldset class="field">
-            <legend>During quiet hours</legend>
-            <div class="choices">
-              <label><input type="radio" name="quiet-mode" value="dim"> Dim</label>
-              <label><input type="radio" name="quiet-mode" value="off"> Turn off</label>
+            <div class="cell" role="radiogroup" aria-labelledby="quiet-mode-label">
+              <span class="grow" id="quiet-mode-label">During quiet hours</span>
+              <div class="segmented small">
+                <label><input type="radio" name="quiet-mode" value="dim">Dim</label>
+                <label><input type="radio" name="quiet-mode" value="off">Off</label>
+              </div>
             </div>
-          </fieldset>
-          <div class="field">
-            <label for="time-zone">Time zone</label>
-            <select id="time-zone"></select>
+            <div class="cell">
+              <label for="time-zone">Time zone</label>
+              <select id="time-zone"></select>
+            </div>
           </div>
         </div>
       </section>
 
       <section aria-labelledby="notes-title" id="notes-section" hidden>
         <h2 id="notes-title">Board updates</h2>
-        <div id="notes-latest"></div>
-        <details id="notes-earlier" hidden>
-          <summary>Earlier updates</summary>
-          <div id="notes-list"></div>
-        </details>
+        <div class="group pad">
+          <div id="notes-latest"></div>
+          <details id="notes-earlier" hidden>
+            <summary>Earlier updates</summary>
+            <div id="notes-list"></div>
+          </details>
+        </div>
       </section>
     </div>
 
@@ -314,15 +393,21 @@
     <div role="tabpanel" id="panel-idle" aria-labelledby="tab-idle" tabindex="-1" hidden>
       <section aria-labelledby="idle-title">
         <h2 id="idle-title">Idle screen</h2>
-        <p class="muted">What the board shows when its state is Idle, and when Disc golf has nothing live to show.</p>
         <fieldset>
           <legend class="sr-legend">Idle screen</legend>
-          <div class="options">
+          <div class="group options">
             <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><span>Conway's Game of Life with a clock, live cells in the color below. A fresh start when it settles down.</span></span></label>
             <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
           </div>
         </fieldset>
-        <fieldset class="swatches" id="life-colors"><legend>Game of Life color</legend></fieldset>
+        <p class="foot">What the board shows when its state is Idle, and when Disc golf has nothing live to show.</p>
+      </section>
+
+      <section aria-labelledby="life-color-title">
+        <h2 id="life-color-title">Game of Life color</h2>
+        <div class="group pad">
+          <fieldset class="swatches" id="life-colors"><legend class="sr-legend">Game of Life color</legend></fieldset>
+        </div>
       </section>
     </div>
 
@@ -330,88 +415,94 @@
     <div role="tabpanel" id="panel-golf" aria-labelledby="tab-golf" tabindex="-1" hidden>
       <section aria-labelledby="layout-title">
         <h2 id="layout-title">Layout</h2>
-        <p class="muted">While anyone on the board is on the course, the round layout shows, even if another event has finished.</p>
-        <div class="field">
-          <label for="layout">During a round</label>
-          <select id="layout"></select>
+        <div class="group">
+          <div class="cell stack">
+            <label for="layout">During a round</label>
+            <select id="layout"></select>
+          </div>
         </div>
-        <div class="field">
-          <label for="cooldown-round">When everyone finishes a round, keep the scores up for</label>
-          <select id="cooldown-round" data-cooldown="cooldownRound"></select>
+        <p class="foot">While anyone on the board is on the course, the round layout shows, even if another event has finished.</p>
+        <h3 class="group-caption">After each round</h3>
+        <div class="group">
+          <div class="cell">
+            <label for="cooldown-round">Keep the scores up for</label>
+            <select id="cooldown-round" data-cooldown="cooldownRound"></select>
+          </div>
+          <div class="cell stack">
+            <label for="between-rounds">Then, until the next round</label>
+            <select id="between-rounds">
+              <option value="results">Results so far, round by round</option>
+              <option value="idle">The idle screen</option>
+            </select>
+          </div>
         </div>
-        <div class="field">
-          <label for="between-rounds">Between rounds</label>
-          <select id="between-rounds">
-            <option value="results">Results so far, round by round</option>
-            <option value="idle">The idle screen</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="cooldown-event">When the last round ends, keep the scores up for</label>
-          <select id="cooldown-event" data-cooldown="cooldownEvent"></select>
-        </div>
-        <div class="field">
-          <label for="after-event">After the event</label>
-          <select id="after-event">
-            <option value="results">Final results, through the next day</option>
-            <option value="idle">The idle screen</option>
-          </select>
+        <h3 class="group-caption">After the event</h3>
+        <div class="group">
+          <div class="cell">
+            <label for="cooldown-event">Keep the scores up for</label>
+            <select id="cooldown-event" data-cooldown="cooldownEvent"></select>
+          </div>
+          <div class="cell stack">
+            <label for="after-event">Then</label>
+            <select id="after-event">
+              <option value="results">Final results, through the next day</option>
+              <option value="idle">The idle screen</option>
+            </select>
+          </div>
         </div>
         <p class="phase-now" id="phase-now" aria-live="polite"></p>
       </section>
 
       <section aria-labelledby="fav-title">
         <h2 id="fav-title" tabindex="-1">Players</h2>
-        <form id="search-form" novalidate>
-          <div id="add-pdga" hidden>
-            <div class="row">
-              <div class="field">
-                <label for="pdga-number" id="pdga-number-label">Add a player by PDGA number</label>
-                <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" maxlength="9" spellcheck="false">
-              </div>
+        <form id="search-form" class="group" novalidate>
+          <div class="cell stack" id="add-pdga" hidden>
+            <label for="pdga-number" id="pdga-number-label">Add a player by PDGA number</label>
+            <div class="add-row">
+              <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" maxlength="9" spellcheck="false">
               <button type="submit" id="lookup">Search</button>
             </div>
           </div>
-          <div id="add-sample" hidden>
-            <div class="row">
-              <div class="field">
-                <label for="sample-pick">Add a sample player</label>
-                <select id="sample-pick"></select>
-              </div>
+          <div class="cell stack" id="add-sample" hidden>
+            <label for="sample-pick">Add a sample player</label>
+            <div class="add-row">
+              <select id="sample-pick"></select>
               <button type="submit" id="sample-choose">Choose</button>
             </div>
           </div>
-          <p class="muted" id="add-error" role="alert"></p>
         </form>
+        <p class="foot" id="add-error" role="alert"></p>
         <div id="search-area" hidden>
-          <p class="muted results-note" id="search-summary" aria-live="polite"></p>
-          <ul class="results" id="search-results"></ul>
-          <p class="muted results-note" id="search-credit" hidden>Player data provided by <a href="https://www.pdga.com" rel="noopener">PDGA</a>.</p>
+          <p class="foot" id="search-summary" aria-live="polite" style="margin: 0 4px 8px"></p>
+          <ul class="results group" id="search-results"></ul>
+          <p class="foot" id="search-credit" hidden>Player data provided by <a href="https://www.pdga.com" rel="noopener">PDGA</a>.</p>
         </div>
-        <p class="count" id="active-count" aria-live="polite"></p>
+        <p class="foot" id="active-count" aria-live="polite"></p>
         <div id="favorites"></div>
       </section>
 
       <section aria-labelledby="tags-title">
         <h2 id="tags-title" tabindex="-1">Tags</h2>
-        <p class="muted">Group your players. Every player has one tag, and every tag its own color. Rename a tag by editing its name.</p>
         <ul class="tags" id="tags"></ul>
-        <form id="tag-form" novalidate>
+        <p class="foot">Group your players. Every player has one tag, and every tag its own color. Rename a tag by editing its name.</p>
+        <form id="tag-form" class="group pad" novalidate style="margin-top: 12px">
           <div class="field">
             <label for="new-tag">New tag</label>
             <input type="text" id="new-tag" autocomplete="off" maxlength="24">
           </div>
           <fieldset class="swatches" id="new-tag-colors"><legend>Color for the new tag</legend></fieldset>
-          <p style="margin-top: 12px"><button type="submit" id="add-tag-button">Add tag</button></p>
+          <p style="margin: 14px 0 0"><button type="submit" id="add-tag-button">Add tag</button></p>
         </form>
-        <p class="muted" id="tag-error" role="alert"></p>
+        <p class="foot" id="tag-error" role="alert"></p>
       </section>
 
       <section class="attribution" aria-labelledby="data-title">
         <h2 id="data-title">About the data</h2>
-        <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
-        <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
-        <p class="muted">This is a personal project and is not made or endorsed by the PDGA.</p>
+        <div class="group pad">
+          <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
+          <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
+          <p class="muted">This is a personal project and is not made or endorsed by the PDGA.</p>
+        </div>
       </section>
     </div>
 
@@ -595,16 +686,20 @@
             input.type = "radio";
             input.name = "board-state";
             input.value = id;
-            input.addEventListener("change", function () { if (this.checked) save({ state: id }); });
-            var text = el("span");
-            text.appendChild(el("strong", null, (STATES[id] || [id])[0]));
-            text.appendChild(el("span", null, (STATES[id] || ["", ""])[1]));
+            input.setAttribute("aria-describedby", "state-note");
+            input.addEventListener("change", function () {
+              if (!this.checked) return;
+              $("state-note").textContent = (STATES[id] || ["", ""])[1];
+              save({ state: id });
+            });
             lab.appendChild(input);
-            lab.appendChild(text);
+            lab.appendChild(document.createTextNode((STATES[id] || [id])[0]));
             box.appendChild(lab);
           });
         }
-        box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === (data.settings.state || "golf"); });
+        var state = data.settings.state || "golf";
+        box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === state; });
+        $("state-note").textContent = (STATES[state] || ["", ""])[1];
       }
 
       function renderDisplay() {
