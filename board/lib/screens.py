@@ -1211,7 +1211,8 @@ def _one_strip(fb, transit, elapsed_ms, st, clock):
                 fb.fill_rect(x - 1, 29, 3, 4, col)
             else:
                 fb.fill_rect(x - 1, 29, 3, 4, ONE["light"])
-            fb.draw_text(str(codes[i])[:3], x - 5, 37, (255, 255, 255) if i == here else TRANSIT["sched"])
+            if r.get("bus") is not True:
+                fb.draw_text(str(codes[i])[:3], x - 5, 37, (255, 255, 255) if i == here else TRANSIT["sched"])
         trains = one.get("trains") or []
         for k in range(len(trains)):
             tp = (n - 1) * 100 - st[2][k] if flip else st[2][k]

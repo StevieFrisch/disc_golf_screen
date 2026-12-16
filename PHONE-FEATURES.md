@@ -550,6 +550,8 @@ One train, round 2 (owner, same day, still version 12):
   " near "), Massachusetts as MASS, Avenue as AVE, Street as ST, no "Station"/"Sta", no " via ..."
   tail. The platform header has no "TO": "MASS AVE" left, "HARVARD" right (checked with the real
   77 at Massachusetts Ave opp Beech St toward Harvard Station). North Station reads "NORTH".
+- Then (owner): the line view for a bus has no stop codes under the dots (bus stop names make poor
+  3-letter codes); trains keep theirs.
 
 ARR rolling back to "1 MIN" (owner saw it often on All rows, 2026-12-16):
 - Recorded 6 minutes of real Red Line predictions (Porter, Harvard, Downtown Crossing, both ways,

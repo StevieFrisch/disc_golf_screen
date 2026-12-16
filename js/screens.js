@@ -920,7 +920,8 @@ var Screens = (function () {
    *            5 x 6 white with the line color inside; the line (2 px, y 30-31) between them, dimmer
    *            toward the edge when the line goes on
    *            one.flip (the train goes north): drawn right to left, trains facing left
-   *   y 37     codes, 3 letters centered under each station (his white, others gray)
+   *   y 37     codes, 3 letters centered under each station (his white, others gray); none for a bus
+   *            (its stops' names say little: just the dots)
    *   y 46-55  the next time at 2x at x 2 in its color; the clock gray, right edge x 125, y 52
    * Platform pixel map:
    *   y 0-10   dark band: stop name at x 3, y 3, where it goes gray right edge x 125; y 11 the line color
@@ -1043,7 +1044,7 @@ var Screens = (function () {
         var x = x0 + (flip ? n - 1 - i : i) * sp;
         if (i === here) { fb.fillRect(x - 2, 28, 5, 6, [255, 255, 255]); fb.fillRect(x - 1, 29, 3, 4, col); }
         else fb.fillRect(x - 1, 29, 3, 4, ONE.light);
-        fb.drawText(String(codes[i]).slice(0, 3), x - 5, 37, i === here ? [255, 255, 255] : TRANSIT.sched);
+        if (r.bus !== true) fb.drawText(String(codes[i]).slice(0, 3), x - 5, 37, i === here ? [255, 255, 255] : TRANSIT.sched);
       }
       var trains = one.trains || [];
       for (var k = 0; k < trains.length; k++) {
