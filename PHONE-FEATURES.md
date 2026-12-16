@@ -143,7 +143,7 @@ The owner compared three styles of the Board tab (grouped list, scoreboard, ligh
 grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
 on/off settings, a three-way switch for the board state, menus shown as values on the right.
 
-## Feature 3: Spotify "now playing" (planned 2026-12-15, all four steps built)
+## Feature 3: Spotify "now playing" (planned 2026-12-15, all four steps built; complete for now, owner 2026-12-16)
 
 Owner's choices (2026-12-15):
 - The friend registers the Spotify developer app on his own Spotify account, which must keep
@@ -309,6 +309,74 @@ Still open:
 - Spotify's rules allow resizing a cover but not cropping or changing it; shrinking to a few dozen
   pixels and 5-bit color is not mentioned. Spotify answered quickly about the text attribution;
   the owner may want to ask the same about the cover.
+
+## Feature 4: MBTA next arrivals (planned 2026-12-16, not started)
+
+Owner's choices (2026-12-16):
+- Plan for subway and bus stops (which ones is not known yet; he picks them on the phone).
+  Commuter rail can come later (it shows clock times and track numbers, not minutes).
+- A new board state on the Board tab: Disc golf / Idle / Spotify / Transit / Off. No schedule
+  for now.
+- No service alerts for now.
+- MassDOT credit only on the phone page (like PDGA), none on the board.
+- Screen A, one list soonest first (owner, 2026-12-16), with up to 3 stops mixed into it.
+- Late at night when nothing is running: the idle screen until arrivals come back.
+- Destinations too long for a row are cut to fit, not scrolled.
+
+What the MBTA offers (checked 2026-12-16 on mbta.com/developers and against the live API):
+- The V3 API at api-v3.mbta.com: public, no sign-in. A free key (requested at api-v3.mbta.com)
+  allows 1,000 requests a minute; without one, 20 a minute by IP address. Predictions update
+  about every 12 seconds. `Last-Modified` / `If-Modified-Since` give 304 answers that do not
+  count against the limit (only for the main resource, not included data); gzip cuts sizes
+  about 10 times; `fields[...]` trims attributes.
+- `/stops?filter[latitude]=..&filter[longitude]=..&filter[radius]=..` lists stops near a place
+  (radius in degrees; 0.004 around Downtown Crossing gave 25 subway and bus stops).
+- `/predictions?filter[stop]=<id>&include=route,trip` gives each coming vehicle's route, its
+  trip's headsign (where it is going), `arrival_time`, `departure_time`, `direction_id`,
+  `status`, `schedule_relationship` (checked: 20 predictions at Downtown Crossing, to the
+  second). Route colors come with the route.
+- License (MassDOT Developers License Agreement, read in full): free rights to use, reproduce
+  and redistribute the data and combine it with other data. Must clearly acknowledge MassDOT as
+  the provider; no MBTA or MassDOT logos or trademarks (so no "T" symbol); never suggest the
+  board is official or a partner; do not misrepresent the data. As is, may change or stop
+  without notice.
+- MBTA real-time display guidelines: minutes rounded to the nearest (up when exactly half);
+  subway "ARR" at 30 s or less and "BRD" while stopped at the platform; bus "Now" at 30 s or
+  less; hide predictions whose departure time is missing or past (the last stop of a trip has no
+  departure); when nothing is predicted, the next scheduled time, or "Service ended".
+
+Board screen (sketch: `mbta-sketches.png`; the owner picked A on 2026-12-16):
+- A. One list, soonest first: up to 6 rows of a colored line badge (RED, OR, BL, GL, the bus
+  number), where it is going, and minutes (ARR / BRD in amber). Header "NEXT ARRIVALS" and the
+  clock.
+- B. A row per line and direction with the next three times; the stop's name in the header;
+  more rows go to a second page.
+- C. One line and direction per page, the next arrival at 5x with the following two under it,
+  and the next other arrival along the bottom.
+Countdowns run on the board itself between check-ins, from the arrival times and the reply's
+`serverTime` (like the Spotify bar).
+
+Steps:
+1. Server: `server/src/mbta.js` holds every MBTA call (like `sources/pdga.js`). Secret
+   MBTA_API_KEY (the owner requests the free key and stores it with `wrangler secret put`).
+   Settings: chosen stops, each with the routes and directions to show. While the board is in
+   the Transit state and on, the server reads predictions for those stops on a check-in when its
+   reading is 20 s old or more (one shared read, like Spotify), with If-Modified-Since, and the
+   every-minute job as a fallback. The board's reply gets `transit` (arrivals as times, line
+   badge text and color, headsign) and `display.state` "transit" with a faster check-in (about
+   20 s). Tests with a fake MBTA.
+2. Board: the chosen screen in `js/screens.js` and `board/lib/screens.py`, pixel tests, the loop
+   counting down, the mirror drawing it, a new board version. Older boards show their idle
+   screen in the Transit state.
+3. Phone: a Transit tab (or a section on the Board tab): find stops near him (the phone asks
+   for its location once, or he types an address or a stop name), pick the lines and directions
+   at each, see the next arrivals in full; Transit on the Board tab's switch; MassDOT credit and
+   a link to mbta.com.
+
+Still open:
+- Fewer than 6 arrivals coming (one quiet bus stop): blank rows, or larger rows.
+- Whether rows show only the next arrival per line and direction, or every arrival soonest first
+  (A as sketched lists every arrival, so one busy line could fill all 6 rows).
 
 ## Later (not started)
 
