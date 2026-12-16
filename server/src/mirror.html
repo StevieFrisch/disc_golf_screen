@@ -195,7 +195,8 @@
       function onFrame(info) {
         var d = info.view.display, line;
         if (info.screen === "off") line = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
-        else if (info.screen === "idle") line = d.state === "idle" ? "The idle screen (board state: Idle)" : "No live rounds: the idle screen";
+        else if (info.screen === "idle") line = (d.state === "idle" ? "The idle screen (board state: Idle)" : "No live rounds: the idle screen") +
+          (info.life ? ": Game of Life, generation " + info.life.gen + (info.life.fading ? ", fading for a fresh start" : "") + " (run " + info.life.seed + ")" : "");
         else line = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (line !== lastLine) {
           lastLine = line;
@@ -214,7 +215,7 @@
         ]);
       }
 
-      ["font.js", "display.js", "screens.js", "mirror.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "screens.js", "life.js", "mirror.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var el = document.createElement("script");

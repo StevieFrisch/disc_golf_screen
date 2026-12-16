@@ -35,6 +35,33 @@ var BoardMirror = (function () {
     var fb = new Framebuffer(128, 64, FONT_3X5);
     var led = new LedRenderer(opts.canvas, fb);
     var view = null, pages = [], clockOffset = 0, ownStart = Date.now(), frame = 0;
+    var life = null, lifeSeed = null, lifeTicks = 0;  /* Game of Life: the run being shown, ticks since it started */
+
+    /*
+     * The Game of Life the board shows: rebuilt from the "life:<seed>:<tick>" it reported at its
+     * last check-in, moved on by one tick per Life.TICK_MS. Without a recent report the mirror
+     * runs its own, with a new seed every 10 minutes of server time.
+     */
+    function lifeNow(serverNow) {
+      var st = view.status, seed, target;
+      var m = st && st.page ? /^life:(\d+):(\d+)$/.exec(st.page) : null;
+      var since = m && st.lastSeen && st.pageAge != null ? serverNow - (Date.parse(st.lastSeen) - st.pageAge) : -1;
+      if (m && since >= 0 && since < 15 * 60000) {
+        seed = Number(m[1]);
+        target = Number(m[2]) + Math.floor(since / Life.TICK_MS);
+      } else {
+        var slot = Math.floor(serverNow / 600000);
+        seed = (slot % 4294967295) + 1;
+        target = Math.floor((serverNow - slot * 600000) / Life.TICK_MS);
+      }
+      if (!life || lifeSeed !== seed || lifeTicks > target + 50) {
+        life = Life.start(seed);
+        lifeSeed = seed;
+        lifeTicks = 0;
+      }
+      if (target > lifeTicks) { Life.advance(life, target - lifeTicks); lifeTicks = target; }
+      return life;
+    }
 
     function refresh() {
       return fetch(opts.base + "/api/view", { cache: "no-store" }).then(function (r) {
@@ -77,14 +104,20 @@ var BoardMirror = (function () {
       if (!view) return;
       frame++;
       fb.clear();
-      var d = view.display, at = null, screen;
+      var d = view.display, at = null, screen, shownLife = null;
       fb.brightness = d.brightness;
       if (!d.on) screen = "off";
       else {
         at = where();
         if (!at) {
           screen = "idle";
-          Screens.drawIdle(fb, view.snapshot, frame);
+          if (d.idle === "life" && typeof Life !== "undefined") {
+            var serverNow = Date.now() + clockOffset;
+            shownLife = lifeNow(serverNow);
+            Life.draw(fb, shownLife, Life.clockText(serverNow, d.utcOffset));
+          } else {
+            Screens.drawIdle(fb, view.snapshot, frame);
+          }
         } else {
           screen = "page";
           Screens.drawPage(fb, pages[at.index], at.index, pages.length);
@@ -95,6 +128,7 @@ var BoardMirror = (function () {
       if (opts.onFrame) {
         opts.onFrame({
           view: view, pages: pages, screen: screen,
+          life: shownLife ? { seed: shownLife.seed, tick: shownLife.tick, gen: shownLife.gen, fading: shownLife.fade >= 0 } : null,
           index: at ? at.index : -1, page: at ? pages[at.index] : null,
           nextInMs: at ? at.nextInMs : null, following: at ? at.following : false
         });

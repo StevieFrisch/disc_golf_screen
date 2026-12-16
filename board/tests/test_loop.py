@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
 
 import board_app  # noqa: E402
 import checkin  # noqa: E402
+import life  # noqa: E402
 import pixels  # noqa: E402
 import screens  # noqa: E402
 
@@ -254,6 +255,69 @@ def idle_animates_and_pages_do_not_redraw():
     s.answer = (200, reply([player(1, 1)]))
     drew = run(b, 60000, 62000)
     assert drew == [60000], drew  # a single page: drawn once
+
+
+UPCOMING = [{"id": "u", "name": "Winter Chill Cup", "status": "upcoming", "startDate": "2027-01-09", "color": [1, 2, 3]}]
+
+
+def life_reply(**display):
+    r = reply([], events=UPCOMING, idle="life", utcOffset=-300, **display)
+    r["serverTime"] = "2026-12-15T20:41:30.000Z"
+    return r
+
+
+@test
+def game_of_life_ticks_every_200_ms_with_a_clock():
+    b, s = make()
+    s.answer = (200, life_reply())
+    run(b, 0, 100)
+    assert b.screen(0)[0] == "life", b.screen(0)
+    run(b, 100, 2100)
+    assert b.life.tick == 10, b.life.tick
+    assert b.screen(2000)[3] == "3:41 PM", b.screen(2000)
+    assert b.screen(31000)[3] == "3:42 PM", b.screen(31000)  # the clock moves on from the server's time
+
+
+@test
+def game_of_life_matches_the_life_module():
+    b, s = make()
+    s.answer = (200, life_reply(brightness=0.7))
+    run(b, 0, 5000)  # drawn by changes only, every tick
+    ref = life.Life(b.life.seed)
+    ref.advance(b.life.tick)
+    fb = pixels.Framebuffer(128, 64)
+    fb.brightness = 0.7
+    ref.draw(fb, b.screen(4900)[3], full=True)
+    assert fb.canvas.pixels == b.fb.canvas.pixels
+
+
+@test
+def game_of_life_reported_for_the_mirror():
+    b, s = make()
+    s.answer = (200, life_reply())
+    run(b, 0, 60100)
+    url = s.requests[1][0]
+    seed, tick = b.life.seed, b.life.tick
+    assert "&page=" + checkin._quote("life:%d:" % seed) in url, url
+    age = int(url.rsplit("&age=", 1)[1])
+    assert 0 <= age <= life.TICK_MS, age  # the tick due right now runs after the check-in
+
+
+@test
+def game_of_life_only_when_chosen_and_nothing_live():
+    b, s = make()
+    s.answer = (200, reply([], events=UPCOMING))  # the basket
+    run(b, 0, 1000)
+    assert b.life is None and b.screen(900)[0] == "idle"
+    s.answer = (200, life_reply())
+    run(b, 60000, 61000)
+    assert b.life is not None
+    s.answer = (200, reply([player(1, 1)], idle="life"))  # a round started: scores, and the next idle starts fresh
+    run(b, 120000, 121000)
+    assert b.life is None and b.screen(120900)[0] == "page"
+    s.answer = (200, life_reply(on=False))
+    run(b, 180000, 181000)
+    assert b.life is None and b.screen(180900)[0] == "off"
 
 
 @test

@@ -21,6 +21,7 @@ Unlike the browser, the board only redraws when what is on screen changes, becau
 in Python on the S3 is slow: event pages are drawn once, the idle animation every frame.
 """
 
+import life
 import screens
 
 FIRMWARE = "py-v3"
@@ -68,6 +69,9 @@ class Board:
         self.frame = 0
         self.fb.brightness = 1
         self._drawn = None
+        self.life = None        # Game of Life idle screen, while it is on screen
+        self.life_at = None     # when its last tick was due
+        self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
 
     # ---------- settings from the server ----------
 
@@ -91,6 +95,8 @@ class Board:
         report = None
         if self.pages and self.page_started is not None:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
+        elif self.life is not None:
+            report = {"page": "life:%d:%d" % (self.life.seed, self.life.tick), "age": now - self.life_at}
         try:
             reply = self.checkin(self.rssi() if self.rssi else None, report)
         except Exception as err:  # noqa: BLE001 - every failure counts the same
@@ -130,6 +136,8 @@ class Board:
             self.page_index = 0
             self.page_started = now
         self.data_version += 1
+        t = life.ms_of_day(reply.get("serverTime") or "")
+        self.time_base = None if t is None else (t, now)
 
     # ---------- the loop ----------
 
@@ -144,6 +152,7 @@ class Board:
         if self.next_checkin_at is None or now >= self.next_checkin_at:
             self.do_checkin(now, clock)
         self.frame += 1
+        self.step_life(now)
         if len(self.pages) > 1 and now - self.page_started >= self.page_ms():
             self.page_index = (self.page_index + 1) % len(self.pages)
             # A fixed schedule: no drift, so the phone's mirror stays in step. After a long stall, start fresh.
@@ -151,26 +160,63 @@ class Board:
                 self.page_started = now
             else:
                 self.page_started += self.page_ms()
-        return self.draw(clock)
+        return self.draw(clock, now)
 
-    def screen(self):
+    def idle_screen(self):
+        return "life" if self.display and self.display.get("idle") == "life" else "basket"
+
+    def step_life(self, now):
+        """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
+        if not (self.is_on() and self.snapshot and not self.pages and self.idle_screen() == "life"):
+            self.life = None
+            return
+        if self.life is None:
+            self.life = life.Life(now)
+            self.life_at = now
+            return
+        done = 0
+        while now - self.life_at >= life.TICK_MS and done < 3:
+            self.life.step()
+            self.life_at += life.TICK_MS
+            done += 1
+        if now - self.life_at >= 2000:  # far behind (slow drawing): drop the backlog
+            self.life_at = now
+
+    def clock_text(self, now):
+        if self.time_base is None or now is None:
+            return ""
+        offset = self.display.get("utcOffset") if self.display else 0
+        return life.clock_text(self.time_base[0] + (now - self.time_base[1]), offset or 0)
+
+    def screen(self, now=None):
         """What should be on screen, as a comparable tuple."""
         if not self.is_on():
             return ("off",)
         if not self.snapshot:
             return ("loading",)
+        if not self.pages and self.life is not None:
+            return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness)
         if not self.pages:
             return ("idle", self.data_version, self.frame % 80, self.fb.brightness)
         return ("page", self.data_version, self.page_index, len(self.pages), self.fb.brightness)
 
-    def draw(self, clock=None):
-        want = self.screen()
+    def draw(self, clock=None, now=None):
+        want = self.screen(now)
         if want == self._drawn:
             return False
         started = clock() if clock else None
         fb = self.fb
-        fb.clear()
         kind = want[0]
+        if kind == "life":
+            # Only the cells that changed, unless something else was on screen or the brightness changed.
+            before = self._drawn
+            full = not (before and before[0] == "life" and before[4] == want[4])
+            self.life.draw(fb, want[3], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        fb.clear()
         if kind == "loading":
             screens.draw_loading(fb)
         elif kind == "idle":
@@ -205,6 +251,7 @@ class Board:
             "layout": self.layout(),
             "screen": kind,
             "frame": self.frame,
+            "life": [self.life.seed, self.life.tick, self.life.gen] if self.life is not None else None,
             "pageIndex": self.page_index if page else None,
             "pageCount": len(self.pages),
             "pageKey": page["key"] if page else None,

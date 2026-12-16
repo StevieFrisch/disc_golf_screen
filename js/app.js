@@ -133,10 +133,31 @@
     updateStatus();
   }
 
+  /* Idle screen: from the phone settings in server mode, else the page's Idle screen menu. */
+  function idleScreen() {
+    return state.display && state.display.idle ? state.display.idle : $("idle-screen").value;
+  }
+
+  /* Game of Life: one tick per Life.TICK_MS while it is on screen, with this computer's clock. */
+  function stepLife(now) {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || idleScreen() !== "life") {
+      state.life = null;
+      return;
+    }
+    if (!state.life) { state.life = Life.start(now); state.lifeAt = now; return; }
+    for (var done = 0; now - state.lifeAt >= Life.TICK_MS && done < 3; done++) {
+      Life.tick(state.life);
+      state.lifeAt += Life.TICK_MS;
+    }
+    if (now - state.lifeAt >= 2000) state.lifeAt = now;
+  }
+
   function render() {
+    stepLife(Date.now());
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: leave the board dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (state.life) Life.draw(fb, state.life, Life.clockText(Date.now(), -new Date().getTimezoneOffset()));
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     led.draw();
@@ -159,7 +180,8 @@
     } else if (state.display && !state.display.on) {
       text = "Board off for quiet hours (set on the phone settings page).";
     } else if (!state.pages.length) {
-      text = "Idle screen: no followed players at a live event.";
+      text = "Idle screen: no followed players at a live event." + (state.life
+        ? " Game of Life, generation " + state.life.gen + (state.life.fade >= 0 ? ", fading out for a fresh start" : "") + "." : "");
     } else {
       var page = state.pages[state.pageIndex];
       var labels = { SF: "semifinals", F: "finals", PO: "playoff" };
@@ -248,6 +270,7 @@
     $("server-panel").hidden = !server;
     $("brightness").disabled = server;
     $("layout").disabled = server;
+    $("idle-screen").disabled = server;
     updateStatus();
     refresh();
   }

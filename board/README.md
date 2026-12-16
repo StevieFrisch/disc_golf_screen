@@ -10,7 +10,7 @@ Being built in steps:
 3. Check-in and main loop (done): `code.py`, `lib/board_app.py`, `lib/checkin.py`, tested on the laptop.
 4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
 5. Version 2 (done): every layout (Scores, Highlights, One list), page reports for the phone's live mirror, page timing that never drifts.
-6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it).
+6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it), and the Game of Life idle screen (`lib/life.py`, checked by `tests/test_life.py`).
 6. Cloud updates (done, not yet on hardware): the starter (`boot.py`, `code.py`, `lib/updater.py`) runs
    the current release and goes back to the last working one if a new one fails. Design and
    decisions: `BOARD-UPDATES.md` in the repo root.
@@ -89,6 +89,7 @@ From the repo root (needs Node and Python 3):
 ```
 python3 board/tests/test_pixels.py
 python3 board/tests/test_screens.py
+python3 board/tests/test_life.py
 python3 board/tests/test_loop.py
 python3 board/tests/test_patterns.py
 python3 board/tests/test_updates.py

@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list|results (sample data only; with a server the phone decides).
+ * ?layout=events|highlights|list|results and ?idle=basket|life (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
  * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
@@ -58,7 +58,8 @@
   };
 
   function boot() {
-    state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0 };
+    state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
+      life: null, lifeAt: 0, timeBase: null };
     fb.brightness = 1;
   }
 
@@ -73,7 +74,35 @@
   /* What the board reports about its screen at a check-in (for the phone's live mirror). */
   function screenReport() {
     var page = state.pages[state.pageIndex];
-    return page ? { page: page.key, age: Date.now() - state.pageStarted } : null;
+    if (page) return { page: page.key, age: Date.now() - state.pageStarted };
+    if (state.life) return { page: "life:" + state.life.seed + ":" + state.life.tick, age: Date.now() - state.lifeAt };
+    return null;
+  }
+
+  /* Idle screen: what the phone picked (sample data: ?idle=). */
+  function idleScreen() {
+    var asked = state.display ? state.display.idle : mode === "sample" ? params.get("idle") : null;
+    return asked === "life" ? "life" : "basket";
+  }
+
+  /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
+  function stepLife(now) {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || idleScreen() !== "life") {
+      state.life = null;
+      return;
+    }
+    if (!state.life) { state.life = Life.start(now); state.lifeAt = now; return; }
+    for (var done = 0; now - state.lifeAt >= Life.TICK_MS && done < 3; done++) {
+      Life.tick(state.life);
+      state.lifeAt += Life.TICK_MS;
+    }
+    if (now - state.lifeAt >= 2000) state.lifeAt = now;
+  }
+
+  /* The clock: the server's time moved on (sample data: this computer's time and zone). */
+  function lifeClock(now) {
+    if (state.timeBase) return Life.clockText(state.timeBase[0] + now - state.timeBase[1], state.display ? state.display.utcOffset : 0);
+    return mode === "sample" ? Life.clockText(now, -new Date().getTimezoneOffset()) : "";
   }
 
   /* One line describing a page of any layout, for the debug panel. */
@@ -98,6 +127,7 @@
       state.snapshot = snap;
       var reply = mode === "server" ? ServerSource.lastReply() : null;
       state.display = reply ? reply.display : null;
+      state.timeBase = reply && reply.serverTime ? [Date.parse(reply.serverTime), Date.now()] : null;
       dbg.askedLayout = state.display ? state.display.layout : null;
       fb.brightness = state.display ? state.display.brightness : 1;
       state.pages = Screens.buildPages(snap, Screens.rowsPerPage(fb.height), layout());
@@ -147,9 +177,11 @@
       /* Pages keep a fixed schedule (no drift, so the phone's mirror stays in step); after a long stall, start fresh. */
       state.pageStarted = now - state.pageStarted >= 2 * pageMs() ? now : state.pageStarted + pageMs();
     }
+    stepLife(now);
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (state.life) Life.draw(fb, state.life, lifeClock(now));
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     toPanelColors();
@@ -273,7 +305,7 @@
     var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
     fillKv("dbg-board", [
       ["Software", FIRMWARE + " (browser version of the S3 code)"],
-      ["Layouts it has", "Scores, Highlights, One list, Results, idle, loading"],
+      ["Layouts it has", "Scores, Highlights, One list, Results, idle (disc and basket, Game of Life), loading"],
       ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
       ["Demo mode", dbg.raw && dbg.raw.demo ? "on: made-up rounds" : "off", dbg.raw && dbg.raw.demo ? "warn" : ""],
       ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],
@@ -346,6 +378,7 @@
     ref.clear();
     var snap = state.snapshot;
     if (f.screen === "loading") Screens.drawLoading(ref);
+    else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {
       var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), py.status ? py.status.status.layout : "events");

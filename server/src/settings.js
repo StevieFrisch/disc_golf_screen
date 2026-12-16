@@ -31,6 +31,9 @@ const MAX_TAGS = TAG_COLORS.length;
 /* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time, or nothing. */
 export const BOARD_STATES = ["golf", "idle", "off"];
 
+/* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
+export const IDLE_SCREENS = ["basket", "life"];
+
 /* His own tags for grouping players (one per player), in his order. These three to start. */
 export const DEFAULT_TAGS = [
   { id: "close", name: "Close friends", color: "green" },
@@ -53,6 +56,7 @@ export function defaultSettings(roster) {
     cooldownEvent: 30,
     afterEvent: "results",
     state: "golf",
+    idleScreen: "basket",
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
@@ -128,6 +132,7 @@ export function cleanSettings(input, current) {
   if ("afterEvent" in input && AFTER_CHOICES.includes(input.afterEvent)) out.afterEvent = input.afterEvent;
   if ("demo" in input) out.demo = input.demo === true;
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
+  if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
   if (input.quiet && typeof input.quiet === "object") {
     const q = input.quiet;
     if ("enabled" in q) out.quiet.enabled = Boolean(q.enabled);
@@ -161,6 +166,18 @@ export function isQuietNow(settings, now) {
   return start < end ? t >= start && t < end : t >= start || t < end;
 }
 
+export function utcOffset(timeZone, now) {
+  try {
+    const p = {};
+    new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+      .formatToParts(now).forEach((x) => { p[x.type] = Number(x.value); });
+    const local = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+    return Math.round((local - Math.floor(now.getTime() / 60000) * 60000) / 60000);
+  } catch (e) {
+    return 0;
+  }
+}
+
 /* What the board should do right now. The board just follows this. */
 export function displayFor(settings, now) {
   const quiet = isQuietNow(settings, now);
@@ -172,6 +189,9 @@ export function displayFor(settings, now) {
     brightness: brightness / 100,
     pageSeconds: settings.pageSeconds,
     layout: settings.layout,
+    idle: settings.idleScreen || "basket",
+    /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
+    utcOffset: utcOffset(settings.timeZone, now),
     quiet
   };
 }

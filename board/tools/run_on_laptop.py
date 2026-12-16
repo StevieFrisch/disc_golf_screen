@@ -140,7 +140,8 @@ def main():
                     s = app.status(now)
                     self.send_json({"seq": shown["seq"], "pixels": shown["pixels"].hex(), "dataVersion": app.data_version,
                                     "screen": s["screen"], "frame": app.frame, "pageKey": s["pageKey"],
-                                    "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"]})
+                                    "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"],
+                                    "life": list(shown["life"]) if shown.get("life") else None})
                 elif self.path.startswith("/status"):
                     self.send_json({"status": app.status(now), "server": args.server, "tick": tick,
                                     "networkDown": session.down, "startedAt": started_wall,
@@ -176,6 +177,8 @@ def main():
                 if app.step(t, now_ms):
                     shown["pixels"] = bytes(fb.canvas.pixels)
                     shown["seq"] += 1
+                    d = app._drawn
+                    shown["life"] = (d[1], d[2], d[3]) if d and d[0] == "life" else None  # seed, tick, clock
                 s = app.status(t)
             if t - last_report >= 60000:
                 last_report = t

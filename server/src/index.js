@@ -27,19 +27,20 @@
  */
 import settingsHtml from "./settings.html";
 import { getValue, putValue } from "./store.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
 import displayJs from "../../js/display.js";
 import screensJs from "../../js/screens.js";
+import lifeJs from "../../js/life.js";
 import mirrorJs from "../../js/board-mirror.js";
 import mirrorHtml from "./mirror.html";
 import * as releases from "./releases.js";
 import { notePhase, boardView, COOLDOWNS } from "./phases.js";
 
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
-const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "mirror.js": mirrorJs };
+const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "mirror.js": mirrorJs };
 
 const PAGE_HEADERS = {
   "content-type": "text/html; charset=utf-8",
@@ -314,7 +315,7 @@ async function settingsPayload(env) {
     players: await playersPayload(env, settings, now),
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS },
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }

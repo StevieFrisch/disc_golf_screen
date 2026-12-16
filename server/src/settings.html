@@ -305,10 +305,10 @@
         <fieldset>
           <legend class="sr-legend">Idle screen</legend>
           <div class="options">
-            <label><input type="radio" name="idle-screen" value="basket" checked> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
+            <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><span>Conway's Game of Life, cells colored by age (new ones bright, old ones dim), with a clock. A fresh start when it settles down.</span></span></label>
+            <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
           </div>
         </fieldset>
-        <p class="muted" style="margin-top: 12px">More idle screens are coming, starting with Conway's Game of Life.</p>
       </section>
     </div>
 
@@ -1170,6 +1170,7 @@
         renderStatus();
         $("sample-banner").hidden = data.source !== "sample";
         renderStates();
+        document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) { r.checked = r.value === (data.settings.idleScreen || "basket"); });
         renderDisplay();
         renderQuiet();
         renderNotes();
@@ -1199,6 +1200,9 @@
       });
       $("time-zone").addEventListener("change", function () { save({ timeZone: this.value }); });
       $("demo").addEventListener("change", function () { save({ demo: this.checked }); });
+      document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) {
+        r.addEventListener("change", function () { if (this.checked) save({ idleScreen: this.value }); });
+      });
 
       /* ---------- Board now: a live copy of the board (mirror.js), drawn with the board's own code ---------- */
 
@@ -1223,7 +1227,7 @@
           : "The board has not reported yet: this shows what it will show.";
       }
 
-      ["font.js", "display.js", "screens.js", "mirror.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "screens.js", "life.js", "mirror.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var s = document.createElement("script");

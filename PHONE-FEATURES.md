@@ -13,7 +13,7 @@ what is still open, and whether it is built.
 - Quiet hours: from, until, dim or off, time zone.
 - About the data: PDGA attribution.
 
-## Feature 1: adding and organizing players (built 2026-12-15, not deployed)
+## Feature 1: adding and organizing players (built and deployed 2026-12-15)
 
 Decided (2026-12-15):
 - Add by PDGA number; the name is filled in by the server. There is no PDGA name search.
@@ -45,7 +45,7 @@ Built as designed. Extra safeguard: at most 30 lookups an hour, so a stuck page 
 Data available for this (private player events data): firstName, lastName, pdgaNum, division,
 averageRoundRating, and per event: officialName, tier, startDate, endDate, city, state, country.
 
-## Feature 2: the tabbed phone page (owner's spec, 2026-12-15; steps 1 and 2 built)
+## Feature 2: the tabbed phone page (owner's spec, 2026-12-15; steps 1 to 3 built)
 
 The page is split into tabs, switched from a floating tab bar at the bottom of the screen.
 
@@ -108,7 +108,11 @@ and TOT; the division leader on top in amber, then his on-board players by place
 page; each round's score dimmed except the best round (bright and underlined), total in par
 colors. The best round stands out on both versions.
 
-Step 2 built (2026-12-15, not deployed): server `server/src/phases.js` (round, cooldown, between,
+Step 3 built and deployed (2026-12-15): Game of Life on the Idle tab (owner's choices: 1-pixel
+cells, a clock at the bottom, cells colored by age, a fresh start when it gets stuck). The Idle tab
+chooses Game of Life or the disc and basket for both the Idle state and "nothing live" in Disc golf.
+
+Step 2 built (2026-12-15): server `server/src/phases.js` (round, cooldown, between,
 after, none), settings `cooldownRound`, `betweenRounds`, `cooldownEvent`, `afterEvent`; the board's
 Results layout (`results`, board version 3) in `js/screens.js` and `board/lib/screens.py`; each
 player's `rounds` from the sample data and the PDGA source; the Disc golf tab's Layout section

@@ -76,6 +76,12 @@
             <option value="results">Results (between and after rounds)</option>
           </select>
         </label>
+        <label>Idle screen
+          <select id="idle-screen">
+            <option value="basket" selected>Disc and basket</option>
+            <option value="life">Game of Life</option>
+          </select>
+        </label>
         <label>Brightness
           <select id="brightness">
             <option value="100" selected>100%</option>
@@ -473,6 +479,7 @@
   <script src="js/data-source.js"></script>
   <script src="js/server-source.js"></script>
   <script src="js/screens.js"></script>
+  <script src="js/life.js"></script>
   <script src="js/app.js"></script>
   <script>
     /* The live board button goes straight to the mirror when this browser has the settings link
