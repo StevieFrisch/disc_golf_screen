@@ -213,7 +213,9 @@ letters are sent to the board without accents ("Beyonce"), since its font has pl
 only; letters it still cannot draw show as "?". Boards on version 3 show their idle screen in
 the Spotify state.
 
-Step 3 built (2026-12-16): the Spotify tab on the phone page. Account (signed in as, when the
+Step 3 built (2026-12-16; changed the same day, owner: the board state is only chosen on the Board
+tab, so the "Show Spotify on the board" switch and the "On the board" section are gone, and "Show
+album cover" sits under Playing now): the Spotify tab on the phone page. Account (signed in as, when the
 sign-in runs out, highlighted two weeks before), Sign in with Spotify / Sign out, "Show Spotify
 on the board" (switching it off goes back to disc golf), what is playing in full with the time
 moving and an "Open this song in Spotify" link (Spotify's link-back rule), and a Spotify credit.

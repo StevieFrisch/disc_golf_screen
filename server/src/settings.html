@@ -174,7 +174,8 @@
     .song-bar span { display: block; height: 100%; background: #1ed760; }
     .song-bar.paused span { background: var(--accent); }
     .song-time { display: flex; justify-content: space-between; gap: 12px; font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0; }
-    .group.pad > p:last-child { margin-bottom: 0; }
+    .group.pad > p:last-child, .now-box > p:last-child { margin-bottom: 0; }
+    .now-box { padding: 12px 14px; }
     .warn-text { color: var(--accent); }
     .setup-link { flex: 1; min-width: 0; align-self: center; }
     button.danger { color: #ff6b6b; background: var(--raised); font-weight: 500; padding: 6px 12px; }
@@ -543,24 +544,15 @@
         <p class="foot" id="sp-account-note"></p>
       </section>
 
-      <section aria-labelledby="sp-board-title">
-        <h2 id="sp-board-title">On the board</h2>
+      <section aria-labelledby="sp-now-title">
+        <h2 id="sp-now-title">Playing now</h2>
         <div class="group">
-          <div class="cell">
-            <label for="sp-on"><span>Show Spotify on the board</span><span class="sub" id="sp-on-sub">Instead of disc golf. Also on the Board tab.</span></label>
-            <input type="checkbox" id="sp-on">
-          </div>
+          <div class="now-box" id="sp-now" aria-live="polite"></div>
           <div class="cell">
             <label for="sp-cover">Show album cover</label>
             <input type="checkbox" id="sp-cover">
           </div>
         </div>
-        <p class="foot">The board shows the song, artist, album and how far along it is, with "Now playing on Spotify" on top. Text too long for the screen scrolls. When nothing plays, it shows the idle screen. Switching it off goes back to disc golf.</p>
-      </section>
-
-      <section aria-labelledby="sp-now-title">
-        <h2 id="sp-now-title">Playing now</h2>
-        <div class="group pad" id="sp-now" aria-live="polite"></div>
       </section>
 
       <section aria-labelledby="sp-about-title">
@@ -1492,7 +1484,7 @@
       }
 
       function renderSpotify() {
-        var sp = data.spotify || {}, onBoard = data.settings.state === "spotify";
+        var sp = data.spotify || {};
         $("sp-not-ready").hidden = sp.ready !== false;
         $("sp-account").hidden = !sp.ready;
         $("sp-who").textContent = sp.signedIn ? (sp.name ? "Signed in as " + sp.name : "Signed in") : "Not signed in";
@@ -1506,7 +1498,7 @@
           $("sp-ends").classList.toggle("warn-text", days <= 14);
           note = days <= 14
             ? "Spotify ends a sign-in after 6 months. This one runs out in " + Math.max(days, 0) + (days === 1 ? " day" : " days") + ": sign out and sign in again to start a new 6 months."
-            : "Spotify ends a sign-in after 6 months, however often it is used. This page warns two weeks before.";
+            : "Spotify ends a sign-in after 6 months, however often it is used.";
         } else if (sp.ended && sp.endedWhy === "app") {
           note = "The Spotify app on the server changed, so the last sign-in" + (sp.name ? " (" + sp.name + ")" : "") + " ended. Sign in again with the account that made the new app.";
         } else if (sp.ended) {
@@ -1519,10 +1511,7 @@
           note = "Spotify did not accept the app's Client ID and secret stored on the server. Check them in the Spotify dashboard and store them again; the board tries again every 10 minutes.";
         }
         $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14) || sp.waitingWhy === "client"));
-        $("sp-on").checked = onBoard;
         $("sp-cover").checked = data.settings.spotifyCover !== false;
-        $("sp-on").disabled = !onBoard && !sp.signedIn;
-        $("sp-on-sub").textContent = !onBoard && !sp.signedIn ? "Sign in first." : "Instead of disc golf. Also on the Board tab.";
         renderSpotifyNow();
       }
 
@@ -1567,7 +1556,7 @@
             box.appendChild(el("p", "muted", !sp.signedIn ? "Not signed in."
               : sp.waitingWhy === "client" ? "Waiting: Spotify did not accept the app's Client ID and secret (see above)."
               : sp.waitingUntil ? "Spotify asked for a pause; the next read is at " + new Date(sp.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
-              : !onBoard ? "Spotify is only read while the board shows it. Switch it on above to see what is playing."
+              : !onBoard ? "Spotify is only read while the board shows it. Choose Spotify on the Board tab to see what is playing."
               : now ? "Nothing is playing." : "Nothing is playing, or the board has not read Spotify yet (once a minute)."));
           }
         }
@@ -1593,7 +1582,6 @@
         }
       });
 
-      $("sp-on").addEventListener("change", function () { save({ state: this.checked ? "spotify" : "golf" }); });
       $("sp-cover").addEventListener("change", function () { save({ spotifyCover: this.checked }); });
       $("sp-signout").addEventListener("click", function () {
         if (!confirm("Sign out of Spotify? The board stops showing Spotify until someone signs in again.")) return;
