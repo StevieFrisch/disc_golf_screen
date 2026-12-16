@@ -43,7 +43,8 @@ function fakeDb() {
 const SONG = {
   is_playing: true, progress_ms: 61000,
   item: { type: "track", name: "Everybody Wants to Rule the World", duration_ms: 251000,
-    artists: [{ name: "Tears for Fears" }], album: { name: "Songs from the Big Chair", images: [{ url: "https://i.scdn.co/x" }] }, popularity: 80 }
+    artists: [{ name: "Tears for Fears" }], album: { name: "Songs from the Big Chair", images: [{ url: "https://i.scdn.co/x" }] }, popularity: 80,
+    external_urls: { spotify: "https://open.spotify.com/track/abc123" } }
 };
 const EPISODE = { is_playing: false, progress_ms: 5000, item: { type: "episode", name: "Putting Tips", duration_ms: 1800000, show: { name: "Disc Talk" } } };
 
@@ -153,9 +154,11 @@ await check("what is playing: a song, only what the screen shows", async () => {
   const fake = (globalThis.fetch = fakeSpotify());
   await signIn(env, fake);
   const got = await spotify.poll(env, T0 + 60000);
-  eq(got.item, { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true });
+  eq(got.item, { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair", durationMs: 251000,
+    url: "https://open.spotify.com/track/abc123", progressMs: 61000, playing: true });
   const board = await spotify.forBoard(env, T0 + 70000);
-  eq(board, { item: got.item, readAt: new Date(T0 + 60000).toISOString() });
+  const { url, ...forBoard } = got.item;
+  eq(board, { item: forBoard, readAt: new Date(T0 + 60000).toISOString() }, "the board gets no link");
   if (/popularity|images|scdn/.test(JSON.stringify([...env.DB.rows.values()]))) throw new Error("kept more than the screen needs");
 });
 
@@ -164,7 +167,7 @@ await check("what is playing: a podcast, paused; nothing playing", async () => {
   const fake = (globalThis.fetch = fakeSpotify());
   await signIn(env, fake);
   fake.state.playing = EPISODE;
-  eq((await spotify.poll(env, T0 + 60000)).item, { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 1800000, progressMs: 5000, playing: false });
+  eq((await spotify.poll(env, T0 + 60000)).item, { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 1800000, url: null, progressMs: 5000, playing: false });
   fake.state.playing = null;
   eq((await spotify.poll(env, T0 + 120000)).item, null);
   eq((await spotify.forBoard(env, T0 + 130000)).item, null);
@@ -258,6 +261,32 @@ await check("the board gets plain letters (its font), the full text stays for th
   const board = (await spotify.forBoard(env, T0 + 61000)).item;
   eq([board.title, board.artists, board.album], ["Cafe", ["Beyonce"], "AEgaean"]);
   eq(JSON.parse(env.DB.rows.get("spotify_now")).item.title, "Café", "saved as Spotify sent it");
+});
+
+await check("the phone gets the song in full with its link, only while fresh and signed in", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = { ...SONG, item: { ...SONG.item, name: "Café", external_urls: { spotify: "javascript:alert(1)" } } };
+  await spotify.poll(env, T0 + 60000);
+  const st = await spotify.status(env, T0 + 61000);
+  eq([st.now.item.title, st.now.item.url, st.now.readAt], ["Café", null, new Date(T0 + 60000).toISOString()], "only open.spotify.com links");
+  eq((await spotify.status(env, T0 + 60000 + 6 * 60000)).now, null, "old");
+  await spotify.signOut(env);
+  eq((await spotify.status(env, T0 + 61000)).now, null, "signed out");
+});
+
+await check("only a sign-in started on the phone page may go back to it", async () => {
+  const env = env0();
+  globalThis.fetch = fakeSpotify();
+  const forged = await spotify.finishSignIn(env, new URL(REDIRECT + "?error=access_denied&state=forged"), REDIRECT, T0);
+  eq([forged.ok, forged.back], [false, undefined]);
+  const st = new URL(await spotify.startSignIn(env, REDIRECT, T0)).searchParams.get("state");
+  const cancelled = await spotify.finishSignIn(env, new URL(REDIRECT + "?error=access_denied&state=" + st), REDIRECT, T0);
+  eq([cancelled.ok, cancelled.back], [false, "cancelled"]);
+  const st2 = new URL(await spotify.startSignIn(env, REDIRECT, T0)).searchParams.get("state");
+  const bad = await spotify.finishSignIn(env, new URL(REDIRECT + "?code=wrong&state=" + st2), REDIRECT, T0);
+  eq([bad.ok, bad.back], [false, "failed"]);
 });
 
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));

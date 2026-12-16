@@ -147,6 +147,8 @@
       min-height: 44px; margin: 0; padding: 0 10px; border-radius: 10px; cursor: pointer;
       color: var(--soft); font-size: 1rem; font-weight: 600;
     }
+    #states { grid-auto-columns: minmax(max-content, 1fr); }
+    #states label { padding: 0 4px; white-space: nowrap; }
     .segmented.small label { min-height: 38px; border-radius: 8px; font-size: 0.9375rem; padding: 0 12px; }
     .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .segmented label:has(input:checked) { background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -163,6 +165,18 @@
     .options span span { display: block; color: var(--muted); font-size: 0.8125rem; }
     .value { color: var(--soft); font-variant-numeric: tabular-nums; font-size: 1rem; }
     .quiet-times[hidden] { display: none; }
+
+    /* ---------- Spotify ---------- */
+    .song-title { font-size: 1.0625rem; font-weight: 700; margin: 0; overflow-wrap: anywhere; }
+    .song-line { margin: 2px 0 0; color: var(--soft); overflow-wrap: anywhere; }
+    .song-line.muted { color: var(--muted); }
+    .song-bar { height: 4px; border-radius: 2px; background: var(--raised); margin: 12px 0 6px; overflow: hidden; }
+    .song-bar span { display: block; height: 100%; background: #1ed760; }
+    .song-bar.paused span { background: var(--accent); }
+    .song-time { display: flex; justify-content: space-between; gap: 12px; font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0; }
+    .group.pad > p:last-child { margin-bottom: 0; }
+    .warn-text { color: var(--accent); }
+    button.danger { color: #ff6b6b; background: var(--raised); font-weight: 500; padding: 6px 12px; }
 
     .saved {
       position: fixed; left: 50%; transform: translateX(-50%);
@@ -506,6 +520,48 @@
       </section>
     </div>
 
+    <!-- ================= Spotify ================= -->
+    <div role="tabpanel" id="panel-spotify" aria-labelledby="tab-spotify" tabindex="-1" hidden>
+      <section aria-labelledby="sp-account-title">
+        <h2 id="sp-account-title">Spotify account</h2>
+        <div class="group pad" id="sp-not-ready" hidden>
+          <p>Spotify is not set up yet. It needs a Spotify app made on the listener's own Premium account; then its Client ID and secret are stored on the server.</p>
+        </div>
+        <div class="group" id="sp-account" hidden>
+          <div class="cell"><span class="grow">Account</span><span class="value" id="sp-who"></span></div>
+          <div class="cell" id="sp-ends-row"><span class="grow">Sign-in runs out</span><span class="value" id="sp-ends"></span></div>
+          <div class="cell" id="sp-signin-row"><a class="grow" id="sp-signin" href="#">Sign in with Spotify</a><span class="chev" aria-hidden="true">›</span></div>
+          <div class="cell" id="sp-signout-row"><span class="grow">Sign out</span><button type="button" class="danger" id="sp-signout">Sign out</button></div>
+        </div>
+        <p class="foot" id="sp-account-note"></p>
+      </section>
+
+      <section aria-labelledby="sp-board-title">
+        <h2 id="sp-board-title">On the board</h2>
+        <div class="group">
+          <div class="cell">
+            <label for="sp-on"><span>Show Spotify on the board</span><span class="sub" id="sp-on-sub">Instead of disc golf. Also on the Board tab.</span></label>
+            <input type="checkbox" id="sp-on">
+          </div>
+        </div>
+        <p class="foot">The board shows the song, artist, album and how far along it is, with "Now playing on Spotify" on top. When nothing plays, it shows the idle screen. Switching it off goes back to disc golf.</p>
+      </section>
+
+      <section aria-labelledby="sp-now-title">
+        <h2 id="sp-now-title">Playing now</h2>
+        <div class="group pad" id="sp-now" aria-live="polite"></div>
+      </section>
+
+      <section aria-labelledby="sp-about-title">
+        <h2 id="sp-about-title">About the data</h2>
+        <div class="group pad">
+          <p>Song details come from Spotify. The board reads what is playing once a minute, and only while it shows Spotify. Nothing is kept as a history, and signing out deletes the sign-in and the last song.</p>
+          <p><a href="https://www.spotify.com" rel="noopener">spotify.com</a></p>
+          <p class="muted">This is a personal project and is not made or endorsed by Spotify.</p>
+        </div>
+      </section>
+    </div>
+
     <p class="saved" id="saved" role="status" aria-live="polite"></p>
   </main>
 
@@ -513,6 +569,7 @@
     <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true"><span class="tab-mark" aria-hidden="true"></span>Board</button>
     <button type="button" role="tab" id="tab-idle" aria-controls="panel-idle" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Idle</button>
     <button type="button" role="tab" id="tab-golf" aria-controls="panel-golf" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Disc golf</button>
+    <button type="button" role="tab" id="tab-spotify" aria-controls="panel-spotify" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Spotify</button>
   </nav>
 
   <dialog id="card" aria-labelledby="card-name">
@@ -633,7 +690,7 @@
 
       /* ---------- tabs ---------- */
 
-      var TABS = ["board", "idle", "golf"];
+      var TABS = ["board", "idle", "golf", "spotify"];
 
       function showTab(name) {
         if (TABS.indexOf(name) === -1) name = "board";
@@ -1408,7 +1465,127 @@
         $("demo").checked = data.settings.demo === true;
         renderFavorites();
         renderTags();
+        renderSpotify();
       }
+
+      /* ---------- Spotify ---------- */
+
+      function clockTime(ms) {
+        var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+        return (h ? h + ":" + (m < 10 ? "0" : "") + m : String(m)) + ":" + (sec < 10 ? "0" : "") + sec;
+      }
+
+      function longDate(iso) {
+        var d = new Date(iso);
+        return MONTHS[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+      }
+
+      function renderSpotify() {
+        var sp = data.spotify || {}, onBoard = data.settings.state === "spotify";
+        $("sp-not-ready").hidden = sp.ready !== false;
+        $("sp-account").hidden = !sp.ready;
+        $("sp-who").textContent = sp.signedIn ? (sp.name ? "Signed in as " + sp.name : "Signed in") : "Not signed in";
+        $("sp-ends-row").hidden = !sp.signedIn;
+        $("sp-signin-row").hidden = !sp.ready || sp.signedIn;
+        $("sp-signout-row").hidden = !sp.signedIn;
+        $("sp-signin").href = BASE + "/spotify/signin";
+        var note = "", days = sp.endsAt ? Math.ceil((Date.parse(sp.endsAt) - Date.now()) / 86400000) : null;
+        if (sp.signedIn) {
+          $("sp-ends").textContent = longDate(sp.endsAt);
+          $("sp-ends").classList.toggle("warn-text", days <= 14);
+          note = days <= 14
+            ? "Spotify ends a sign-in after 6 months. This one runs out in " + Math.max(days, 0) + (days === 1 ? " day" : " days") + ": sign out and sign in again to start a new 6 months."
+            : "Spotify ends a sign-in after 6 months, however often it is used. This page warns two weeks before.";
+        } else if (sp.ended) {
+          note = "The last sign-in" + (sp.name ? " (" + sp.name + ")" : "") + " ended: Spotify's 6 months ran out, or access was removed in Spotify. Sign in again.";
+        } else if (sp.ready) {
+          note = "Sign in with the Spotify account the music plays on. It must be the account that made the Spotify app.";
+        }
+        $("sp-account-note").textContent = note;
+        $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14)));
+        $("sp-on").checked = onBoard;
+        $("sp-on").disabled = !onBoard && !sp.signedIn;
+        $("sp-on-sub").textContent = !onBoard && !sp.signedIn ? "Sign in first." : "Instead of disc golf. Also on the Board tab.";
+        renderSpotifyNow();
+      }
+
+      /* What is playing, in full (the board shows it shortened). The time moves on here between reads. */
+      var spNowKey = "";
+      function renderSpotifyNow() {
+        var sp = data.spotify || {}, box = $("sp-now"), now = sp.now, item = now && now.item;
+        var onBoard = data.settings.state === "spotify";
+        var key, pos = 0;
+        if (item) {
+          pos = item.progressMs + (item.playing ? Math.max(0, Date.now() - Date.parse(now.readAt)) : 0);
+          if (item.durationMs) pos = Math.min(pos, item.durationMs);
+          key = JSON.stringify([item, now.readAt]);
+        } else {
+          key = [sp.signedIn, onBoard, Boolean(now), sp.waitingUntil].join("|");
+        }
+        if (key !== spNowKey) {
+          spNowKey = key;
+          box.textContent = "";
+          if (item) {
+            box.appendChild(el("p", "song-title", item.title || "(no title)"));
+            if (item.artists && item.artists.length) box.appendChild(el("p", "song-line", item.artists.join(", ")));
+            if (item.album) box.appendChild(el("p", "song-line muted", item.album));
+            var bar = el("div", "song-bar" + (item.playing ? "" : " paused"));
+            bar.setAttribute("aria-hidden", "true");
+            bar.appendChild(el("span"));
+            box.appendChild(bar);
+            var t = el("p", "song-time");
+            t.appendChild(el("span", "sp-pos"));
+            t.appendChild(el("span", null, (item.playing ? "Playing, " : "Paused, ") + clockTime(item.durationMs)));
+            box.appendChild(t);
+            if (item.url) {
+              var p = el("p");
+              p.style.margin = "10px 0 0";
+              var a = el("a", null, item.kind === "episode" ? "Open this episode in Spotify" : "Open this song in Spotify");
+              a.href = item.url;
+              a.rel = "noopener";
+              p.appendChild(a);
+              box.appendChild(p);
+            }
+          } else {
+            box.appendChild(el("p", "muted", !sp.signedIn ? "Not signed in."
+              : sp.waitingUntil ? "Spotify asked for a pause; the next read is at " + new Date(sp.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
+              : !onBoard ? "Spotify is only read while the board shows it. Switch it on above to see what is playing."
+              : now ? "Nothing is playing." : "Nothing is playing, or the board has not read Spotify yet (once a minute)."));
+          }
+        }
+        if (item) {
+          var span = box.querySelector(".song-bar span");
+          if (span) span.style.width = (item.durationMs ? Math.round(100 * pos / item.durationMs) : 0) + "%";
+          var at = box.querySelector(".sp-pos");
+          if (at) at.textContent = clockTime(pos);
+        }
+      }
+
+      setInterval(function () { if (data && !$("panel-spotify").hidden) renderSpotifyNow(); }, 1000);
+
+      $("sp-on").addEventListener("change", function () { save({ state: this.checked ? "spotify" : "golf" }); });
+      $("sp-signout").addEventListener("click", function () {
+        if (!confirm("Sign out of Spotify? The board stops showing Spotify until someone signs in again.")) return;
+        say("Signing out...");
+        fetch(BASE + "/api/spotify/signout", { method: "POST", cache: "no-store" }).then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.json();
+        }).then(function (next) {
+          data = next;
+          render();
+          say("Signed out of Spotify.");
+          $("sp-signin").focus();
+        }).catch(function () { say("Could not sign out. Check your connection and try again.", true); });
+      });
+
+      /* Back from Spotify's sign-in page. */
+      (function () {
+        var back = new URLSearchParams(location.search).get("spotify");
+        if (!back) return;
+        history.replaceState(null, "", location.pathname + location.hash);
+        var text = { "signed-in": "Signed in to Spotify.", cancelled: "Spotify sign-in was cancelled.", failed: "Spotify sign-in did not finish. Try again." }[back];
+        if (text) setTimeout(function () { say(text, back !== "signed-in"); }, 300);
+      })();
 
       $("brightness").addEventListener("input", function () {
         $("brightness-value").textContent = this.value + "%";
@@ -1455,7 +1632,7 @@ function spotifyLine(sp) {
         if (text !== lastText) { $("mirror-page").textContent = text; lastText = text; }
         var phase = d.state === "off" ? "" : phaseText(d);
         if (phase !== lastPhase) { $("phase-now").textContent = phase; lastPhase = phase; }
-        $("demo-badge").hidden = !info.view.demo || d.state === "idle" || d.state === "off";
+        $("demo-badge").hidden = !info.view.demo || d.state !== "golf";
         var st = info.view.status;
         $("mirror-note").textContent = st && st.page
           ? "Following the board, which reports its page at each check-in. Changes reach it within a minute."
@@ -1487,7 +1664,7 @@ function spotifyLine(sp) {
       /* Keep the board status fresh while the page is open. */
       setInterval(function () {
         if (document.visibilityState !== "visible" || !data) return;
-        request("GET").then(function (d) { data.status = d.status; renderStatus(); }).catch(function () {});
+        request("GET").then(function (d) { data.status = d.status; data.spotify = d.spotify; renderStatus(); renderSpotify(); }).catch(function () {});
       }, 30000);
     })();
   </script>

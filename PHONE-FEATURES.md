@@ -143,7 +143,7 @@ The owner compared three styles of the Board tab (grouped list, scoreboard, ligh
 grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
 on/off settings, a three-way switch for the board state, menus shown as values on the right.
 
-## Feature 3: Spotify "now playing" (planned 2026-12-15, steps 1 and 2 built)
+## Feature 3: Spotify "now playing" (planned 2026-12-15, steps 1 to 3 built)
 
 Owner's choices (2026-12-15):
 - The friend registers the Spotify developer app on his own Spotify account, which must keep
@@ -212,6 +212,13 @@ second, and stops at the end of the song until the next check-in brings the next
 letters are sent to the board without accents ("Beyonce"), since its font has plain capitals
 only; letters it still cannot draw show as "?". Boards on version 3 show their idle screen in
 the Spotify state.
+
+Step 3 built (2026-12-16): the Spotify tab on the phone page. Account (signed in as, when the
+sign-in runs out, highlighted two weeks before), Sign in with Spotify / Sign out, "Show Spotify
+on the board" (switching it off goes back to disc golf), what is playing in full with the time
+moving and an "Open this song in Spotify" link (Spotify's link-back rule), and a Spotify credit.
+Spotify joins Disc golf, Idle and Off on the Board tab once the Client ID and secret are stored.
+Before that, the tab says Spotify is not set up yet.
 Later: album art.
 
 ## Later (not started)

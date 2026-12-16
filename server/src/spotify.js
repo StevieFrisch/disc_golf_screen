@@ -83,14 +83,16 @@ export async function finishSignIn(env, url, redirectUri, now = Date.now()) {
     return { ok: false, reason: "This sign-in link is old or was not started from the settings page. Start again there." };
   }
   await putValue(env, "spotify_signin", null);  // one use only
+  /* From here on the sign-in really started on the phone page: "back" lets the phone page say what happened. */
   if (url.searchParams.get("error")) {
-    return { ok: false, reason: url.searchParams.get("error") === "access_denied" ? "Sign-in was cancelled on Spotify." : "Spotify did not finish the sign-in." };
+    const cancelled = url.searchParams.get("error") === "access_denied";
+    return { ok: false, back: cancelled ? "cancelled" : "failed", reason: cancelled ? "Sign-in was cancelled on Spotify." : "Spotify did not finish the sign-in." };
   }
   const code = url.searchParams.get("code");
-  if (!code) return { ok: false, reason: "Spotify did not finish the sign-in." };
+  if (!code) return { ok: false, back: "failed", reason: "Spotify did not finish the sign-in." };
   const r = await tokenRequest(env, { grant_type: "authorization_code", code, redirect_uri: redirectUri });
   if (r.status !== 200 || !r.body || !r.body.access_token || !r.body.refresh_token) {
-    return { ok: false, reason: "Spotify did not accept the sign-in (HTTP " + r.status + ")." };
+    return { ok: false, back: "failed", reason: "Spotify did not accept the sign-in (HTTP " + r.status + ")." };
   }
   const auth = {
     refresh: r.body.refresh_token,
@@ -154,6 +156,10 @@ async function backOff(env, now, res) {
   await putValue(env, "spotify_backoff", { until: now + wait });
 }
 
+function spotifyUrl(u) {
+  return typeof u === "string" && /^https:\/\/open\.spotify\.com\/[A-Za-z0-9_\/-]{1,200}$/.test(u) ? u : null;
+}
+
 /* What Spotify's currently-playing answer means for the board. Only what the screen shows. */
 export function mapPlaying(body) {
   const item = body && body.item;
@@ -168,6 +174,8 @@ export function mapPlaying(body) {
     artists: artists.map((a) => String(a).slice(0, 80)).slice(0, 4),
     album: episode ? null : String((item.album && item.album.name) || "").slice(0, 120) || null,
     durationMs: Number(item.duration_ms) || 0,
+    /* Spotify asks for a link back to the content: the phone shows it ("Open in Spotify"). */
+    url: spotifyUrl(item.external_urls && item.external_urls.spotify),
     progressMs: Math.max(0, Number(body.progress_ms) || 0),
     playing: Boolean(body.is_playing)
   };
@@ -223,7 +231,8 @@ export function forFont(text) {
 }
 
 function itemForBoard(item) {
-  return { ...item, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
+  const { url, ...rest } = item;  // the board cannot open links
+  return { ...rest, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
 }
 
 /* What goes to the board: the song (or null), with when it was read, so the board can move the progress bar. */
@@ -237,7 +246,7 @@ export async function forBoard(env, now = Date.now()) {
 export async function status(env, now = Date.now()) {
   const auth = await getValue(env, "spotify_auth");
   const backoff = await getValue(env, "spotify_backoff");
-  const out = { ready: ready(env), signedIn: false, ended: false, name: null, signedInAt: null, endsAt: null, waitingUntil: null };
+  const out = { ready: ready(env), signedIn: false, ended: false, name: null, signedInAt: null, endsAt: null, waitingUntil: null, now: null };
   if (auth && auth.refresh) {
     out.signedIn = true;
     out.name = auth.name || null;
@@ -248,5 +257,8 @@ export async function status(env, now = Date.now()) {
     out.name = auth.name || null;
   }
   if (backoff && now < backoff.until) out.waitingUntil = new Date(backoff.until).toISOString();
+  /* What is playing, as Spotify wrote it (the phone shows the whole text), while it is fresh. */
+  const saved = out.signedIn ? await getValue(env, "spotify_now") : null;
+  if (saved && now - saved.at <= STALE_MS) out.now = { item: saved.item, readAt: new Date(saved.at).toISOString() };
   return out;
 }

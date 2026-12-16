@@ -194,8 +194,12 @@ async function handleSpotifyCallback(request, env, url) {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (!spotify.ready(env)) return new Response("Not found", { status: 404 });
   const done = await spotify.finishSignIn(env, url, url.origin + "/spotify/callback");
-  if (!done.ok) {
+  /* Only a sign-in that started on the phone page goes back to it (the settings link is never shown otherwise). */
+  if (!done.ok && !done.back) {
     return new Response("Spotify sign-in did not finish. " + done.reason + "\n", { status: 400, headers: TEXT_HEADERS });
+  }
+  if (!done.ok) {
+    return new Response(null, { status: 302, headers: { location: "/s/" + env.SETTINGS_TOKEN + "?spotify=" + done.back + "#spotify", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
   }
   const settings = await loadSettings(env);
   await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
@@ -379,8 +383,8 @@ async function settingsPayload(env) {
     roster: source.roster,
     nameSearch: source === pdga && pdga.restReady(env),
     spotify: await spotify.status(env, now.getTime()),
-    /* Spotify as a board state shows on the phone with its tab (feature 3, step 3). */
-    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+    /* Spotify is offered as a board state once the server has the Spotify app's ID and secret. */
+    options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES.filter((s) => s !== "spotify" || spotify.ready(env) || settings.state === "spotify"), cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
 }
