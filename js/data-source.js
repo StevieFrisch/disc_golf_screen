@@ -65,13 +65,10 @@ var ScoreSource = (function () {
   };
 
   var FOLLOWED = [
-    /* p1, p2, p4, p10 and p14 carry the owner's test names (2026-12-16); the rest are invented. */
-    ["p1", "David Fleck", "cedar", "MPO"], ["p2", "Stevie Frisch", "cedar", "MPO"], ["p3", "Tess Morrow", "cedar", "FPO"],
-    ["p4", "Andrew Cochran", "cedar", "MPO"], ["p5", "Nora Vance", "cedar", "FPO"], ["p6", "Cal Dorsey", "cedar", "MPO"],
-    ["p7", "Mira Lund", "cedar", "FPO"], ["p8", "Theo Raskin", "cedar", "MPO"],
-    ["p9", "Wren Abbott", "lake", "FPO"], ["p10", "Stephen Durning", "lake", "MPO"], ["p11", "Juno Park", "lake", "FPO"],
-    ["p12", "Sam Kettering", "lake", "MPO"],
-    ["p13", "Lena Strand", "granite", "FPO"], ["p14", "Kevin Shields", "granite", "MPO"]
+    /* The owner's five test names (2026-12-16); the nine invented players are gone (owner, 2026-12-16). */
+    ["p1", "David Fleck", "cedar", "MPO"], ["p2", "Stevie Frisch", "cedar", "MPO"], ["p4", "Andrew Cochran", "cedar", "MPO"],
+    ["p10", "Stephen Durning", "lake", "MPO"],
+    ["p14", "Kevin Shields", "granite", "MPO"]
   ];
 
   /* Invented course pars, the same for every sample event (par 61 over 18 holes). */
@@ -284,8 +281,11 @@ var ScoreSource = (function () {
   }
 
   function importState(state) {
-    /* State saved before divisions and hole scores were added cannot be continued: start fresh. */
-    if (!state || !state.entrants || !state.entrants.every(function (e) { return e.division && (!e.followed || e.holes) && Array.isArray(e.rounds); })) {
+    /* State saved before divisions and hole scores were added cannot be continued, nor state with
+       other followed players than FOLLOWED (names changed or players removed): start fresh. */
+    var want = FOLLOWED.map(function (f) { return f[0] + "|" + f[1]; }).sort().join(",");
+    var had = state && state.entrants ? state.entrants.filter(function (e) { return e.followed; }).map(function (e) { return e.id + "|" + e.name; }).sort().join(",") : "";
+    if (!state || !state.entrants || had !== want || !state.entrants.every(function (e) { return e.division && (!e.followed || e.holes) && Array.isArray(e.rounds); })) {
       world = buildWorld(SCENARIOS[0].id);
       return;
     }
