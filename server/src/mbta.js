@@ -12,7 +12,8 @@
  * can combine several into one row (the 77 and the 96 from the same stop to Harvard): the row then
  * shows whichever leaves next. Up to MAX_FOLLOW directions in all; a stop id may be a station (it
  * covers its platforms). Up to MAX_STARS rows have a star: when more than 6 rows have something
- * coming, starred ones get a row first, then the soonest of the rest. settings.transit.order is
+ * coming, starred ones get a row first, then the soonest of the rest. A starred row whose next
+ * departure is more than 20 minutes away is sent without its star, so a sooner row can take its place. settings.transit.order is
  * "fixed" (his order) or "soonest" (soonest on top). Older settings (one direction per entry, with
  * its own star) are read as one-direction rows.
  *
@@ -70,6 +71,10 @@ import { forFont } from "./spotify.js";
 const API = "https://api-v3.mbta.com";
 export const MAX_FOLLOW = 10;
 export const MAX_STARS = 6;
+/* A starred row keeps its priority only while its next departure leaves within this many seconds;
+   further out it can give its place to a sooner unstarred row (owner, 2026-12-16). */
+export const STAR_WITHIN_S = 20 * 60;
+const starNow = (row, next, now) => row.star && next.length > 0 && secs(next[0].dep, now) <= STAR_WITHIN_S;
 export const NEXT_PER_ROW = 3;           // departures sent per row, so the board moves on as one leaves
 export const FRESH_MS = 20 * 1000;       // a check-in reads the MBTA again when the reading is this old
 export const CHECKIN_SECONDS = 20;       // how often the board checks in while it shows Transit
@@ -492,7 +497,7 @@ export async function forBoard(env, follow, order, now = Date.now()) {
   const r = await rows(env, follow, now);
   return {
     order: cleanOrder(order), readAt: r.readAt,
-    rows: r.rows.map(({ row, next }) => ({ ...lineOf(row.dirs[0]), star: row.star,
+    rows: r.rows.map(({ row, next }) => ({ ...lineOf(row.dirs[0]), star: starNow(row, next, now),
       next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...lineOf(x.d) })) }))
   };
 }
@@ -581,7 +586,7 @@ export async function forPhone(env, follow, order, now = Date.now()) {
   const r = await rows(env, follow, now);
   return {
     order: cleanOrder(order), readAt: r.readAt,
-    rows: r.rows.map(({ row, next }) => ({ star: row.star,
+    rows: r.rows.map(({ row, next }) => ({ star: starNow(row, next, now),
       dirs: row.dirs.map((d) => ({ ...lineOf(d), to: d.to, stop: d.stopName })),
       next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.fullHead || x.headsign, live: x.live, boarding: x.boarding,
         ...lineOf(x.d), stop: x.d.stopName })) }))

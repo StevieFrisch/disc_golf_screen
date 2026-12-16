@@ -565,6 +565,39 @@ ARR rolling back to "1 MIN" (owner saw it often on All rows, 2026-12-16):
   reading says it is later, unless the new time is more than 90 s away (a real delay shows again).
   Replayed on the same data: 0 roll-backs. `test_mbta.mjs` 38 rules.
 
+## Feature 5: home page layout (owner's spec, 2026-12-16; built)
+
+The tab bar is gone. The page is called le_matrix. Design language comes later; this is the layout.
+
+Header and home (`#home`):
+- Title "le_matrix" with an on/off switch beside it (`settings.power`; off keeps the chosen state, on returns to it). The old Off board state became this switch (an old saved "off" turns into power off).
+- The board status line ("Board online, last check-in ...") links home.
+- The sample-data banner stays (before PDGA is connected), then Board updates (patch notes) at the top.
+- Board state: one card per state, in this order and with these names: PDGA Leaderboard, Spotify Now Playing, MBTA Tracker, Clock, Idle Animation. Each card has a thumbnail of the board screen and a cog in the bottom right that opens that state's settings page; the rest of the card picks the state. Spotify can't be picked until it is set up on the server, but its cog still opens the setup.
+- Display: brightness, and seconds per page as a number box (3 to 120).
+- Quiet hours: as before, plus a dim brightness slider (5% to 50%, `quiet.dim`, 10% to start) between "During quiet hours" and "Time zone", shown when Dim is chosen.
+- A link to the full-size mirror, then Data attribution (PDGA, Spotify, MBTA/MassDOT credits together).
+- Board now (the live mirror on the phone) is removed.
+
+PDGA Leaderboard (`#golf`):
+- Layout: During round (dropdown and thumbnail); Between rounds (transition buffer, layout between rounds: Results, Idle Animation, MBTA Tracker, Clock, or Spotify Now Playing once set up); After event (transition buffer, Results or Idle Animation); Between events (a switch and a layout: Idle Animation, MBTA Tracker, Clock, Spotify; until the next event starts; switched off, the board goes dark between events). Server: `golfShows` in `phases.js`, `settings.betweenEvents` {on, show}; the board gets that state's reply, so no new board software.
+- Players: one search box ("Name or PDGA #") with a Search button; still grouped under tag headings with a count and an all-on switch. Each player: a tag color dot (tap to change the tag), name, PDGA number and current or next event, an on switch with no label text, and a trash can. "6 of 9 players on the board" under the list. The search popup card and "Player data provided by PDGA" under results stay. The sample-player picker shows only before PDGA is connected.
+- Tags: an Edit button across from the title. Tags show color and name and drag by their handle to reorder (arrow keys on the handle too). In Edit mode each has a trash can, and tapping one opens the tag card to rename or recolor it. "Add tag" below the list opens the same card for a new tag. Deleting a tag with players asks where they go.
+- Demo mode moved here.
+- The explanatory notes are gone.
+
+Spotify Now Playing (`#spotify`): Spotify account as before; Layout = the old "Playing now" (song, "From Spotify", "Open this song in Spotify", Show album cover).
+
+MBTA Tracker (`#transit`):
+- Layout: Departure Board / Single Train (no notes under it).
+- Departure Board: Following (unchanged) with "Stars get priority when over 6 directions are selected."; Data: Departure list order (Custom / Soonest, with its description), Show next two departures, Show live icon; Add stop; Next departures (with the Live note).
+- Rule change: a starred direction whose next departure is more than 20 minutes away is sent to the board without its star, so a sooner unstarred one can take its row (`STAR_WITHIN_S` in `mbta.js`).
+- Single Train: the train list (no "Your trains" heading), Layout (Line / Platform dropdown with thumbnail), Add stop, Next departures.
+
+Clock (`#clock`) and Idle Animation (`#idle`): the same choices, each with a thumbnail instead of a description. Idle keeps the Game of Life colors (shown when Game of Life is picked) and one note that it also shows when the other states have nothing.
+
+Thumbnails: `js/thumbs.js` draws each one once with the board's own code (screens.js, life.js) from fixed made-up data, at the phone's pixel size, only on the page in view; served to the phone like the mirror files.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

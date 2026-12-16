@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0f1012">
-  <title>Scoreboard settings</title>
+  <title>le_matrix</title>
   <style>
     /* Grouped-list style (owner's pick, 2026-12-15: option A of the style mockups). */
     :root {
@@ -21,7 +21,7 @@
       --ok: #5fd47a;
       --bad: #ff7a7a;
       --radius: 14px;
-      --tabbar: 64px;
+      --tabbar: 0px;
     }
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
@@ -37,7 +37,43 @@
       margin: 0 auto;
       padding: 22px 16px calc(var(--tabbar) + 64px + env(safe-area-inset-bottom));
     }
-    h1 { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 4px; }
+    h1 { font-size: 2rem; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 4px; }
+    a.status { text-decoration: none; min-height: 32px; }
+    .page-head { margin-top: 18px; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 600; }
+    .page-title { font-size: 1.5rem; font-weight: 800; margin: 2px 0 0; }
+    .page-title:focus { outline: none; }
+    .credit-title { font-size: 1rem; font-weight: 700; margin: 0 0 6px; }
+    .attribution .group + .group { margin-top: 10px; }
+
+    /* ---------- board state cards (home) ---------- */
+    .state-cards { display: grid; gap: 10px; }
+    .state-card { position: relative; background: var(--card); border-radius: var(--radius); border: 2px solid transparent; }
+    .state-card:has(input:checked) { border-color: var(--accent); }
+    .state-card label { display: block; margin: 0; padding: 12px 14px 14px; cursor: pointer; color: var(--text); }
+    .state-card input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+    .state-card .card-title { display: flex; align-items: center; gap: 8px; font-size: 1.0625rem; font-weight: 700; margin: 0 0 10px; padding-right: 8px; }
+    .state-card .card-title .on-mark { margin-left: auto; font-size: 0.75rem; font-weight: 700; color: var(--on-accent); background: var(--accent); border-radius: 6px; padding: 1px 7px; visibility: hidden; }
+    .state-card:has(input:checked) .on-mark { visibility: visible; }
+    .state-card .card-why { display: block; color: var(--muted); font-size: 0.8125rem; font-weight: 400; margin: 8px 0 0; padding-right: 52px; }
+    .state-card.unavailable label { cursor: default; }
+    .state-card.unavailable .thumb { opacity: 0.35; }
+    .state-card:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px; }
+    .state-card .thumb { width: calc(100% - 56px); }
+    .cog {
+      position: absolute; right: 8px; bottom: 8px; width: 44px; height: 44px; border-radius: 12px;
+      display: flex; align-items: center; justify-content: center; color: var(--soft); background: var(--raised);
+    }
+    .cog svg { width: 22px; height: 22px; }
+
+    /* Thumbnails: a still picture of a board screen, drawn by the board's own code (js/thumbs.js). */
+    canvas.thumb { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; background: #000; border-radius: 8px; }
+    .options.thumbs label { align-items: flex-start; }
+    .options.thumbs label > span { display: flex; flex-direction: column; gap: 8px; }
+    .options.thumbs input { margin-top: 2px; }
+    input.num { width: 5.5em; flex: none; min-height: 40px; text-align: right; font: inherit; color: var(--text); background: var(--raised); border: 1px solid transparent; border-radius: 10px; padding: 6px 10px; }
+    button.wide { width: 100%; margin-top: 10px; min-height: 48px; font-weight: 600; }
     p { margin: 0 0 10px; }
     .muted { color: var(--muted); font-size: 0.875rem; }
     .sr-legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -83,8 +119,6 @@
     .chev { color: #6b7079; }
     .foot { margin: 8px 4px 0; font-size: 0.8125rem; color: var(--muted); }
     .foot:empty { display: none; }
-    .phase-now { margin: 10px 0 0; padding: 10px 14px; border-radius: var(--radius); background: var(--card); font-size: 0.875rem; color: var(--soft); }
-    .phase-now:empty { display: none; }
 
     /* ---------- controls ---------- */
     label { display: block; font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; }
@@ -150,8 +184,6 @@
       min-height: 44px; margin: 0; padding: 0 10px; border-radius: 10px; cursor: pointer;
       color: var(--soft); font-size: 1rem; font-weight: 600;
     }
-    #states { grid-auto-columns: minmax(max-content, 1fr); }
-    #states label { padding: 0 4px; white-space: nowrap; }
     .segmented.small label { min-height: 38px; border-radius: 8px; font-size: 0.9375rem; padding: 0 12px; }
     .segmented input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
     .segmented label:has(input:checked) { background: var(--accent); color: var(--on-accent); font-weight: 700; }
@@ -193,14 +225,7 @@
     .saved:empty { visibility: hidden; }
     .saved.error { color: var(--bad); }
 
-    /* ---------- Board now ---------- */
-    .mirror { background: #000; border-radius: 8px; padding: 6px; margin: 12px 12px 10px; }
-    .mirror canvas { display: block; width: 100%; height: auto; }
-    .now-text { padding: 0 14px 12px; }
-    .now { font-size: 0.875rem; margin: 0 0 2px; color: var(--soft); overflow-wrap: anywhere; }
-    .now-text .muted { margin: 0; font-size: 0.8125rem; }
     .badge { display: inline-block; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.02em; color: var(--on-accent); background: var(--accent); border-radius: 6px; padding: 1px 7px; text-transform: none; }
-    .badge[hidden] { display: none; }
 
     a { color: var(--accent); }
     .attribution p { font-size: 0.875rem; }
@@ -211,25 +236,6 @@
     #notes-latest .note-text:last-child { margin-bottom: 0; }
     details summary { cursor: pointer; padding: 12px 0 2px; color: var(--text); }
     details .note-item { padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--line); }
-
-    /* ---------- floating tab bar ---------- */
-    .tabbar {
-      position: fixed; left: 50%; transform: translateX(-50%);
-      bottom: calc(10px + env(safe-area-inset-bottom));
-      width: min(528px, calc(100% - 24px)); height: var(--tabbar);
-      display: flex; gap: 2px; padding: 6px 4px;
-      background: rgba(28, 29, 33, 0.96); border: 1px solid var(--line); border-radius: 20px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-      z-index: 10;
-    }
-    .tabbar button {
-      flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; padding: 0; white-space: nowrap; letter-spacing: -0.02em;
-      background: transparent; color: var(--muted); font-weight: 600; font-size: 0.75rem;
-      border-radius: 14px;
-    }
-    .tabbar button[aria-selected="true"] { background: #2c2e33; color: #fff; font-weight: 700; }
-    .tab-mark { display: none; }
 
     /* ---------- players ---------- */
     .add-row { display: flex; gap: 8px; }
@@ -250,9 +256,9 @@
     .players .who > span { display: block; color: var(--muted); font-size: 0.8125rem; }
     .players .who .meta .swatch-dot { margin: 0 4px 0 2px; vertical-align: 0; }
     .players .who .live { color: var(--ok); }
-    .players .tools { display: flex; gap: 8px; width: 100%; }
-    .players .tools select { flex: 1; min-width: 0; min-height: 40px; }
-    .players .tools button { min-height: 40px; }
+    .players li { flex-wrap: nowrap; padding: 8px 8px 8px 6px; }
+    .tag-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; flex: none; background: none; display: flex; align-items: center; justify-content: center; }
+    .tag-btn .swatch-dot { width: 16px; height: 16px; }
     .players li.off .who strong { color: var(--muted); }
     .empty { color: var(--muted); margin: 0; padding: 14px; background: var(--card); border-radius: var(--radius); }
     .onboard { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 0.8125rem; white-space: nowrap; }
@@ -324,7 +330,6 @@
     .tr-arrivals li.none .when { color: var(--muted); font-weight: 400; font-size: 0.8125rem; white-space: normal; text-align: right; }
     .tr-find { display: grid; gap: 10px; }
     #tr-error:empty, #tr-card-error:empty, #tr-from:empty { display: none; }
-    .tabbar button { font-size: 0.8125rem; padding: 0 2px; }
 
     /* ---------- popup card ---------- */
     dialog {
@@ -341,17 +346,16 @@
 
     /* ---------- tags ---------- */
     .tags { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--radius); }
-    .tags li { padding: 12px 14px; }
+    .tags li { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 4px 6px 4px 10px; background: var(--card); }
+    .tags li:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+    .tags li:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+    .tags li:only-child { border-radius: var(--radius); }
     .tags li + li { border-top: 1px solid var(--line); }
-    .tags .tag-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .tags .tag-row input { flex: 1 1 150px; min-width: 0; }
-    .tags .tag-row .tag-tools { display: flex; gap: 8px; margin-left: auto; }
-    .tags .tag-row button { padding: 6px 10px; }
-    .tags .tag-row button.arrow { width: 44px; padding: 0; font-size: 1.1rem; }
-    .tags .tag-row button.color { width: 44px; padding: 0; display: flex; align-items: center; justify-content: center; flex: none; }
-    .tags .tag-row button.color .swatch-dot { width: 20px; height: 20px; }
-    .tags .move { margin-top: 10px; }
-    .tags .count-note { color: var(--muted); font-size: 0.8125rem; margin: 6px 0 0; }
+    .tags li.lifted { position: relative; z-index: 2; background: var(--raised); border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); }
+    .tags .tag-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: none; color: var(--text); font-weight: 500; text-align: left; padding: 8px 4px; min-height: 44px; overflow-wrap: anywhere; }
+    .tags span.tag-name { cursor: default; }
+    .tags .tag-name .swatch-dot { width: 16px; height: 16px; }
+    .tags .count-note { color: var(--muted); font-size: 0.8125rem; white-space: nowrap; margin-right: 4px; }
     .swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; padding: 0; border: 0; }
     .group.pad > .swatches { margin: 0; }
     .swatches legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; width: 100%; }
@@ -369,39 +373,29 @@
 </head>
 <body>
   <main>
-    <h1>Scoreboard</h1>
-    <p class="status" id="board-status"><span class="dot" aria-hidden="true"></span><span>Loading...</span></p>
+    <header class="top">
+      <h1>le_matrix</h1>
+      <input type="checkbox" id="power" aria-label="Board on">
+    </header>
+    <a class="status" id="board-status" href="#home"><span class="dot" aria-hidden="true"></span><span>Loading...</span></a>
     <p class="banner" id="sample-banner" hidden>Showing made-up sample players until the PDGA connection is set up.</p>
 
-    <!-- ================= Board Home ================= -->
-    <div role="tabpanel" id="panel-board" aria-labelledby="tab-board" tabindex="-1">
-      <section aria-labelledby="now-title">
-        <h2 id="now-title">Board now <span class="badge" id="demo-badge" hidden>DEMO</span></h2>
-        <div class="group">
-          <div>
-            <div class="mirror"><canvas id="mirror" role="img" aria-label="Live copy of the scoreboard"></canvas></div>
-            <div class="now-text">
-              <p class="now" id="mirror-page" aria-live="polite">Loading...</p>
-              <p class="muted" id="mirror-note"></p>
-            </div>
-          </div>
-          <a class="cell" id="mirror-link" href="#"><span class="grow">Full-size mirror with details</span><span class="chev" aria-hidden="true">›</span></a>
+    <!-- ================= Home ================= -->
+    <div class="page" id="page-home">
+      <section aria-labelledby="notes-title" id="notes-section" hidden>
+        <h2 id="notes-title">Board updates</h2>
+        <div class="group pad">
+          <div id="notes-latest"></div>
+          <details id="notes-earlier" hidden>
+            <summary>Earlier updates</summary>
+            <div id="notes-list"></div>
+          </details>
         </div>
       </section>
 
       <section aria-labelledby="state-title">
-        <h2 id="state-title">What the board shows</h2>
-        <fieldset>
-          <legend class="sr-legend">Board state</legend>
-          <div class="segmented" id="states"></div>
-        </fieldset>
-        <p class="foot" id="state-note"></p>
-        <div class="group" style="margin-top: 12px">
-          <div class="cell">
-            <label for="demo"><span>Demo mode</span><span class="sub">Made-up rounds instead of real scores, for the off-season or to show it off. Your saved players are kept.</span></label>
-            <input type="checkbox" id="demo">
-          </div>
-        </div>
+        <h2 id="state-title">Board state</h2>
+        <div class="state-cards" id="states" role="radiogroup" aria-labelledby="state-title"></div>
       </section>
 
       <section aria-labelledby="display-title">
@@ -413,10 +407,10 @@
           </div>
           <div class="cell">
             <label for="page-seconds">Seconds per page</label>
-            <select id="page-seconds"></select>
+            <input type="number" id="page-seconds" class="num" inputmode="numeric" min="3" max="120" step="1">
           </div>
         </div>
-        <p class="foot">Pages only change when there is more than one.</p>
+        <p class="foot">Pages only change when there is more than one. Any number from 3 to 120.</p>
       </section>
 
       <section aria-labelledby="quiet-title">
@@ -442,6 +436,10 @@
                 <label><input type="radio" name="quiet-mode" value="off">Off</label>
               </div>
             </div>
+            <div class="cell stack" id="quiet-dim-row">
+              <div class="cell-head"><label for="quiet-dim">Dim brightness</label><span class="value" id="quiet-dim-value"></span></div>
+              <input type="range" id="quiet-dim" min="5" max="50" step="1">
+            </div>
             <div class="cell">
               <label for="time-zone">Time zone</label>
               <select id="time-zone"></select>
@@ -450,89 +448,95 @@
         </div>
       </section>
 
-      <section aria-labelledby="notes-title" id="notes-section" hidden>
-        <h2 id="notes-title">Board updates</h2>
-        <div class="group pad">
-          <div id="notes-latest"></div>
-          <details id="notes-earlier" hidden>
-            <summary>Earlier updates</summary>
-            <div id="notes-list"></div>
-          </details>
+      <section aria-label="Board mirror">
+        <div class="group">
+          <a class="cell" id="mirror-link" href="#"><span class="grow">Full-size mirror with details</span><span class="chev" aria-hidden="true">›</span></a>
         </div>
+      </section>
+
+      <section class="attribution" aria-labelledby="data-title">
+        <h2 id="data-title">Data attribution</h2>
+        <div class="group pad">
+          <h3 class="credit-title">PDGA</h3>
+          <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
+          <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
+        </div>
+        <div class="group pad">
+          <h3 class="credit-title">Spotify</h3>
+          <p>Song details come from Spotify. The board reads what is playing only while it shows Spotify. Nothing is kept as a history, and signing out deletes the sign-in and the last song.</p>
+          <p><a href="https://www.spotify.com" rel="noopener">spotify.com</a></p>
+        </div>
+        <div class="group pad">
+          <h3 class="credit-title">MBTA</h3>
+          <p>Arrival predictions and timetables are provided by MassDOT (the Massachusetts Department of Transportation) through the MBTA's public data. The board reads them about every 20 seconds, and only while it shows them.</p>
+          <p>"Find stops near me" uses this phone's location once to look up nearby stops. It is not saved. An address you search for is looked up with the US Census Bureau's address service, then forgotten.</p>
+          <p><a href="https://www.mbta.com" rel="noopener">mbta.com</a></p>
+        </div>
+        <p class="foot">This is a personal project and is not made or endorsed by the PDGA, Spotify, the MBTA or MassDOT.</p>
       </section>
     </div>
 
-    <!-- ================= Idle ================= -->
-    <div role="tabpanel" id="panel-idle" aria-labelledby="tab-idle" tabindex="-1" hidden>
-      <section aria-labelledby="idle-title">
-        <h2 id="idle-title">Idle screen</h2>
-        <fieldset>
-          <legend class="sr-legend">Idle screen</legend>
-          <div class="group options">
-            <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><span>Conway's Game of Life with a clock, live cells in the color below. A fresh start when it settles down.</span></span></label>
-            <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><span>A disc flies into a basket, with the next event you follow and its date.</span></span></label>
-          </div>
-        </fieldset>
-        <p class="foot">What the board shows when its state is Idle, and when Disc golf has nothing live to show.</p>
-      </section>
-
-      <section aria-labelledby="life-color-title">
-        <h2 id="life-color-title">Game of Life color</h2>
-        <div class="group pad">
-          <fieldset class="swatches" id="life-colors"><legend class="sr-legend">Game of Life color</legend></fieldset>
-        </div>
-      </section>
-    </div>
-
-    <!-- ================= Disc Golf ================= -->
-    <div role="tabpanel" id="panel-golf" aria-labelledby="tab-golf" tabindex="-1" hidden>
+    <!-- ================= PDGA Leaderboard ================= -->
+    <div class="page" id="page-golf" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="golf-title" tabindex="-1">PDGA Leaderboard</h2></div>
       <section aria-labelledby="layout-title">
         <h2 id="layout-title">Layout</h2>
+        <h3 class="group-caption">During round</h3>
         <div class="group">
           <div class="cell stack">
-            <label for="layout">During a round</label>
+            <label for="layout" class="sr-legend">Layout during a round</label>
             <select id="layout"></select>
+            <canvas class="thumb" id="thumb-layout" aria-hidden="true"></canvas>
           </div>
         </div>
-        <p class="foot">While anyone on the board is on the course, the round layout shows, even if another event has finished.</p>
-        <h3 class="group-caption">After each round</h3>
+        <h3 class="group-caption">Between rounds</h3>
         <div class="group">
           <div class="cell">
-            <label for="cooldown-round">Keep the scores up for</label>
+            <label for="cooldown-round">Transition buffer</label>
             <select id="cooldown-round" data-cooldown="cooldownRound"></select>
           </div>
           <div class="cell stack">
-            <label for="between-rounds">Then, until the next round</label>
-            <select id="between-rounds">
-              <option value="results">Results so far, round by round</option>
-              <option value="idle">The idle screen</option>
-            </select>
+            <label for="between-rounds">Layout between rounds</label>
+            <select id="between-rounds"></select>
+            <canvas class="thumb" id="thumb-between" aria-hidden="true"></canvas>
           </div>
         </div>
-        <h3 class="group-caption">After the event</h3>
+        <h3 class="group-caption">After event</h3>
         <div class="group">
           <div class="cell">
-            <label for="cooldown-event">Keep the scores up for</label>
+            <label for="cooldown-event">Transition buffer</label>
             <select id="cooldown-event" data-cooldown="cooldownEvent"></select>
           </div>
           <div class="cell stack">
-            <label for="after-event">Then</label>
+            <label for="after-event">Layout after event</label>
             <select id="after-event">
               <option value="results">Final results, through the next day</option>
-              <option value="idle">The idle screen</option>
+              <option value="idle">Idle animation</option>
             </select>
+            <canvas class="thumb" id="thumb-after" aria-hidden="true"></canvas>
           </div>
         </div>
-        <p class="phase-now" id="phase-now" aria-live="polite"></p>
+        <h3 class="group-caption">Between events</h3>
+        <div class="group">
+          <div class="cell">
+            <label for="between-events-on">Show layout between events</label>
+            <input type="checkbox" id="between-events-on">
+          </div>
+          <div class="cell stack" id="between-events-row">
+            <label for="between-events">Layout between events</label>
+            <select id="between-events"></select>
+            <canvas class="thumb" id="thumb-between-events" aria-hidden="true"></canvas>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="fav-title">
         <h2 id="fav-title" tabindex="-1">Players</h2>
         <form id="search-form" class="group" novalidate>
           <div class="cell stack" id="add-pdga" hidden>
-            <label for="pdga-number" id="pdga-number-label">Add a player by PDGA number</label>
+            <label for="pdga-number" id="pdga-number-label">Add player</label>
             <div class="add-row">
-              <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" maxlength="9" spellcheck="false">
+              <input type="text" id="pdga-number" autocomplete="off" maxlength="60" spellcheck="false" placeholder="Name or PDGA #">
               <button type="submit" id="lookup">Search</button>
             </div>
           </div>
@@ -550,37 +554,34 @@
           <ul class="results group" id="search-results"></ul>
           <p class="foot" id="search-credit" hidden>Player data provided by <a href="https://www.pdga.com" rel="noopener">PDGA</a>.</p>
         </div>
-        <p class="foot" id="active-count" aria-live="polite"></p>
         <div id="favorites"></div>
+        <p class="foot" id="active-count" aria-live="polite"></p>
       </section>
 
       <section aria-labelledby="tags-title">
-        <h2 id="tags-title" tabindex="-1">Tags</h2>
+        <div class="section-head">
+          <h2 id="tags-title" tabindex="-1">Tags</h2>
+          <button type="button" class="text-btn" id="tags-edit" aria-pressed="false">Edit</button>
+        </div>
         <ul class="tags" id="tags"></ul>
-        <p class="foot">Group your players. Every player has one tag, and every tag its own color. Rename a tag by editing its name.</p>
-        <form id="tag-form" class="group pad" novalidate style="margin-top: 12px">
-          <div class="field">
-            <label for="new-tag">New tag</label>
-            <input type="text" id="new-tag" autocomplete="off" maxlength="24">
-          </div>
-          <fieldset class="swatches" id="new-tag-colors"><legend>Color for the new tag</legend></fieldset>
-          <p style="margin: 14px 0 0"><button type="submit" id="add-tag-button">Add tag</button></p>
-        </form>
+        <button type="button" class="secondary wide" id="add-tag-button">Add tag</button>
         <p class="foot" id="tag-error" role="alert"></p>
       </section>
 
-      <section class="attribution" aria-labelledby="data-title">
-        <h2 id="data-title">About the data</h2>
-        <div class="group pad">
-          <p>Live scores, events and player information are provided by the Professional Disc Golf Association (PDGA). Data: PDGA.</p>
-          <p><a href="https://www.pdga.com" rel="noopener">pdga.com</a></p>
-          <p class="muted">This is a personal project and is not made or endorsed by the PDGA.</p>
+      <section aria-labelledby="demo-title">
+        <h2 id="demo-title">Demo mode</h2>
+        <div class="group">
+          <div class="cell">
+            <label for="demo"><span>Demo mode</span><span class="sub">Made-up rounds instead of real scores, for the off-season or to show it off. Your saved players are kept.</span></label>
+            <input type="checkbox" id="demo">
+          </div>
         </div>
       </section>
     </div>
 
-    <!-- ================= Spotify ================= -->
-    <div role="tabpanel" id="panel-spotify" aria-labelledby="tab-spotify" tabindex="-1" hidden>
+    <!-- ================= Spotify Now Playing ================= -->
+    <div class="page" id="page-spotify" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="spotify-title" tabindex="-1">Spotify Now Playing</h2></div>
       <section aria-labelledby="sp-account-title">
         <h2 id="sp-account-title">Spotify account</h2>
         <div class="group pad" id="sp-not-ready" hidden>
@@ -602,7 +603,7 @@
       </section>
 
       <section aria-labelledby="sp-now-title">
-        <h2 id="sp-now-title">Playing now</h2>
+        <h2 id="sp-now-title">Layout</h2>
         <div class="group">
           <div class="now-box" id="sp-now" aria-live="polite"></div>
           <div class="cell">
@@ -611,55 +612,40 @@
           </div>
         </div>
       </section>
-
-      <section aria-labelledby="sp-about-title">
-        <h2 id="sp-about-title">About the data</h2>
-        <div class="group pad">
-          <p>Song details come from Spotify. The board reads what is playing once a minute, and only while it shows Spotify. Nothing is kept as a history, and signing out deletes the sign-in and the last song.</p>
-          <p><a href="https://www.spotify.com" rel="noopener">spotify.com</a></p>
-          <p class="muted">This is a personal project and is not made or endorsed by Spotify.</p>
-        </div>
-      </section>
     </div>
 
-    <!-- ================= Clock ================= -->
-    <div role="tabpanel" id="panel-clock" aria-labelledby="tab-clock" tabindex="-1" hidden>
-      <section aria-labelledby="clock-title">
-        <h2 id="clock-title">Clock style</h2>
-        <fieldset>
-          <legend class="sr-legend">Clock style</legend>
-          <div class="group options" id="clock-styles"></div>
-        </fieldset>
-        <p class="foot" id="clock-note"></p>
-      </section>
-    </div>
-
-    <!-- ================= Transit ================= -->
-    <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
+    <!-- ================= MBTA Tracker ================= -->
+    <div class="page" id="page-transit" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="transit-title" tabindex="-1">MBTA Tracker</h2></div>
       <section aria-labelledby="tr-mode-title" id="tr-mode-section">
-        <h2 id="tr-mode-title">What the board shows</h2>
+        <h2 id="tr-mode-title">Layout</h2>
         <fieldset>
-          <legend class="sr-legend">What the board shows</legend>
+          <legend class="sr-legend">Layout</legend>
           <div class="segmented" id="tr-mode">
-            <label><input type="radio" name="tr-mode" value="rows" aria-describedby="tr-mode-note">All rows</label>
-            <label><input type="radio" name="tr-mode" value="one" aria-describedby="tr-mode-note">One train</label>
+            <label><input type="radio" name="tr-mode" value="rows">Departure Board</label>
+            <label><input type="radio" name="tr-mode" value="one">Single Train</label>
           </div>
         </fieldset>
         <div id="tr-one" hidden>
-          <h2 id="tr-trains-title" class="sub-head">Your trains</h2>
           <fieldset>
             <legend class="sr-legend">Which train the board follows</legend>
-            <div class="group options" id="tr-one-pick"></div>
-          </fieldset>
-          <fieldset>
-            <legend class="sr-legend">How it looks</legend>
-            <div class="segmented" id="tr-view" style="margin-top: 12px">
-              <label><input type="radio" name="tr-view" value="strip" aria-describedby="tr-mode-note">Line</label>
-              <label><input type="radio" name="tr-view" value="platform" aria-describedby="tr-mode-note">Platform</label>
-            </div>
+            <div class="group options" id="tr-one-pick" style="margin-top: 12px"></div>
           </fieldset>
         </div>
-        <p class="foot" id="tr-mode-note"></p>
+      </section>
+
+      <section aria-labelledby="tr-view-title" id="tr-view-section" hidden>
+        <h2 id="tr-view-title">Layout</h2>
+        <div class="group">
+          <div class="cell stack">
+            <label for="tr-view" class="sr-legend">Single train layout</label>
+            <select id="tr-view">
+              <option value="strip">Line</option>
+              <option value="platform">Platform</option>
+            </select>
+            <canvas class="thumb" id="thumb-one" aria-hidden="true"></canvas>
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="tr-follow-title" id="tr-follow-section">
@@ -672,29 +658,30 @@
       </section>
 
       <section aria-labelledby="tr-order-title" id="tr-rows-section">
-        <h2 id="tr-order-title">On the board</h2>
+        <h2 id="tr-order-title">Data</h2>
+        <h3 class="group-caption" id="tr-order-label">Departure list order</h3>
         <fieldset>
-          <legend class="sr-legend">Row order on the board</legend>
+          <legend class="sr-legend">Departure list order</legend>
           <div class="segmented" id="tr-order">
-            <label><input type="radio" name="tr-order" value="fixed" aria-describedby="tr-order-note">Your order</label>
-            <label><input type="radio" name="tr-order" value="soonest" aria-describedby="tr-order-note">Soonest on top</label>
+            <label><input type="radio" name="tr-order" value="fixed" aria-describedby="tr-order-note">Custom</label>
+            <label><input type="radio" name="tr-order" value="soonest" aria-describedby="tr-order-note">Soonest</label>
           </div>
         </fieldset>
         <p class="foot" id="tr-order-note"></p>
         <div class="group" style="margin-top: 12px">
           <div class="cell">
-            <label for="tr-two"><span>Show the next two departures</span><span class="sub">Every row shows two times, like "3, 12 min", instead of one.</span></label>
+            <label for="tr-two">Show next two departures</label>
             <input type="checkbox" id="tr-two">
           </div>
           <div class="cell">
-            <label for="tr-icon"><span>Show the live icon</span><span class="sub">Off: live times are told apart only by their brighter color.</span></label>
+            <label for="tr-icon">Show live icon</label>
             <input type="checkbox" id="tr-icon">
           </div>
         </div>
       </section>
 
       <section aria-labelledby="tr-add-title" id="tr-add-area">
-        <h2 id="tr-add-title">Add a stop</h2>
+        <h2 id="tr-add-title">Add stop</h2>
         <div class="group pad tr-find">
           <button type="button" class="secondary" id="tr-near">Find stops near me</button>
           <form id="tr-form" novalidate>
@@ -716,30 +703,45 @@
         <div class="group" id="tr-now" aria-live="polite"></div>
         <p class="foot" id="tr-live-note"><svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>Live: from where the vehicle is now. Gray times are from the timetable, when there is no live prediction yet.</p>
       </section>
+    </div>
 
-      <section aria-labelledby="tr-about-title">
-        <h2 id="tr-about-title">About the data</h2>
+    <!-- ================= Clock ================= -->
+    <div class="page" id="page-clock" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="clock-page-title" tabindex="-1">Clock</h2></div>
+      <section aria-labelledby="clock-title">
+        <h2 id="clock-title">Layout</h2>
+        <fieldset>
+          <legend class="sr-legend">Clock style</legend>
+          <div class="group options thumbs" id="clock-styles"></div>
+        </fieldset>
+      </section>
+    </div>
+
+    <!-- ================= Idle Animation ================= -->
+    <div class="page" id="page-idle" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="idle-page-title" tabindex="-1">Idle Animation</h2></div>
+      <section aria-labelledby="idle-title">
+        <h2 id="idle-title">Layout</h2>
+        <fieldset>
+          <legend class="sr-legend">Idle animation</legend>
+          <div class="group options thumbs">
+            <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><canvas class="thumb" data-thumb="idle:basket" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><canvas class="thumb" data-thumb="idle:life" aria-hidden="true"></canvas></span></label>
+          </div>
+        </fieldset>
+        <p class="foot">Also shown when the PDGA Leaderboard has nothing live, Spotify plays nothing, or no trains are coming.</p>
+      </section>
+
+      <section aria-labelledby="life-color-title" id="life-color-section">
+        <h2 id="life-color-title">Game of Life color</h2>
         <div class="group pad">
-          <p>Arrival predictions and timetables are provided by MassDOT (the Massachusetts Department of Transportation) through the MBTA's public data. The board reads them about every 20 seconds, and only while it shows Transit.</p>
-          <p>"Find stops near me" uses this phone's location once to look up nearby stops. It is not saved.</p>
-          <p>An address you search for is looked up with the US Census Bureau's address service, then forgotten. It is not saved.</p>
-          <p><a href="https://www.mbta.com" rel="noopener">mbta.com</a></p>
-          <p class="muted">This is a personal project and is not made or endorsed by the MBTA or MassDOT.</p>
+          <fieldset class="swatches" id="life-colors"><legend class="sr-legend">Game of Life color</legend></fieldset>
         </div>
       </section>
     </div>
 
     <p class="saved" id="saved" role="status" aria-live="polite"></p>
   </main>
-
-  <nav class="tabbar" role="tablist" aria-label="Settings sections">
-    <button type="button" role="tab" id="tab-board" aria-controls="panel-board" aria-selected="true"><span class="tab-mark" aria-hidden="true"></span>Board</button>
-    <button type="button" role="tab" id="tab-idle" aria-controls="panel-idle" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Idle</button>
-    <button type="button" role="tab" id="tab-golf" aria-controls="panel-golf" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Disc golf</button>
-    <button type="button" role="tab" id="tab-spotify" aria-controls="panel-spotify" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Spotify</button>
-    <button type="button" role="tab" id="tab-transit" aria-controls="panel-transit" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Transit</button>
-    <button type="button" role="tab" id="tab-clock" aria-controls="panel-clock" aria-selected="false" tabindex="-1"><span class="tab-mark" aria-hidden="true"></span>Clock</button>
-  </nav>
 
   <dialog id="tr-card" aria-labelledby="tr-card-name">
     <form id="tr-card-form" novalidate onsubmit="return false">
@@ -749,6 +751,39 @@
       <p class="muted" id="tr-card-error" role="alert"></p>
       <div class="card-actions">
         <button type="button" id="tr-card-done">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="tag-pick" aria-labelledby="tag-pick-name">
+    <form id="tag-pick-form" novalidate onsubmit="return false">
+      <p class="card-name" id="tag-pick-name" tabindex="-1"></p>
+      <fieldset>
+        <legend class="sr-legend">Tag</legend>
+        <div class="group options" id="tag-pick-list"></div>
+      </fieldset>
+      <div class="card-actions">
+        <button type="button" class="secondary" id="tag-pick-cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="tag-card" aria-labelledby="tag-card-title">
+    <form id="tag-form" novalidate>
+      <p class="card-name" id="tag-card-title" tabindex="-1">New tag</p>
+      <div class="field" id="tag-name-field">
+        <label for="new-tag">Name</label>
+        <input type="text" id="new-tag" autocomplete="off" maxlength="24">
+      </div>
+      <fieldset class="swatches" id="new-tag-colors"><legend>Color (greyed out: used by another tag)</legend></fieldset>
+      <div class="field" id="tag-move-field" hidden style="margin-top: 14px">
+        <label for="move-to" id="move-to-label">Move its players to</label>
+        <select id="move-to"></select>
+      </div>
+      <p class="muted" id="tag-card-error" role="alert"></p>
+      <div class="card-actions">
+        <button type="button" class="secondary" id="tag-card-cancel">Cancel</button>
+        <button type="submit" id="tag-card-save">Add tag</button>
       </div>
     </form>
   </dialog>
@@ -786,14 +821,16 @@
         "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu"];
       var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
       var ROUND_NAMES = { SF: "semifinals", F: "finals", PO: "playoff" };
-      var STATES = {
-        golf: ["Disc golf", "Live scores for your players. The Disc golf tab decides what shows between and after rounds."],
-        idle: ["Idle", "The idle screen all the time (chosen on the Idle tab)."],
-        spotify: ["Spotify", "What you play on Spotify; the idle screen when nothing plays."],
-        transit: ["Transit", "The next MBTA departures in the directions you follow (Transit tab); the idle screen when nothing is coming."],
-        clock: ["Clock", "A clock all the time, in the style chosen on the Clock tab. For a dark board, use quiet hours set to Off."],
-        off: ["Off", "The panels stay dark."]
-      };
+      /* The board states as cards on the home page, in the owner's order: name, settings page, thumbnail. */
+      var STATES = [
+        { id: "golf", name: "PDGA Leaderboard", page: "golf" },
+        { id: "spotify", name: "Spotify Now Playing", page: "spotify" },
+        { id: "transit", name: "MBTA Tracker", page: "transit" },
+        { id: "clock", name: "Clock", page: "clock" },
+        { id: "idle", name: "Idle Animation", page: "idle" }
+      ];
+      var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", idle: "Idle Animation", results: "Results so far, round by round" };
+      var COG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
 
       function el(tag, cls, text) {
@@ -848,7 +885,6 @@
           }
           say("Saved. The board picks this up within a minute.");
           sayTimer = setTimeout(function () { say(""); }, 4000);
-          refreshView();
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
         });
@@ -871,38 +907,57 @@
         if (again) again.focus();
       }
 
-      /* ---------- tabs ---------- */
+      /* ---------- pages: home, and one settings page per board state (#golf, #spotify, ...) ---------- */
 
-      var TABS = ["board", "idle", "golf", "spotify", "transit", "clock"];
+      var PAGES = ["home", "golf", "spotify", "transit", "clock", "idle"];
+      var OLD_HASHES = { board: "home" };
 
-      function showTab(name) {
-        if (TABS.indexOf(name) === -1) name = "board";
-        TABS.forEach(function (t) {
-          var on = t === name;
-          $("tab-" + t).setAttribute("aria-selected", on ? "true" : "false");
-          $("tab-" + t).tabIndex = on ? 0 : -1;
-          $("panel-" + t).hidden = !on;
-        });
+      function showPage(name, moveFocus) {
+        name = OLD_HASHES[name] || name;
+        if (PAGES.indexOf(name) === -1) name = "home";
+        PAGES.forEach(function (t) { $("page-" + t).hidden = t !== name; });
         if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
         window.scrollTo(0, 0);
+        drawThumbs();
+        if (moveFocus) {
+          var title = name === "home" ? $("state-title") : $("page-" + name).querySelector(".page-title");
+          if (title) { if (!title.hasAttribute("tabindex")) title.tabIndex = -1; title.focus(); }
+        }
       }
+      function shownPage() {
+        for (var i = 0; i < PAGES.length; i++) if (!$("page-" + PAGES[i]).hidden) return PAGES[i];
+        return "home";
+      }
+      window.addEventListener("hashchange", function () { showPage(location.hash.slice(1), true); });
+      showPage(location.hash.slice(1), false);
 
-      TABS.forEach(function (t, i) {
-        var tab = $("tab-" + t);
-        tab.addEventListener("click", function () { showTab(t); });
-        tab.addEventListener("keydown", function (e) {
-          var j = null;
-          if (e.key === "ArrowRight") j = (i + 1) % TABS.length;
-          else if (e.key === "ArrowLeft") j = (i + TABS.length - 1) % TABS.length;
-          else if (e.key === "Home") j = 0;
-          else if (e.key === "End") j = TABS.length - 1;
-          if (j == null) return;
-          e.preventDefault();
-          showTab(TABS[j]);
-          $("tab-" + TABS[j]).focus();
+      /* ---------- thumbnails (js/thumbs.js, loaded below): drawn once per picture, only on the page in view ---------- */
+
+      var thumbsReady = false;
+      function setThumb(canvas, kind) { if (canvas) canvas.setAttribute("data-thumb", kind); }
+      function drawThumbs() {
+        if (!thumbsReady) return;
+        $("page-" + shownPage()).querySelectorAll("canvas[data-thumb]").forEach(function (c) {
+          var kind = c.getAttribute("data-thumb");
+          var pitch = Math.round((c.clientWidth || 256) * (window.devicePixelRatio || 1) / 128);
+          if (c.getAttribute("data-drawn") === kind + "@" + pitch) return;
+          Thumbs.draw(c, kind, pitch);
+          c.setAttribute("data-drawn", kind + "@" + pitch);
         });
-      });
-      showTab(location.hash.slice(1));
+      }
+      function lifeThumb() {
+        var c = (data.options.lifeColors || []).filter(function (x) { return x.id === data.settings.lifeColor; })[0];
+        return "idle:life" + (c ? ":" + c.rgb.join(".") : "");
+      }
+      /* The picture each board state shows, with his current choices. */
+      function stateThumb(id) {
+        var s = data.settings;
+        if (id === "golf") return "golf:" + (s.layout || "events");
+        if (id === "transit") return s.transit && s.transit.one && s.transit.one.on ? "one:" + (s.transit.one.view || "strip") : "transit";
+        if (id === "clock") return "clock:" + (s.clockStyle || "digits");
+        if (id === "idle") return s.idleScreen === "life" ? lifeThumb() : "idle:basket";
+        return id;
+      }
 
       /* ---------- status ---------- */
 
@@ -919,43 +974,68 @@
       /* ---------- Board Home ---------- */
 
       function renderStates() {
-        var box = $("states");
-        if (!box.childNodes.length) {
-          (data.options.states || ["golf", "idle", "off"]).forEach(function (id) {
-            var lab = el("label");
-            var input = document.createElement("input");
+        var box = $("states"), state = data.settings.state || "golf", ready = data.spotifyReady !== false;
+        if (!box.children.length) {
+          STATES.forEach(function (st) {
+            var card = el("div", "state-card"), lab = el("label"), input = el("input");
+            card.setAttribute("data-state", st.id);
             input.type = "radio";
             input.name = "board-state";
-            input.value = id;
-            input.setAttribute("aria-describedby", "state-note");
+            input.value = st.id;
             input.addEventListener("change", function () {
               if (!this.checked) return;
-              $("state-note").textContent = (STATES[id] || ["", ""])[1];
-              save({ state: id });
+              var me = this;
+              save({ state: st.id }).then(function () { me.focus(); });
             });
+            var title = el("span", "card-title");
+            title.appendChild(document.createTextNode(st.name));
+            title.appendChild(el("span", "on-mark", "ON"));
             lab.appendChild(input);
-            lab.appendChild(document.createTextNode((STATES[id] || [id])[0]));
-            box.appendChild(lab);
+            lab.appendChild(title);
+            var c = el("canvas", "thumb");
+            c.setAttribute("aria-hidden", "true");
+            lab.appendChild(c);
+            lab.appendChild(el("span", "card-why"));
+            card.appendChild(lab);
+            var cog = el("a", "cog");
+            cog.href = "#" + st.page;
+            cog.innerHTML = COG_SVG;
+            cog.setAttribute("aria-label", st.name + " settings");
+            card.appendChild(cog);
+            box.appendChild(card);
           });
         }
-        var state = data.settings.state || "golf";
-        box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === state; });
-        $("state-note").textContent = (STATES[state] || ["", ""])[1];
+        STATES.forEach(function (st) {
+          var card = box.querySelector('[data-state="' + st.id + '"]'), input = card.querySelector("input");
+          var off = st.id === "spotify" && !ready && state !== "spotify";
+          input.checked = st.id === state;
+          input.disabled = off;
+          card.classList.toggle("unavailable", off);
+          card.querySelector(".card-why").textContent = off ? "Not set up yet: the settings button shows how." : "";
+          card.querySelector(".card-why").hidden = !off;
+          setThumb(card.querySelector("canvas"), stateThumb(st.id));
+        });
       }
+
+      /* A select of other board states (between rounds or events), Spotify only once it is set up. */
+      function fillStates(sel, ids, selected) {
+        var ready = data.spotifyReady !== false;
+        sel.textContent = "";
+        ids.forEach(function (id) {
+          if (id === "spotify" && !ready && selected !== "spotify") return;
+          var o = el("option", null, STATE_NAMES[id] || id);
+          o.value = id;
+          sel.appendChild(o);
+        });
+        sel.value = selected;
+      }
+      function choiceThumb(id) { return id === "results" ? "golf:results" : stateThumb(id); }
 
       function renderDisplay() {
         var s = data.settings;
         $("brightness").value = s.brightness;
         $("brightness-value").textContent = s.brightness + "%";
-        var ps = $("page-seconds");
-        if (!ps.options.length) {
-          data.options.pageSeconds.forEach(function (n) {
-            var o = el("option", null, n + " seconds");
-            o.value = n;
-            ps.appendChild(o);
-          });
-        }
-        ps.value = s.pageSeconds;
+        if (document.activeElement !== $("page-seconds")) $("page-seconds").value = s.pageSeconds;
         var lay = $("layout"), names = { events: "Scores (event pages)", highlights: "Highlights (one player at a time)", list: "One list of all players" };
         if (!lay.options.length) {
           data.options.layouts.forEach(function (id) {
@@ -976,26 +1056,16 @@
           }
           sel.value = s[sel.getAttribute("data-cooldown")];
         });
-        $("between-rounds").value = s.betweenRounds;
+        setThumb($("thumb-layout"), "golf:" + s.layout);
+        fillStates($("between-rounds"), data.options.betweenRounds || ["results", "idle"], s.betweenRounds);
+        setThumb($("thumb-between"), choiceThumb(s.betweenRounds));
         $("after-event").value = s.afterEvent;
-      }
-
-      /* Which part of the tournament day the board is in (the server decides, see phases.js). */
-      function phaseText(d) {
-        var tz = data.settings.timeZone, until = "";
-        if (d.phaseUntil) {
-          try { until = new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: tz }); }
-          catch (e) { until = new Date(d.phaseUntil).toLocaleTimeString(); }
-        }
-        switch (d.phase) {
-          case "round": return "Now: someone is on the course, so the round layout shows.";
-          case "cooldown": return "Now: everyone has finished, so the scores stay up until " + until + ".";
-          case "between": return "Now: between rounds, so the board shows " + (d.layout === "results" ? "the results so far." : "the idle screen.");
-          case "after": return "Now: the event is over, so the board shows " + (d.layout === "results" ? "the final results" : "the idle screen") + " until midnight the day after it ended.";
-          case "idle": return "Now: the board state is Idle, so these choices wait.";
-          case "none": return "Now: no live or recent rounds, so the board shows the idle screen.";
-          default: return "";
-        }
+        setThumb($("thumb-after"), choiceThumb(s.afterEvent));
+        var be = s.betweenEvents || { on: true, show: "idle" };
+        $("between-events-on").checked = be.on !== false;
+        $("between-events-row").hidden = be.on === false;
+        fillStates($("between-events"), data.options.betweenEvents || ["idle"], be.show);
+        setThumb($("thumb-between-events"), choiceThumb(be.show));
       }
 
       function renderQuiet() {
@@ -1005,6 +1075,9 @@
         $("quiet-start").value = q.start;
         $("quiet-end").value = q.end;
         document.querySelectorAll('input[name="quiet-mode"]').forEach(function (r) { r.checked = r.value === q.mode; });
+        $("quiet-dim-row").hidden = q.mode !== "dim";
+        $("quiet-dim").value = q.dim || 10;
+        $("quiet-dim-value").textContent = (q.dim || 10) + "%";
         var tz = $("time-zone");
         if (!tz.options.length) {
           var zones = (Intl.supportedValuesOf && Intl.supportedValuesOf("timeZone")) || FALLBACK_ZONES;
@@ -1108,7 +1181,7 @@
         var sample = data.source === "sample";
         var active = favs.filter(function (f) { return f.active !== false; }).length;
         $("active-count").textContent = favs.length ? active + " of " + favs.length + " players on the board" : "";
-        if (!favs.length) box.appendChild(el("p", "empty", "No players yet. Add one above."));
+        if (!favs.length) box.appendChild(el("p", "empty", "No players yet. Search for one above."));
 
         data.settings.tags.forEach(function (tag) {
           var inTag = favs.filter(function (f) { return f.tag === tag.id; });
@@ -1156,17 +1229,18 @@
       function playerRow(f, p, sample, tag) {
         var shown = (p && p.name) || f.name || "Player " + f.id;
         var li = el("li", f.active === false ? "off" : null);
+        var tagBtn = el("button", "tag-btn");
+        tagBtn.type = "button";
+        tagBtn.appendChild(dot(tag.color));
+        tagBtn.setAttribute("aria-label", "Tag for " + shown + ": " + tag.name + ". Change it");
+        tagBtn.setAttribute("data-tag-for", f.id);
+        tagBtn.addEventListener("click", function () { openTagPick(f, shown, tagBtn); });
         var who = el("div", "who");
         who.appendChild(el("strong", null, shown));
-        var meta = el("span", "meta");
-        meta.appendChild(document.createTextNode((sample ? "Sample player" : "PDGA #" + f.id) + " ·"));
-        meta.appendChild(dot(tag.color));
-        meta.appendChild(document.createTextNode(tag.name));
-        who.appendChild(meta);
+        who.appendChild(el("span", "meta", sample ? "Sample player" : "PDGA #" + f.id));
         var line = eventLine(p, sample);
         if (line) who.appendChild(el("span", line.live ? "live" : null, line.text));
 
-        var on = el("label", "onboard");
         var check = document.createElement("input");
         check.type = "checkbox";
         check.checked = f.active !== false;
@@ -1176,36 +1250,60 @@
           var want = this.checked;
           changePlayers(function (x) { return x.id === f.id ? Object.assign({}, x, { active: want }) : x; });
         });
-        on.appendChild(check);
-        on.appendChild(document.createTextNode("On board"));
-
-        var tools = el("div", "tools");
-        var move = document.createElement("select");
-        move.setAttribute("aria-label", "Tag for " + shown);
-        move.setAttribute("data-tag-for", f.id);
-        tagOptions(move, f.tag);
-        move.addEventListener("change", function () {
-          var to = this.value;
-          changePlayers(function (x) { return x.id === f.id ? Object.assign({}, x, { tag: to }) : x; }).then(function () {
-            focusLater('#favorites select[data-tag-for="' + f.id + '"]');
-          });
-        });
-        var remove = el("button", "secondary", "Remove");
-        remove.type = "button";
-        remove.setAttribute("aria-label", "Remove " + shown);
+        var remove = iconBtn(TRASH_SVG, "Remove " + shown, "del-" + f.id, "trash");
         remove.addEventListener("click", function () {
           save({ favorites: data.settings.favorites.filter(function (x) { return x.id !== f.id; }) }).then(function () {
             $("fav-title").focus();
           });
         });
-        tools.appendChild(move);
-        tools.appendChild(remove);
-
+        li.appendChild(tagBtn);
         li.appendChild(who);
-        li.appendChild(on);
-        li.appendChild(tools);
+        li.appendChild(check);
+        li.appendChild(remove);
         return li;
       }
+
+      /* The tag of one player: a short list of his tags in a popup. */
+      var picking = null;
+      function openTagPick(f, shown, opener) {
+        picking = { f: f, opener: opener };
+        $("tag-pick-name").textContent = "Tag for " + shown;
+        var box = $("tag-pick-list");
+        box.textContent = "";
+        data.settings.tags.forEach(function (t) {
+          var lab = el("label"), input = el("input"), span = el("span");
+          input.type = "radio";
+          input.name = "tag-pick";
+          input.value = t.id;
+          input.checked = t.id === f.tag;
+          var strong = el("strong");
+          strong.appendChild(dot(t.color));
+          strong.appendChild(document.createTextNode(" " + t.name));
+          span.appendChild(strong);
+          lab.appendChild(span);
+          lab.appendChild(input);
+          input.addEventListener("change", function () {
+            if (!this.checked) return;
+            var to = t.id;
+            closeTagPick(false);
+            changePlayers(function (x) { return x.id === f.id ? Object.assign({}, x, { tag: to }) : x; }).then(function () {
+              focusLater('#favorites button[data-tag-for="' + f.id + '"]');
+            });
+          });
+          box.appendChild(lab);
+        });
+        $("tag-pick").showModal();
+        var on = box.querySelector("input:checked");
+        if (on) on.focus(); else $("tag-pick-name").focus();
+      }
+      function closeTagPick(back) {
+        var opener = picking && picking.opener;
+        picking = null;
+        if ($("tag-pick").open) $("tag-pick").close();
+        if (back && opener) opener.focus();
+      }
+      $("tag-pick-cancel").addEventListener("click", function () { closeTagPick(true); });
+      $("tag-pick").addEventListener("cancel", function (e) { e.preventDefault(); closeTagPick(true); });
 
       /* ---------- Disc Golf: search and the popup card ---------- */
 
@@ -1217,7 +1315,7 @@
         $("add-sample").hidden = !sample;
         $("add-pdga").hidden = sample;
         var byName = Boolean(data.nameSearch);
-        $("pdga-number-label").textContent = byName ? "Find a player: name or PDGA number" : "Add a player by PDGA number";
+        $("pdga-number").placeholder = byName ? "Name or PDGA #" : "PDGA #";
         $("pdga-number").setAttribute("inputmode", byName ? "text" : "numeric");
         $("pdga-number").maxLength = byName ? 60 : 9;
         if (sample) $("search-area").hidden = true;
@@ -1419,8 +1517,8 @@
 
       /* ---------- Disc Golf: tags (name, color, order) ---------- */
 
-      var deleting = null;   // id of the tag whose delete question is open
-      var coloring = null;   // id of the tag whose color choice is open
+      var tagEdit = false;   // Edit mode: a trash on each tag, and a tap opens its card to rename or recolor it
+      var tagCard = null;    // { mode: "add" | "edit" | "delete", tag, opener } while the tag card is open
 
       function ownerOf(colorId, exceptTag) {
         var t = data.settings.tags.filter(function (x) { return x.color === colorId && x.id !== exceptTag; })[0];
@@ -1447,166 +1545,170 @@
         });
       }
 
+      function countIn(tagId) { return data.settings.favorites.filter(function (f) { return f.tag === tagId; }).length; }
+
       function renderTags() {
-        var list = $("tags");
+        var list = $("tags"), tags = data.settings.tags;
         list.textContent = "";
-        var tags = data.settings.tags;
+        $("tags-edit").textContent = tagEdit ? "Done" : "Edit";
+        $("tags-edit").setAttribute("aria-pressed", tagEdit ? "true" : "false");
         tags.forEach(function (t, i) {
-          var count = data.settings.favorites.filter(function (f) { return f.tag === t.id; }).length;
           var li = el("li");
-          var row = el("div", "tag-row");
-
-          var color = el("button", "secondary color");
-          color.type = "button";
-          color.appendChild(dot(t.color));
-          color.setAttribute("aria-label", "Change the color of " + t.name + " (now " + colorOf(t.color).name.toLowerCase() + ")");
-          color.setAttribute("aria-expanded", coloring === t.id ? "true" : "false");
-          color.setAttribute("data-color-for", t.id);
-          color.addEventListener("click", function () {
-            coloring = coloring === t.id ? null : t.id;
-            renderTags();
-            focusLater(coloring ? '#tags input[name="color-' + t.id + '"]:checked' : '#tags button[data-color-for="' + t.id + '"]');
-          });
-          row.appendChild(color);
-
-          var name = document.createElement("input");
-          name.type = "text";
-          name.maxLength = 24;
-          name.value = t.name;
-          name.setAttribute("aria-label", "Name of tag " + t.name);
-          name.setAttribute("data-tag", t.id);
-          name.addEventListener("change", function () {
-            var v = this.value.trim();
-            if (!v) { this.value = t.name; return; }
-            save({ tags: tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, { name: v }) : x; }) });
-          });
-          row.appendChild(name);
-
-          var toolsBox = el("div", "tag-tools");
-          [["Up", -1, "↑"], ["Down", 1, "↓"]].forEach(function (d) {
-            var b = el("button", "secondary arrow", d[2]);
-            b.type = "button";
-            b.setAttribute("aria-label", "Move " + t.name + " " + d[0].toLowerCase());
-            b.setAttribute("data-move", t.id + ":" + d[0]);
-            var j = i + d[1];
-            b.disabled = j < 0 || j >= tags.length;
-            b.addEventListener("click", function () {
-              var next = tags.slice();
-              next.splice(i, 1);
-              next.splice(j, 0, t);
-              save({ tags: next }).then(function () {
-                var again = document.querySelector('#tags button[data-move="' + t.id + ":" + d[0] + '"]');
-                if (again && !again.disabled) again.focus();
-                else focusLater('#tags input[data-tag="' + t.id + '"]');
-              });
-            });
-            toolsBox.appendChild(b);
-          });
-
-          var del = el("button", "secondary", "Delete");
-          del.type = "button";
-          del.setAttribute("aria-label", "Delete tag " + t.name);
-          del.disabled = tags.length < 2;
-          del.addEventListener("click", function () {
-            if (!count) {
-              save({ tags: tags.filter(function (x) { return x.id !== t.id; }) }).then(function () { $("tags-title").focus(); });
-              return;
-            }
-            deleting = t.id;
-            renderTags();
-            focusLater("#move-to");
-          });
-          toolsBox.appendChild(del);
-          row.appendChild(toolsBox);
-          li.appendChild(row);
-          li.appendChild(el("p", "count-note", (count === 1 ? "1 player" : count + " players") + " · " + colorOf(t.color).name));
-
-          if (coloring === t.id) {
-            var fs = el("fieldset", "swatches");
-            fs.appendChild(el("legend", null, "Color for " + t.name + " (greyed out: used by another tag)"));
-            swatchGroup(fs, "color-" + t.id, t.color, t.id, function (c) {
-              coloring = null;
-              save({ tags: tags.map(function (x) { return x.id === t.id ? Object.assign({}, x, { color: c }) : x; }) }).then(function () {
-                focusLater('#tags button[data-color-for="' + t.id + '"]');
-              });
-            });
-            li.appendChild(fs);
+          li.setAttribute("data-tag", t.id);
+          var count = countIn(t.id);
+          var name = el(tagEdit ? "button" : "span", "tag-name");
+          name.appendChild(dot(t.color));
+          name.appendChild(document.createTextNode(t.name));
+          if (tagEdit) {
+            name.type = "button";
+            name.setAttribute("data-id", "edit-" + t.id);
+            name.setAttribute("aria-label", "Rename or recolor " + t.name);
+            name.addEventListener("click", function () { openTagCard("edit", t, name); });
           }
-
-          if (deleting === t.id) {
-            var ask = el("div", "move");
-            var lab = el("label", null, "Move its " + (count === 1 ? "player" : count + " players") + " to");
-            lab.setAttribute("for", "move-to");
-            var to = document.createElement("select");
-            to.id = "move-to";
-            tags.filter(function (x) { return x.id !== t.id; }).forEach(function (x) {
-              var o = el("option", null, x.name);
-              o.value = x.id;
-              to.appendChild(o);
+          li.appendChild(name);
+          li.appendChild(el("span", "count-note", count === 1 ? "1 player" : count + " players"));
+          if (tagEdit) {
+            var del = iconBtn(TRASH_SVG, "Delete tag " + t.name, "deltag-" + t.id, "trash");
+            del.disabled = tags.length < 2;
+            del.addEventListener("click", function () {
+              if (!count) {
+                save({ tags: tags.filter(function (x) { return x.id !== t.id; }) }).then(function () { $("tags-title").focus(); });
+                return;
+              }
+              openTagCard("delete", t, del);
             });
-            var r = el("div", "row");
-            var f = el("div", "field");
-            f.appendChild(lab);
-            f.appendChild(to);
-            var go = el("button", null, "Delete tag");
-            go.type = "button";
-            go.addEventListener("click", function () {
-              var dest = to.value;
-              deleting = null;
-              save({
-                tags: tags.filter(function (x) { return x.id !== t.id; }),
-                favorites: data.settings.favorites.map(function (p) { return p.tag === t.id ? Object.assign({}, p, { tag: dest }) : p; })
-              }).then(function () { $("tags-title").focus(); });
-            });
-            var no = el("button", "secondary", "Cancel");
-            no.type = "button";
-            no.addEventListener("click", function () {
-              deleting = null;
-              renderTags();
-              focusLater('#tags input[data-tag="' + t.id + '"]');
-            });
-            r.appendChild(f);
-            r.appendChild(go);
-            r.appendChild(no);
-            ask.appendChild(r);
-            li.appendChild(ask);
+            li.appendChild(del);
           }
+          var grip = iconBtn(GRIP_SVG, "Move " + t.name + " (arrow keys)", "tgrip-" + t.id, "grip");
+          grip.addEventListener("pointerdown", function (e) { tagDrag(e, li); });
+          grip.addEventListener("keydown", function (e) {
+            var j = e.key === "ArrowUp" ? i - 1 : e.key === "ArrowDown" ? i + 1 : null;
+            if (j == null) return;
+            e.preventDefault();
+            if (j < 0 || j >= tags.length) return;
+            var next = tags.slice();
+            next.splice(i, 1);
+            next.splice(j, 0, t);
+            save({ tags: next }).then(function () { focusLater('[data-id="tgrip-' + t.id + '"]'); });
+          });
+          li.appendChild(grip);
           list.appendChild(li);
         });
-
-        /* New tag: the first free color is picked; colors other tags use are greyed out. */
-        var fs2 = $("new-tag-colors");
-        var keep = (fs2.querySelector("input:checked") || {}).value;
-        fs2.querySelectorAll("label").forEach(function (n) { n.remove(); });
-        var free = (data.options.tagColors || []).filter(function (c) { return !ownerOf(c.id, null); });
-        var pick = free.some(function (c) { return c.id === keep; }) ? keep : (free[0] && free[0].id);
-        swatchGroup(fs2, "new-tag-color", pick, null, function () {});
-        var full = !free.length;
+        var full = !(data.options.tagColors || []).some(function (c) { return !ownerOf(c.id, null); });
         $("add-tag-button").disabled = full;
-        $("new-tag").disabled = full;
-        if (full) $("tag-error").textContent = "Every color is in use, so there can be no more tags.";
-        else if (/Every color/.test($("tag-error").textContent)) $("tag-error").textContent = "";
+        $("tag-error").textContent = full ? "Every color is in use, so there can be no more tags." : "";
       }
 
-      $("new-tag").addEventListener("input", function () { $("tag-error").textContent = ""; });
+      /* Drag a tag by its handle: the rows reorder as it passes them, saved when it is let go. */
+      function tagDrag(e, li) {
+        if (e.button !== undefined && e.button !== 0) return;
+        e.preventDefault();
+        var list = $("tags"), grip = e.currentTarget, before = order();
+        function order() { return Array.prototype.map.call(list.children, function (x) { return x.getAttribute("data-tag"); }).join(","); }
+        li.classList.add("lifted");
+        try { grip.setPointerCapture(e.pointerId); } catch (err) { /* not supported */ }
+        /* The dragged row goes before the first other row whose middle is below the finger. */
+        function move(ev) {
+          var y = ev.clientY, others = Array.prototype.filter.call(list.children, function (r) { return r !== li; });
+          var before = null;
+          for (var k = 0; k < others.length; k++) {
+            var box = others[k].getBoundingClientRect();
+            if (y < box.top + box.height / 2) { before = others[k]; break; }
+          }
+          if (li.nextSibling !== before || (before === null && list.lastChild !== li)) list.insertBefore(li, before);
+        }
+        function up() {
+          grip.removeEventListener("pointermove", move);
+          grip.removeEventListener("pointerup", up);
+          grip.removeEventListener("pointercancel", up);
+          li.classList.remove("lifted");
+          if (order() === before) return;
+          var ids = order().split(",");
+          var next = ids.map(function (id) { return data.settings.tags.filter(function (x) { return x.id === id; })[0]; });
+          var id = li.getAttribute("data-tag");
+          save({ tags: next }).then(function () { focusLater('[data-id="tgrip-' + id + '"]'); });
+        }
+        grip.addEventListener("pointermove", move);
+        grip.addEventListener("pointerup", up);
+        grip.addEventListener("pointercancel", up);
+      }
+
+      $("tags-edit").addEventListener("click", function () {
+        tagEdit = !tagEdit;
+        renderTags();
+        $("tags-edit").focus();
+      });
+
+      /* The tag card: add a tag, rename or recolor one (Edit mode), or delete one that has players. */
+      function openTagCard(mode, tag, opener) {
+        tagCard = { mode: mode, tag: tag, opener: opener };
+        var del = mode === "delete";
+        $("tag-card-error").textContent = "";
+        $("tag-card-title").textContent = mode === "add" ? "New tag" : del ? "Delete " + tag.name : "Edit " + tag.name;
+        $("tag-name-field").hidden = del;
+        $("new-tag-colors").hidden = del;
+        $("tag-move-field").hidden = !del;
+        $("tag-card-save").textContent = mode === "add" ? "Add tag" : del ? "Delete tag" : "Save";
+        $("tag-card-save").className = del ? "danger" : "";
+        $("new-tag").value = tag ? tag.name : "";
+        var fs = $("new-tag-colors");
+        fs.querySelectorAll("label").forEach(function (n) { n.remove(); });
+        var free = (data.options.tagColors || []).filter(function (c) { return !ownerOf(c.id, tag ? tag.id : null); });
+        swatchGroup(fs, "new-tag-color", tag ? tag.color : (free[0] && free[0].id), tag ? tag.id : null, function () {});
+        if (del) {
+          var n = countIn(tag.id);
+          $("move-to-label").textContent = "Move its " + (n === 1 ? "player" : n + " players") + " to";
+          var to = $("move-to");
+          to.textContent = "";
+          data.settings.tags.filter(function (x) { return x.id !== tag.id; }).forEach(function (x) {
+            var o = el("option", null, x.name);
+            o.value = x.id;
+            to.appendChild(o);
+          });
+        }
+        $("tag-card").showModal();
+        (del ? $("move-to") : $("new-tag")).focus();
+      }
+      function closeTagCard(back) {
+        var opener = tagCard && tagCard.opener;
+        tagCard = null;
+        if ($("tag-card").open) $("tag-card").close();
+        if (back && opener && document.contains(opener)) opener.focus();
+      }
+      $("add-tag-button").addEventListener("click", function () { openTagCard("add", null, $("add-tag-button")); });
+      $("tag-card-cancel").addEventListener("click", function () { closeTagCard(true); });
+      $("tag-card").addEventListener("cancel", function (e) { e.preventDefault(); closeTagCard(true); });
+      $("new-tag").addEventListener("input", function () { $("tag-card-error").textContent = ""; });
 
       $("tag-form").addEventListener("submit", function (e) {
         e.preventDefault();
-        $("tag-error").textContent = "";
+        if (!tagCard) return;
+        var c = tagCard, tags = data.settings.tags;
+        if (c.mode === "delete") {
+          var dest = $("move-to").value;
+          closeTagCard(false);
+          save({
+            tags: tags.filter(function (x) { return x.id !== c.tag.id; }),
+            favorites: data.settings.favorites.map(function (p) { return p.tag === c.tag.id ? Object.assign({}, p, { tag: dest }) : p; })
+          }).then(function () { $("tags-title").focus(); });
+          return;
+        }
         var name = $("new-tag").value.trim();
-        if (!name) { $("tag-error").textContent = "Type a name for the new tag."; $("new-tag").focus(); return; }
-        var tags = data.settings.tags;
-        if (tags.some(function (t) { return t.name.toLowerCase() === name.toLowerCase(); })) {
-          $("tag-error").textContent = "There is already a tag with that name.";
+        if (!name) { $("tag-card-error").textContent = "Type a name for the tag."; $("new-tag").focus(); return; }
+        if (tags.some(function (t) { return t.name.toLowerCase() === name.toLowerCase() && (!c.tag || t.id !== c.tag.id); })) {
+          $("tag-card-error").textContent = "There is already a tag with that name.";
           return;
         }
         var color = ($("new-tag-colors").querySelector("input:checked") || {}).value;
-        if (!color) { $("tag-error").textContent = "Choose a color."; return; }
-        var id = "t" + Date.now().toString(36);
-        save({ tags: tags.concat([{ id: id, name: name, color: color }]) }).then(function () {
-          $("new-tag").value = "";
-          if (!$("new-tag").disabled) $("new-tag").focus(); else $("tags-title").focus();
-        });
+        if (!color) { $("tag-card-error").textContent = "Choose a color."; return; }
+        closeTagCard(false);
+        if (c.mode === "add") {
+          var id = "t" + Date.now().toString(36);
+          save({ tags: tags.concat([{ id: id, name: name, color: color }]) }).then(function () { $("add-tag-button").focus(); });
+        } else {
+          save({ tags: tags.map(function (x) { return x.id === c.tag.id ? Object.assign({}, x, { name: name, color: color }) : x; }) })
+            .then(function () { focusLater('[data-id="edit-' + c.tag.id + '"]'); });
+        }
       });
 
       /* Game of Life color: one round swatch per color, the saved one checked (default red). */
@@ -1639,8 +1741,11 @@
       function render() {
         renderStatus();
         $("sample-banner").hidden = data.source !== "sample";
+        $("power").checked = data.settings.power !== false;
         renderStates();
         document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) { r.checked = r.value === (data.settings.idleScreen || "basket"); });
+        $("life-color-section").hidden = (data.settings.idleScreen || "basket") !== "life";
+        setThumb(document.querySelector('#page-idle canvas[data-thumb^="idle:life"]'), lifeThumb());
         renderLifeColors();
         renderDisplay();
         renderQuiet();
@@ -1651,19 +1756,12 @@
         renderSpotify();
         renderTransit();
         renderClock();
+        drawThumbs();
       }
 
-      /* ---------- Clock tab ---------- */
+      /* ---------- Clock page ---------- */
 
-      var CLOCK_NAMES = {
-        digits: ["Big digits", "The time in large warm digits, the day and date under it."],
-        analog: ["Analog", "A round face with hour, minute and second hands, the time and date beside it."],
-        words: ["Word clock", "A grid of letters that spells the time: \"It is twenty minutes to four\". Dots count the minutes in between."],
-        binary: ["Binary", "Hours, minutes and seconds as columns of lit dots (1, 2, 4, 8 from the bottom), the digits under them."],
-        sun: ["Sun arc", "The sun moves across today's arc from sunrise to sunset (Boston), with the time until sunset or the next sunrise."],
-        edge: ["Minutes around the edge", "One dot around the border lights up each minute, a moving dot counts the seconds, the time in the middle."],
-        corner: ["Time in the corner", "Just the time, small and dim, in the bottom right corner."]
-      };
+      var CLOCK_NAMES = { digits: "Big digits", analog: "Analog", words: "Word clock", binary: "Binary", sun: "Sun arc", edge: "Minutes around the edge", corner: "Time in the corner" };
       function renderClock() {
         var box = $("clock-styles"), style = data.settings.clockStyle || "digits";
         if (!box.children.length) {
@@ -1677,8 +1775,11 @@
               var me = this;
               save({ clockStyle: id }).then(function () { me.focus(); });
             });
-            span.appendChild(el("strong", null, (CLOCK_NAMES[id] || [id])[0]));
-            span.appendChild(el("span", null, (CLOCK_NAMES[id] || ["", ""])[1]));
+            span.appendChild(el("strong", null, CLOCK_NAMES[id] || id));
+            var c = el("canvas", "thumb");
+            c.setAttribute("aria-hidden", "true");
+            setThumb(c, "clock:" + id);
+            span.appendChild(c);
             lab.appendChild(input);
             lab.appendChild(document.createTextNode(" "));
             lab.appendChild(span);
@@ -1686,9 +1787,6 @@
           });
         }
         box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === style; });
-        $("clock-note").textContent = data.settings.state === "clock"
-          ? "The board shows the clock now (board state: Clock). Board now on the Board tab shows it live."
-          : "The board shows the clock when its state is Clock (Board tab).";
       }
 
       /* ---------- Transit (MBTA) ---------- */
@@ -1806,7 +1904,7 @@
         var n = dirCount();
         $("tr-follow-note").textContent = trEdit
           ? "Drag a row by its handle to move it. Drop it onto another row to combine them: the board row then shows whichever leaves next. With a keyboard: arrow keys on the handle move a row; Shift and an arrow combine it with the row above or below."
-          : n + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " + MAX_STARS + ") get a row first, then the soonest of the rest.";
+          : "Stars get priority when over 6 directions are selected.";
 
         renderOne();
         $("tr-two").checked = Boolean(data.settings.transit && data.settings.transit.two);
@@ -1816,6 +1914,7 @@
         $("tr-order").querySelectorAll("input").forEach(function (x) { x.checked = x.value === order; });
         $("tr-order-note").textContent = order === "soonest" ? "The next departure is always on the top row, so rows move as times change."
           : "Rows keep the order of your Following list (tap Edit to move them).";
+        $("tr-order").querySelectorAll("input").forEach(function (x) { x.setAttribute("aria-describedby", "tr-order-label tr-order-note"); });
         trAt = Date.now();
         trNowKey = "";
         renderTransitNow();
@@ -1927,8 +2026,10 @@
         $("tr-follow-section").hidden = on;
         $("tr-rows-section").hidden = on;
         $("tr-one").hidden = !on;
+        $("tr-view-section").hidden = !on;
         $("tr-mode").querySelectorAll("input").forEach(function (x) { x.checked = x.value === (on ? "one" : "rows"); });
-        $("tr-view").querySelectorAll("input").forEach(function (x) { x.checked = x.value === one.view; });
+        $("tr-view").value = one.view === "platform" ? "platform" : "strip";
+        setThumb($("thumb-one"), "one:" + $("tr-view").value);
         var box = $("tr-one-pick");
         box.textContent = "";
         if (!list.length) box.appendChild(el("div", "cell", "No trains yet. Find a stop below and tap + next to a direction."));
@@ -1953,16 +2054,12 @@
             var after = next[i] || next[i - 1];
             save({ transit: { one: { list: next } } }).then(function () {
               var x = after && document.querySelector('[data-id="one-del-' + dirKey(after) + '"]');
-              (x || $("tr-trains-title")).focus();
+              (x || $("tr-mode").querySelector("input:checked")).focus();
             });
           });
           row.appendChild(del);
           box.appendChild(row);
         });
-        $("tr-mode-note").textContent = !on ? "One row for each row you follow below, up to 6 at a time."
-          : !list.length ? "Add a train below. Until then the board shows your rows."
-          : one.view === "platform" ? "Your platform: a train pulls in as it arrives, stands with its doors open while it boards, and pulls out once it has left. The clock is at the bottom."
-          : "The line around your stop, with its trains moving along it (the next one lit), and the next departures underneath.";
       }
       function saveOne(part, focusSel) {
         save({ transit: { one: part } }).then(function () {
@@ -1973,9 +2070,7 @@
       $("tr-mode").addEventListener("change", function (e) {
         if (e.target.checked) saveOne({ on: e.target.value === "one" }, "#tr-mode input:checked");
       });
-      $("tr-view").addEventListener("change", function (e) {
-        if (e.target.checked) saveOne({ view: e.target.value }, "#tr-view input:checked");
-      });
+      $("tr-view").addEventListener("change", function () { saveOne({ view: this.value }, "#tr-view"); });
       $("tr-one-pick").addEventListener("change", function (e) {
         if (e.target.checked) saveOne({ key: e.target.value }, "#tr-one-pick input:checked");
       });
@@ -2001,7 +2096,7 @@
 
       var trNowKey = "";
       function renderTransitNow() {
-        var tr = data.transit || {}, box = $("tr-now"), onBoard = data.settings.state === "transit";
+        var tr = data.transit || {}, box = $("tr-now"), onBoard = data.settings.state === "transit" || Boolean(data.display && data.display.state === "transit");
         var elapsed = Date.now() - trAt, rows = [];
         (tr.rows || []).forEach(function (r, i) {
           var shown = null;
@@ -2020,7 +2115,7 @@
         trNowKey = key;
         box.textContent = "";
         var note = !follow().length ? "Follow a direction to see its next departure."
-          : !onBoard ? "Departures are read only while the board shows them. Choose Transit on the Board tab to see them here and on the board."
+          : !onBoard ? "Departures are read only while the board shows them. Choose MBTA Tracker on the home page to see them here and on the board."
           : tr.waitingUntil ? "The MBTA asked us to wait a moment. Departures come back shortly."
           : "";
         if (note) { box.appendChild(el("div", "cell", note)); return; }
@@ -2051,7 +2146,7 @@
         });
         box.appendChild(ul);
       }
-      setInterval(function () { if (data && !$("panel-transit").hidden) renderTransitNow(); }, 5000);
+      setInterval(function () { if (data && !$("page-transit").hidden) renderTransitNow(); }, 5000);
 
       function trBusy(btn, on, text) {
         btn.disabled = on;
@@ -2247,7 +2342,7 @@
       var spNowKey = "";
       function renderSpotifyNow() {
         var sp = data.spotify || {}, box = $("sp-now"), now = sp.now, item = now && now.item;
-        var onBoard = data.settings.state === "spotify";
+        var onBoard = data.settings.state === "spotify" || Boolean(data.display && data.display.state === "spotify");
         var key, pos = 0;
         if (item) {
           pos = item.progressMs + (item.playing ? Math.max(0, Date.now() - Date.parse(now.readAt)) : 0);
@@ -2263,6 +2358,7 @@
             box.appendChild(el("p", "song-title", item.title || "(no title)"));
             if (item.artists && item.artists.length) box.appendChild(el("p", "song-line", item.artists.join(", ")));
             if (item.album) box.appendChild(el("p", "song-line muted", item.album));
+            box.appendChild(el("p", "song-line muted", "From Spotify"));
             var bar = el("div", "song-bar" + (item.playing ? "" : " paused"));
             bar.setAttribute("aria-hidden", "true");
             bar.appendChild(el("span"));
@@ -2284,7 +2380,7 @@
             box.appendChild(el("p", "muted", !sp.signedIn ? "Not signed in."
               : sp.waitingWhy === "client" ? "Waiting: Spotify did not accept the app's Client ID and secret (see above)."
               : sp.waitingUntil ? "Spotify asked for a pause; the next read is at " + new Date(sp.waitingUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "."
-              : !onBoard ? "Spotify is only read while the board shows it. Choose Spotify on the Board tab to see what is playing."
+              : !onBoard ? "Spotify is only read while the board shows it. Choose Spotify Now Playing on the home page to see what is playing."
               : now ? "Nothing is playing." : "Nothing is playing, or the board has not read Spotify yet (once a minute)."));
           }
         }
@@ -2296,7 +2392,7 @@
         }
       }
 
-      setInterval(function () { if (data && !$("panel-spotify").hidden) renderSpotifyNow(); }, 1000);
+      setInterval(function () { if (data && !$("page-spotify").hidden) renderSpotifyNow(); }, 1000);
 
       $("sp-setup-share").addEventListener("click", function () {
         var link = location.origin + "/spotify/setup", said = $("sp-setup-said");
@@ -2338,7 +2434,23 @@
         $("brightness-value").textContent = this.value + "%";
         saveSoon({ brightness: Number(this.value) });
       });
-      $("page-seconds").addEventListener("change", function () { save({ pageSeconds: Number(this.value) }); });
+      $("page-seconds").addEventListener("change", function () {
+        var n = Math.round(Number(this.value));
+        if (!isFinite(n) || this.value === "") { this.value = data.settings.pageSeconds; return; }
+        n = Math.min(120, Math.max(3, n));
+        this.value = n;
+        if (n !== data.settings.pageSeconds) save({ pageSeconds: n });
+      });
+      $("power").addEventListener("change", function () { save({ power: this.checked }); });
+      $("between-events-on").addEventListener("change", function () {
+        $("between-events-row").hidden = !this.checked;
+        save({ betweenEvents: { on: this.checked } });
+      });
+      $("between-events").addEventListener("change", function () { save({ betweenEvents: { show: this.value } }); });
+      $("quiet-dim").addEventListener("input", function () {
+        $("quiet-dim-value").textContent = this.value + "%";
+        saveSoon({ quiet: { dim: Number(this.value) } });
+      });
       $("layout").addEventListener("change", function () { save({ layout: this.value }); });
       $("cooldown-round").addEventListener("change", function () { save({ cooldownRound: Number(this.value) }); });
       $("cooldown-event").addEventListener("change", function () { save({ cooldownEvent: Number(this.value) }); });
@@ -2356,42 +2468,18 @@
       $("time-zone").addEventListener("change", function () { save({ timeZone: this.value }); });
       $("demo").addEventListener("change", function () { save({ demo: this.checked }); });
       document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) {
-        r.addEventListener("change", function () { if (this.checked) save({ idleScreen: this.value }); });
+        r.addEventListener("change", function () {
+          if (!this.checked) return;
+          var me = this;
+          save({ idleScreen: this.value }).then(function () { me.focus(); });
+        });
       });
 
-      /* ---------- Board now: a live copy of the board (mirror.js), drawn with the board's own code ---------- */
-
-      var mirror = null, lastText = "", lastPhase = "";
+      /* The full-size live mirror of the board (its own page). */
       $("mirror-link").href = BASE + "/board";
 
-      function refreshView() { if (mirror) mirror.refresh(); }
-
-      function transitLine(rows) {
-        return rows && rows.length ? "Next arrivals: " + rows.slice(0, 3).map(function (r) { return r.badge + " to " + r.headsign + " " + r.label.toLowerCase(); }).join(", ") : "Next arrivals";
-      }
-function spotifyLine(sp) {
-        return (sp.playing ? "Now playing on Spotify: " : "Paused on Spotify: ") + sp.title + (sp.artists.length ? " by " + sp.artists.join(", ") : "");
-      }
-      function onFrame(info) {
-        var d = info.view.display, text;
-        if (info.screen === "off") text = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
-        else if (info.screen === "spotify") text = spotifyLine(info.spotify);
-        else if (info.screen === "transit") text = transitLine(info.transit);
-        else if (info.screen === "clock") text = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits");
-        else if (info.screen === "idle") text = d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen";
-        else text = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
-        if (info.screen !== "off") text += " (" + (info.screen === "page" ? (LAYOUT_NAMES[d.layout] || d.layout) + ", " : "") + Math.round(d.brightness * 100) + "%)";
-        if (text !== lastText) { $("mirror-page").textContent = text; lastText = text; }
-        var phase = d.state === "off" ? "" : phaseText(d);
-        if (phase !== lastPhase) { $("phase-now").textContent = phase; lastPhase = phase; }
-        $("demo-badge").hidden = !info.view.demo || d.state !== "golf";
-        var st = info.view.status;
-        $("mirror-note").textContent = st && st.page
-          ? "Following the board, which reports its page at each check-in. Changes reach it within a minute."
-          : "The board has not reported yet: this shows what it will show.";
-      }
-
-      ["font.js", "display.js", "screens.js", "life.js", "mirror.js"].reduce(function (p, name) {
+      /* The board's drawing code for the thumbnails (served as text like the mirror's). */
+      ["font.js", "display.js", "screens.js", "life.js", "thumbs.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var s = document.createElement("script");
@@ -2402,8 +2490,9 @@ function spotifyLine(sp) {
           });
         });
       }, Promise.resolve()).then(function () {
-        mirror = BoardMirror.start({ canvas: $("mirror"), base: BASE, onFrame: onFrame });
-      }).catch(function () { $("mirror-page").textContent = "Could not load the board copy."; });
+        thumbsReady = true;
+        if (data) drawThumbs();
+      }).catch(function () { /* no thumbnails: the page works without them */ });
 
       function load() {
         return request("GET").then(function (d) {
@@ -2416,7 +2505,7 @@ function spotifyLine(sp) {
       /* Keep the board status fresh while the page is open. */
       setInterval(function () {
         if (document.visibilityState !== "visible" || !data) return;
-        request("GET").then(function (d) { data.status = d.status; data.spotify = d.spotify; data.transit = d.transit; renderStatus(); renderSpotify(); trAt = Date.now(); renderTransitNow(); }).catch(function () {});
+        request("GET").then(function (d) { data.status = d.status; data.spotify = d.spotify; data.transit = d.transit; data.display = d.display; renderStatus(); renderSpotify(); trAt = Date.now(); renderTransitNow(); }).catch(function () {});
       }, 30000);
     })();
   </script>

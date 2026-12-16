@@ -368,6 +368,20 @@ await check("board: one row per followed row in his order, its next 3 departures
   eq((await mbta.forBoard(env, follow, "fixed", T0 + 60 * S)).rows[1].next[0].headsign, "Braintree", "the first train has left");
 });
 
+await check("a starred row keeps its star only while its next departure leaves within 20 minutes", async () => {
+  const env = env0();
+  globalThis.fetch = fakeMbta();
+  globalThis.fetch.state.body = answer([
+    { route: "Red", dir: 0, arr: T0 + 1250 * S, dep: T0 + 1260 * S, headsign: "Ashmont" },
+    { route: "Red", dir: 1, arr: T0 + 100 * S, dep: T0 + 110 * S, headsign: "Alewife" }
+  ]);
+  const follow = [{ star: true, dirs: [RED0] }, { star: true, dirs: [RED1] }, { star: true, dirs: [B39] }];
+  await mbta.poll(env, follow, T0);
+  eq((await mbta.forBoard(env, follow, "fixed", T0)).rows.map((r) => r.star), [false, true, false], "21 min away and nothing coming lose it");
+  eq((await mbta.forBoard(env, follow, "fixed", T0 + 60 * S)).rows.map((r) => r.star), [true, true, false], "20 min away keeps it");
+  eq((await mbta.forPhone(env, follow, "fixed", T0)).rows.map((r) => r.star), [false, true, false], "the phone the same");
+});
+
 await check("a combined row: the next departures of all its directions, each with its own line; live and timetable mixed per direction", async () => {
   const env = env0();
   const fake = (globalThis.fetch = fakeMbta());

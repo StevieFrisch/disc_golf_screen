@@ -21,8 +21,25 @@
  */
 
 export const COOLDOWNS = [0, 5, 10, 15, 30, 60, 90, 120];
-export const BETWEEN_CHOICES = ["results", "idle"];
+/* Between rounds: the round results, or another board screen while nobody plays. */
+export const BETWEEN_CHOICES = ["results", "idle", "transit", "clock", "spotify"];
 export const AFTER_CHOICES = ["results", "idle"];
+/* Between events (nothing live, nothing just finished), until the next event starts: another board screen, or dark. */
+export const BETWEEN_EVENT_CHOICES = ["idle", "transit", "clock", "spotify"];
+
+/*
+ * In the Disc golf state, the board state shown in this phase: "golf" for the round layouts and
+ * results, another state between rounds or events, or "dark" (between events switched off).
+ */
+export function golfShows(settings, phase) {
+  if (phase === "between" && settings.betweenRounds !== "results") return BETWEEN_CHOICES.includes(settings.betweenRounds) ? settings.betweenRounds : "idle";
+  if (phase === "none") {
+    const be = settings.betweenEvents || {};
+    if (be.on === false) return "dark";
+    return BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "idle";
+  }
+  return "golf";
+}
 const MINUTE = 60 * 1000;
 
 export function dayIn(timeZone, ms) {

@@ -22,7 +22,7 @@ function eq(a, b, what) {
 const near = (got, want, slack, what) => { if (Math.abs(got - want) > slack) throw new Error(what + ": wanted about " + want + ", got " + got); };
 
 check("Clock is a board state with seven styles; the style is kept, bad ones fall back to big digits", () => {
-  eq(BOARD_STATES.includes("clock") && BOARD_STATES.includes("off"), true, "clock added, off still valid");
+  eq(BOARD_STATES.includes("clock") && !BOARD_STATES.includes("off"), true, "clock added; off is the power switch now");
   eq(CLOCK_STYLES, ["digits", "analog", "words", "binary", "sun", "edge", "corner"]);
   const d = defaultSettings();
   eq(d.clockStyle, "digits");

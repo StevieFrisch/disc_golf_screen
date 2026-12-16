@@ -155,7 +155,8 @@
           ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"]
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
-          ["Board state", { golf: "Disc golf", idle: "Idle (idle screen all the time)", spotify: "Spotify", transit: "Transit", clock: "Clock", off: "Off" }[d.state] || "Disc golf", d.state === "off" ? "warn" : ""],
+          ["Board state", ({ golf: "PDGA Leaderboard", idle: "Idle Animation", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock" }[d.chosen || d.state] || "PDGA Leaderboard") +
+            (d.chosen && d.state !== d.chosen ? " (showing " + ({ idle: "Idle Animation", spotify: "Spotify", transit: "MBTA Tracker", clock: "Clock" }[d.state] || d.state) + " for now)" : "") + (d.power === false ? ", power off" : ""), d.power === false ? "warn" : ""],
           ["Phase", ({ round: "On the course", cooldown: "Cooldown", between: "Between rounds", after: "After the event", none: "Nothing live", idle: "Idle state" }[d.phase] || "-") +
             (d.phaseUntil ? " until " + new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), ""],
           ["Board", d.on ? "on" : d.state === "off" ? "off (board state)" : "off (quiet hours)", d.on ? "ok" : "warn"],
@@ -200,7 +201,7 @@ function spotifyLine(sp) {
       }
       function onFrame(info) {
         var d = info.view.display, line;
-        if (info.screen === "off") line = d.state === "off" ? "Off (board state)" : "Off for quiet hours";
+        if (info.screen === "off") line = d.power === false ? "Off (power switch)" : d.quiet ? "Off for quiet hours" : "Off between events";
         else if (info.screen === "spotify") line = spotifyLine(info.spotify);
         else if (info.screen === "transit") line = transitLine(info.transit);
         else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits") +

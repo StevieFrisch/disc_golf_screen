@@ -3,7 +3,11 @@
  * cleanSettings() is the only way settings get saved, so bad input never reaches the board.
  */
 
+/* Seconds per page: any whole number in this range (the phone suggests a few). */
 export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
+export const PAGE_SECONDS_RANGE = [3, 120];
+/* Quiet hours set to Dim: his brightness for them, in this range (percent). */
+export const DIM_RANGE = [5, 50];
 /*
  * "events": scores, one page per event and division with its leader (default).
  * "highlights": split panels, one featured player at a time with the rest listed.
@@ -11,7 +15,7 @@ export const PAGE_SECONDS = [5, 8, 10, 15, 20, 30];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
-import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES } from "./phases.js";
+import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
@@ -32,8 +36,9 @@ const MAX_TAGS = TAG_COLORS.length;
 /* What the board shows, one at a time: scores (Disc Golf tab rules), an idle screen all the time,
    what he plays on Spotify (idle screen when nothing plays; spotify.js), the next MBTA arrivals at
    his stops (idle screen when nothing is coming; mbta.js), or nothing. */
-export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock", "off"];
-/* Clock state (Clock tab): the styles the board draws (screens.js drawClock). The phone offers Clock in place of Off; "off" stays valid. */
+export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock"];
+/* The board is on or off with its own switch (settings.power); an old saved state "off" becomes power off. */
+/* Clock state: the styles the board draws (screens.js drawClock). */
 export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
 /* Where sunrise and sunset are worked out for the sun clock: Boston (the MBTA area). */
 export const CLOCK_PLACE = { lat: 42.3601, lon: -71.0589 };
@@ -75,7 +80,10 @@ export function defaultSettings(roster) {
     betweenRounds: "results",
     cooldownEvent: 30,
     afterEvent: "results",
+    /* Between events (nothing live or just finished): show another board screen, or nothing. */
+    betweenEvents: { on: true, show: "idle" },
     state: "golf",
+    power: true,  // the switch at the top of the phone page
     idleScreen: "basket",
     lifeColor: "red",
     clockStyle: "digits",
@@ -84,7 +92,7 @@ export function defaultSettings(roster) {
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
-    quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim" },
+    quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim", dim: DIM_BRIGHTNESS },
     timeZone: "America/New_York"
   };
 }
@@ -149,14 +157,22 @@ export function cleanSettings(input, current) {
   const tagIds = new Set(out.tags.map((t) => t.id));
   out.favorites = out.favorites.map((f) => ({ ...f, tag: tagIds.has(f.tag) ? f.tag : out.tags[0].id }));
   if ("brightness" in input) out.brightness = clampInt(input.brightness, 10, 100, base.brightness);
-  if ("pageSeconds" in input && PAGE_SECONDS.includes(Number(input.pageSeconds))) out.pageSeconds = Number(input.pageSeconds);
+  if ("pageSeconds" in input) out.pageSeconds = clampInt(input.pageSeconds, PAGE_SECONDS_RANGE[0], PAGE_SECONDS_RANGE[1], base.pageSeconds);
   if ("layout" in input && LAYOUTS.includes(input.layout)) out.layout = input.layout;
   if ("cooldownRound" in input && COOLDOWNS.includes(Number(input.cooldownRound))) out.cooldownRound = Number(input.cooldownRound);
   if ("cooldownEvent" in input && COOLDOWNS.includes(Number(input.cooldownEvent))) out.cooldownEvent = Number(input.cooldownEvent);
   if ("betweenRounds" in input && BETWEEN_CHOICES.includes(input.betweenRounds)) out.betweenRounds = input.betweenRounds;
   if ("afterEvent" in input && AFTER_CHOICES.includes(input.afterEvent)) out.afterEvent = input.afterEvent;
+  const be = out.betweenEvents && typeof out.betweenEvents === "object" ? out.betweenEvents : {};
+  const bi = input.betweenEvents && typeof input.betweenEvents === "object" ? input.betweenEvents : {};
+  out.betweenEvents = { on: "on" in bi ? bi.on !== false : be.on !== false,
+    show: BETWEEN_EVENT_CHOICES.includes(bi.show) ? bi.show : BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "idle" };
   if ("demo" in input) out.demo = input.demo === true;
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
+  if ("power" in input) out.power = input.power !== false;
+  /* The old Off board state is the power switch now. */
+  if (input.state === "off" || out.state === "off") { out.power = false; out.state = BOARD_STATES.includes(base.state) ? base.state : "golf"; }
+  if (out.power !== false) out.power = true;
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
   if ("clockStyle" in input && CLOCK_STYLES.includes(input.clockStyle)) out.clockStyle = input.clockStyle;
@@ -175,7 +191,10 @@ export function cleanSettings(input, current) {
     if ("start" in q) out.quiet.start = cleanTime(q.start, base.quiet.start);
     if ("end" in q) out.quiet.end = cleanTime(q.end, base.quiet.end);
     if ("mode" in q && (q.mode === "dim" || q.mode === "off")) out.quiet.mode = q.mode;
+    if ("dim" in q) out.quiet.dim = clampInt(q.dim, DIM_RANGE[0], DIM_RANGE[1], base.quiet.dim || DIM_BRIGHTNESS);
   }
+  if (!out.quiet || typeof out.quiet !== "object") out.quiet = { enabled: false, start: "23:00", end: "07:00", mode: "dim" };
+  out.quiet.dim = clampInt(out.quiet.dim, DIM_RANGE[0], DIM_RANGE[1], DIM_BRIGHTNESS);
   if ("timeZone" in input && validTimeZone(input.timeZone)) out.timeZone = String(input.timeZone);
   return out;
 }
@@ -243,15 +262,21 @@ export function clockFor(settings, now, offset) {
     rise: sun ? sun.rise : null, set: sun ? sun.set : null };
 }
 
-/* What the board should do right now. The board just follows this. */
-export function displayFor(settings, now) {
+/*
+ * What the board should do right now. The board just follows this. shows: the board state on
+ * screen now (in Disc golf it can be another between rounds or events, or "dark"; index.js).
+ */
+export function displayFor(settings, now, shows) {
   const quiet = isQuietNow(settings, now);
+  const state = shows || settings.state || "golf";
   let brightness = settings.brightness;
-  if (quiet && settings.quiet.mode === "dim") brightness = Math.min(brightness, DIM_BRIGHTNESS);
+  if (quiet && settings.quiet.mode === "dim") brightness = Math.min(brightness, settings.quiet.dim || DIM_BRIGHTNESS);
   const offset = utcOffset(settings.timeZone, now);
   return {
-    on: settings.state !== "off" && !(quiet && settings.quiet.mode === "off"),
-    state: settings.state || "golf",
+    on: settings.power !== false && state !== "dark" && !(quiet && settings.quiet.mode === "off"),
+    state: state === "dark" ? settings.state || "golf" : state,
+    chosen: settings.state || "golf",
+    power: settings.power !== false,
     brightness: brightness / 100,
     pageSeconds: settings.pageSeconds,
     layout: settings.layout,
@@ -259,7 +284,7 @@ export function displayFor(settings, now) {
     lifeColor: (LIFE_COLORS.find((c) => c.id === settings.lifeColor) || LIFE_COLORS[0]).rgb,
     /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
     utcOffset: offset,
-    ...(settings.state === "clock" ? { clock: clockFor(settings, now, offset) } : {}),
+    ...(state === "clock" ? { clock: clockFor(settings, now, offset) } : {}),
     quiet
   };
 }
