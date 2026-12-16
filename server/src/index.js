@@ -15,6 +15,7 @@
  *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
  *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
  *   GET  /s/<SETTINGS_TOKEN>/spotify/signin    starts the Spotify sign-in (needs SPOTIFY_CLIENT_ID/SECRET)
+ *   GET  /spotify/setup                  public setup steps for the Spotify app (no secrets; holds the callback address)
  *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
  *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
  *   GET  /api/board/file?v=<n>&name=<file>   one file of a board release (cloud updates), board token
@@ -41,6 +42,7 @@ import screensJs from "../../js/screens.js";
 import lifeJs from "../../js/life.js";
 import mirrorJs from "../../js/board-mirror.js";
 import mirrorHtml from "./mirror.html";
+import spotifySetupHtml from "./spotify-setup.html";
 import * as releases from "./releases.js";
 import { notePhase, boardView, COOLDOWNS } from "./phases.js";
 
@@ -502,6 +504,10 @@ export default {
       }
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       if (url.pathname === "/spotify/callback") return await handleSpotifyCallback(request, env, url);
+      if (url.pathname === "/spotify/setup") {
+        if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+        return new Response(spotifySetupHtml.replace("{{CALLBACK}}", url.origin + "/spotify/callback"), { headers: PAGE_HEADERS });
+      }
       const m = url.pathname.match(/^\/s\/([^/]+)/);
       if (m) return await handleSettings(request, env, url, m[1]);
       if (url.pathname.startsWith("/dev/")) {

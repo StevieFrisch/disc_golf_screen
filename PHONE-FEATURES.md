@@ -143,7 +143,7 @@ The owner compared three styles of the Board tab (grouped list, scoreboard, ligh
 grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
 on/off settings, a three-way switch for the board state, menus shown as values on the right.
 
-## Feature 3: Spotify "now playing" (planned 2026-12-15, steps 1 to 3 built)
+## Feature 3: Spotify "now playing" (planned 2026-12-15, all four steps built)
 
 Owner's choices (2026-12-15):
 - The friend registers the Spotify developer app on his own Spotify account, which must keep
@@ -219,6 +219,18 @@ on the board" (switching it off goes back to disc golf), what is playing in full
 moving and an "Open this song in Spotify" link (Spotify's link-back rule), and a Spotify credit.
 Spotify joins Disc golf, Idle and Off on the Board tab once the Client ID and secret are stored.
 Before that, the tab says Spotify is not set up yet.
+
+Step 4 built (2026-12-16): the setup page for the friend, `/spotify/setup` on the server (public:
+it holds no secrets). What he needs (Premium), creating the app in the Spotify Developer
+Dashboard (name without "Spotify", the redirect address with a Copy button), where the Client ID
+and "View client secret" are, sending both to the owner in a private message, then signing in
+from the Spotify tab. The Spotify tab links to it with a Share button while Spotify is not set up.
+
+To switch it on, the owner:
+1. Sends the friend the setup link (Spotify tab, "Share link").
+2. Stores what the friend sends: `npx wrangler secret put SPOTIFY_CLIENT_ID`, then
+   `npx wrangler secret put SPOTIFY_CLIENT_SECRET` (in `server/`, pasting each when asked).
+3. Tells the friend to sign in from the Spotify tab and switch it on.
 Later: album art.
 
 ## Later (not started)

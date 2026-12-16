@@ -176,6 +176,7 @@
     .song-time { display: flex; justify-content: space-between; gap: 12px; font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; margin: 0; }
     .group.pad > p:last-child { margin-bottom: 0; }
     .warn-text { color: var(--accent); }
+    .setup-link { flex: 1; min-width: 0; align-self: center; }
     button.danger { color: #ff6b6b; background: var(--raised); font-weight: 500; padding: 6px 12px; }
 
     .saved {
@@ -526,6 +527,12 @@
         <h2 id="sp-account-title">Spotify account</h2>
         <div class="group pad" id="sp-not-ready" hidden>
           <p>Spotify is not set up yet. It needs a Spotify app made on the listener's own Premium account; then its Client ID and secret are stored on the server.</p>
+          <p>Send the listener the setup steps (they hold no secrets):</p>
+          <div class="add-row">
+            <a class="setup-link" id="sp-setup-link" href="/spotify/setup" rel="noopener">Setup steps for Spotify</a>
+            <button type="button" class="secondary" id="sp-setup-share">Share link</button>
+          </div>
+          <p class="muted" id="sp-setup-said" aria-live="polite"></p>
         </div>
         <div class="group" id="sp-account" hidden>
           <div class="cell"><span class="grow">Account</span><span class="value" id="sp-who"></span></div>
@@ -1562,6 +1569,18 @@
       }
 
       setInterval(function () { if (data && !$("panel-spotify").hidden) renderSpotifyNow(); }, 1000);
+
+      $("sp-setup-share").addEventListener("click", function () {
+        var link = location.origin + "/spotify/setup", said = $("sp-setup-said");
+        if (navigator.share) {
+          navigator.share({ title: "Set up Spotify for the scoreboard", url: link }).catch(function () {});
+        } else if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(link).then(function () { said.textContent = "Link copied: " + link; },
+            function () { said.textContent = "Copy this link: " + link; });
+        } else {
+          said.textContent = "Copy this link: " + link;
+        }
+      });
 
       $("sp-on").addEventListener("change", function () { save({ state: this.checked ? "spotify" : "golf" }); });
       $("sp-signout").addEventListener("click", function () {
