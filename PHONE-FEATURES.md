@@ -464,6 +464,37 @@ about 100 m goes to the MBTA. Counts toward the 120 searches an hour. `test_mbta
 Checked with the real Census and MBTA: 1890 Mass Ave, Cambridge gave a bus stop at 4 m and Porter
 at 37 m.
 
+Editing and combining (owner, 2026-12-16; board version 11, "py-v11" / "web-v11"):
+- Bus numbers are lit: a line whose MBTA text color is dark (buses: black on yellow) gets white
+  text on its color at 45% (white on full yellow could not be read in the render).
+- Following list like a phone's own list: an Edit button right of the "Following" heading (Done to
+  leave). In Edit mode each row has a trash can (delete at once) on the left and a handle on the
+  right: drag it to move the row (the others slide apart), or hold it over the middle of another row
+  (that row lights up amber, the dragged one shrinks) and let go to combine them. Keyboard: arrows
+  on the handle move, Shift and an arrow combine with the row above or below. Combined rows have
+  Split (one row per line again). Stars only outside Edit mode.
+- A row can hold several directions (`settings.transit.follow`: [{ star, dirs: [...] }]; the old
+  one-direction entries are read as rows): it shows whichever leaves next, with that line's badge
+  (each departure in the board reply carries its own badge, colors and bus). Still 10 directions in
+  all; stars are per row. Reordering, starring or combining does not make a new MBTA request.
+- "Your stops" removed. A stop's card lists its directions with a + each (follows it at once, as
+  its own row; a checkmark once followed; Done closes it). Removing is the trash in Edit mode.
+- Checked at 375 px against the real MBTA: + on the 77 and 96 at Mass Ave @ Porter, a mouse drag
+  moving Alewife to the top, dropping the 96 on the 77 (one row "77 96"), Split, Shift+arrow,
+  trash, focus kept on the moved row's handle each time; the mirror showed the combined row as
+  "96" with lit digits. `test_mbta.mjs` 33 rules; `test_screens.py` 2,705 screens.
+- Next two departures (owner, same day, still version 11): a switch "Show the next two departures"
+  in the Transit tab's "On the board" section (`settings.transit.two`, default off, for every row or
+  none; the reply's `transit.two`). Each row then shows "3, 12 MIN" (the first's MIN dropped when
+  both are minutes; "ARR, 6 MIN"; "47 MIN, 1H 47M"), each part in its own color (white live, gray
+  timetable, amber ARR/BRD/NOW); the live icon is for the first only. Destinations are cut shorter
+  to fit. The phone's Next departures shows both too ("1 min, 4 min"). `test_screens.py` 2,722
+  screens (two times in every case); checked on the phone and the mirror with real data.
+- Live icon optional (owner, same day, still version 11): a switch "Show the live icon" under
+  "On the board" (`settings.transit.liveIcon`, default on; the reply's `transit.liveIcon`). Off:
+  no icon and no space kept for it, live times told apart only by their brighter white (timetable
+  gray). The phone's Next departures follows it too. `test_screens.py` 2,730 screens.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

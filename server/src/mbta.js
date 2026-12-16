@@ -7,11 +7,14 @@
  * optional: with it 1,000 requests a minute, without it 20 a minute by IP address. This makes
  * about 3 a minute, plus one timetable read every 10 minutes.
  *
- * Settings: settings.transit.follow, up to MAX_FOLLOW directions he follows, in his order: each
- * { stop, stopName, route, dir (0 or 1), star, badge, color, textColor, to }. A stop id may be a
- * station (it covers its platforms). Up to MAX_STARS have a star: when more than 6 have something
+ * Settings: settings.transit.follow, his rows in his order: each { star, dirs: [{ stop, stopName,
+ * route, dir (0 or 1), badge, color, textColor, to, bus }] }. A row usually has one direction; he
+ * can combine several into one row (the 77 and the 96 from the same stop to Harvard): the row then
+ * shows whichever leaves next. Up to MAX_FOLLOW directions in all; a stop id may be a station (it
+ * covers its platforms). Up to MAX_STARS rows have a star: when more than 6 rows have something
  * coming, starred ones get a row first, then the soonest of the rest. settings.transit.order is
- * "fixed" (his order) or "soonest" (soonest on top).
+ * "fixed" (his order) or "soonest" (soonest on top). Older settings (one direction per entry, with
+ * its own star) are read as one-direction rows.
  *
  * Each followed direction is one row on the board with its next departure. Live: the MBTA's
  * real-time predictions, one request for all his stops and lines:
@@ -76,34 +79,49 @@ function base(env) {
 
 const color3 = (c, fallback) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255) ? c.slice() : fallback;
 
-/* The directions he follows, cleaned (settings.js calls this): at most MAX_FOLLOW, at most MAX_STARS starred. */
+function cleanDir(f) {
+  if (!f || typeof f.stop !== "string" || !STOP_ID.test(f.stop) || typeof f.route !== "string" || !ROUTE_ID.test(f.route)) return null;
+  if (f.dir !== 0 && f.dir !== 1) return null;
+  return {
+    stop: f.stop, stopName: String(f.stopName || f.stop).slice(0, 60), route: f.route, dir: f.dir,
+    badge: forFont(String(f.badge || "?")).toUpperCase().slice(0, 3) || "?",
+    color: color3(f.color, [120, 120, 120]), textColor: color3(f.textColor, [255, 255, 255]),
+    to: String(f.to || "").slice(0, 60), bus: f.bus === true
+  };
+}
+
+/* His rows, cleaned (settings.js calls this): at most MAX_FOLLOW directions in all, each once; at most MAX_STARS starred rows. */
 export function cleanFollow(input) {
   if (!Array.isArray(input)) return [];
   const seen = new Set(), out = [];
-  let stars = 0;
-  for (const f of input) {
-    if (!f || typeof f.stop !== "string" || !STOP_ID.test(f.stop) || typeof f.route !== "string" || !ROUTE_ID.test(f.route)) continue;
-    if (f.dir !== 0 && f.dir !== 1) continue;
-    const k = keyOf(f);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const star = f.star === true && stars < MAX_STARS;
+  let stars = 0, count = 0;
+  for (const item of input) {
+    if (!item || typeof item !== "object") continue;
+    const dirs = [];
+    for (const d of Array.isArray(item.dirs) ? item.dirs : [item]) {
+      const c = cleanDir(d);
+      if (!c || seen.has(keyOf(c)) || count >= MAX_FOLLOW) continue;
+      seen.add(keyOf(c));
+      dirs.push(c);
+      count++;
+    }
+    if (!dirs.length) continue;
+    const star = item.star === true && stars < MAX_STARS;
     if (star) stars++;
-    out.push({
-      stop: f.stop, stopName: String(f.stopName || f.stop).slice(0, 60), route: f.route, dir: f.dir, star,
-      badge: forFont(String(f.badge || "?")).toUpperCase().slice(0, 3) || "?",
-      color: color3(f.color, [120, 120, 120]), textColor: color3(f.textColor, [255, 255, 255]),
-      to: String(f.to || "").slice(0, 60), bus: f.bus === true
-    });
-    if (out.length === MAX_FOLLOW) break;
+    out.push({ star, dirs });
   }
   return out;
+}
+
+/* Every direction in his rows (or in a plain list of directions). */
+export function allDirs(follow) {
+  return (follow || []).flatMap((r) => (r && Array.isArray(r.dirs) ? r.dirs : [r]));
 }
 
 export function cleanOrder(v) { return ORDERS.includes(v) ? v : "fixed"; }
 
 const keyOf = (f) => f.stop + "|" + f.route + "|" + f.dir;
-function followKey(follow) { return [...new Set(follow.map(keyOf))].sort().join(","); }
+function followKey(follow) { return [...new Set(allDirs(follow).map(keyOf))].sort().join(","); }
 
 function hexColor(hex, fallback) {
   return /^[0-9a-fA-F]{6}$/.test(hex || "") ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) : fallback;
@@ -151,6 +169,7 @@ function times(a, now) {
  * soonest first, hidden ones dropped, only for directions he follows.
  */
 export function mapPredictions(body, follow, now) {
+  follow = allDirs(follow);
   const { rel, relId, followOf } = indexIncluded(body);
   const out = [];
   for (const p of (body && body.data) || []) {
@@ -179,6 +198,7 @@ export function mapPredictions(body, follow, now) {
 
 /* The timetable as departures (live: false), the same shape. */
 export function mapSchedules(body, follow, now) {
+  follow = allDirs(follow);
   const { rel, followOf } = indexIncluded(body);
   const out = [];
   for (const p of (body && body.data) || []) {
@@ -196,7 +216,7 @@ export function mapSchedules(body, follow, now) {
   return out;
 }
 
-const ids = (follow, field) => [...new Set(follow.map((f) => f[field]))].join(",");
+const ids = (follow, field) => [...new Set(allDirs(follow).map((f) => f[field]))].join(",");
 
 function predictionsUrl(env, follow) {
   const q = new URLSearchParams({
@@ -317,8 +337,8 @@ export async function pollIfOld(env, follow, now = Date.now(), olderThan = FRESH
 }
 
 /*
- * One row per followed direction, in his order: its next NEXT_PER_ROW departures from the live
- * predictions, or from the timetable when the direction has no prediction at all.
+ * His rows, in his order: each row's next NEXT_PER_ROW departures across its directions. A
+ * direction gives its live predictions, or the timetable when it has no prediction at all.
  */
 async function rows(env, follow, now) {
   follow = cleanFollow(follow);
@@ -326,42 +346,50 @@ async function rows(env, follow, now) {
   const saved = await getValue(env, "mbta_now");
   const fresh = saved && saved.key === key && now - saved.at < STALE_MS;
   const sched = await getValue(env, "mbta_sched");
-  const timetable = sched && sched.key === key ? sched.list : [];
+  const timetable = fresh && sched && sched.key === key ? sched.list : [];
   const live = fresh ? saved.arrivals : [];
   return {
     readAt: fresh ? new Date(saved.at).toISOString() : null,
-    rows: follow.map((f) => {
-      const k = keyOf(f), have = live.filter((x) => x.f === k && x.dep >= now);
-      const next = (have.length ? have : (fresh ? timetable.filter((x) => x.f === k && x.dep >= now) : [])).slice(0, NEXT_PER_ROW);
-      return { f, next };
+    rows: follow.map((row) => {
+      const next = [];
+      for (const d of row.dirs) {
+        const k = keyOf(d), have = live.filter((x) => x.f === k && x.dep >= now);
+        for (const x of have.length ? have : timetable.filter((x) => x.f === k && x.dep >= now)) next.push({ ...x, d });
+      }
+      next.sort((x, y) => x.at - y.at || x.f.localeCompare(y.f));
+      return { row, next: next.slice(0, NEXT_PER_ROW) };
     })
   };
 }
 
 const secs = (ms, now) => Math.round((ms - now) / 1000);
+const lineOf = (d) => ({ badge: d.badge, color: d.color, textColor: d.textColor, bus: d.bus });
 
 /*
- * What goes to the board: { order, rows: [{ badge, color, textColor, bus, star, next: [{ in, out
- * (seconds after serverTime: arrival, departure), headsign, live, boarding }] }] } in his order.
- * The board picks at most 6 rows with something coming (starred first, then the soonest) and
- * drops a departure once it has passed. No row with anything coming: the idle screen.
+ * What goes to the board: { order, rows: [{ badge, color, textColor, bus (its first direction's),
+ * star, next: [{ in, out (seconds after serverTime: arrival, departure), headsign, live, boarding,
+ * badge, color, textColor, bus (that departure's line) }] }] } in his order. The board picks at
+ * most 6 rows with something coming (starred first, then the soonest) and drops a departure once it
+ * has passed. No row with anything coming: the idle screen.
  */
 export async function forBoard(env, follow, order, now = Date.now()) {
   const r = await rows(env, follow, now);
   return {
     order: cleanOrder(order), readAt: r.readAt,
-    rows: r.rows.map(({ f, next }) => ({ badge: f.badge, color: f.color, textColor: f.textColor, bus: f.bus, star: f.star,
-      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding })) }))
+    rows: r.rows.map(({ row, next }) => ({ ...lineOf(row.dirs[0]), star: row.star,
+      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...lineOf(x.d) })) }))
   };
 }
 
-/* The phone's "Next departures": the same rows with the full destination and the stop's name. */
+/* The phone's "Next departures": the same rows with their directions, full destinations and stop names. */
 export async function forPhone(env, follow, order, now = Date.now()) {
   const r = await rows(env, follow, now);
   return {
     order: cleanOrder(order), readAt: r.readAt,
-    rows: r.rows.map(({ f, next }) => ({ badge: f.badge, color: f.color, textColor: f.textColor, bus: f.bus, star: f.star, stop: f.stopName, to: f.to,
-      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.fullHead || x.headsign, live: x.live, boarding: x.boarding })) }))
+    rows: r.rows.map(({ row, next }) => ({ star: row.star,
+      dirs: row.dirs.map((d) => ({ ...lineOf(d), to: d.to, stop: d.stopName })),
+      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.fullHead || x.headsign, live: x.live, boarding: x.boarding,
+        ...lineOf(x.d), stop: x.d.stopName })) }))
   };
 }
 

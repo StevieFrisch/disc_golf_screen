@@ -53,12 +53,15 @@
 
     /* ---------- sections: a small heading over a group of rows ---------- */
     section { margin-top: 26px; }
-    section > h2, .group-caption {
+    section > h2, .section-head > h2, .group-caption {
       display: flex; align-items: center; gap: 8px;
       margin: 0 4px 8px; font-size: 0.8125rem; font-weight: 600;
       text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted);
     }
     .group-caption { margin-top: 16px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 2px; }
+    .section-head > h2 { margin: 0; }
+    .text-btn { background: none; color: var(--accent); font-weight: 600; font-size: 1rem; min-height: 44px; min-width: 44px; padding: 0 4px; }
     [role="tabpanel"]:focus, h2[tabindex]:focus { outline: none; }
     [role="tabpanel"][hidden] { display: none; }
     .group { background: var(--card); border-radius: var(--radius); }
@@ -292,14 +295,29 @@
     }
     .icon-btn[aria-pressed="true"] { color: var(--accent); }
     .icon-btn:disabled { opacity: 0.35; }
-    .tr-follow-btns { display: flex; gap: 4px; flex: none; }
+    .badges { display: flex; flex-direction: column; gap: 4px; flex: none; }
+    .badges .line-badge { margin-right: 0; }
+    .tr-row { position: relative; background: var(--card); transition: transform 0.18s ease; }
+    .tr-row:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+    .tr-row:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+    .tr-row:only-child { border-radius: var(--radius); }
+    .tr-row.lifted { transition: none; z-index: 2; background: var(--raised); border-radius: 12px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); }
+    .tr-row.combine-target { box-shadow: inset 0 0 0 2px var(--accent); background: #3a3018; border-radius: 12px; }
+    .tr-row.lifted.combining { opacity: 0.8; }
+    .icon-btn.grip { touch-action: none; cursor: grab; background: none; color: var(--muted); }
+    .icon-btn.trash { background: none; color: #ff6b6b; }
+    .tr-follow-text .text-btn { display: inline-block; min-height: 32px; padding: 0; font-size: 0.875rem; margin-top: 2px; }
+    .dir-picks { list-style: none; margin: 0; padding: 0; }
+    .dir-pick { display: flex; align-items: center; gap: 10px; min-height: 52px; }
+    .dir-pick + .dir-pick { border-top: 1px solid var(--line); }
+    .dir-pick .grow { flex: 1; min-width: 0; color: var(--text); }
+    .add-btn { font-size: 1.5rem; color: var(--accent); }
+    .add-btn.added { color: var(--muted); font-size: 1.125rem; }
     .live-icon { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
-    .tr-arrivals .when.sched { color: var(--muted); font-weight: 600; }
+    .tr-arrivals .when.sched, .tr-arrivals .then.sched { color: var(--muted); font-weight: 600; }
+    .tr-arrivals .then { color: var(--text); }
     .tr-arrivals li.none .when { color: var(--muted); font-weight: 400; font-size: 0.8125rem; white-space: normal; text-align: right; }
     .tr-find { display: grid; gap: 10px; }
-    .line-picks { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
-    .line-picks legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
-    .line-picks label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
     #tr-error:empty, #tr-card-error:empty, #tr-from:empty { display: none; }
     .tabbar button { font-size: 0.8125rem; padding: 0 2px; }
 
@@ -602,13 +620,16 @@
     <!-- ================= Transit ================= -->
     <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
       <section aria-labelledby="tr-follow-title">
-        <h2 id="tr-follow-title" tabindex="-1">Following</h2>
+        <div class="section-head">
+          <h2 id="tr-follow-title" tabindex="-1">Following</h2>
+          <button type="button" class="text-btn" id="tr-edit" aria-pressed="false" hidden>Edit</button>
+        </div>
         <div class="group" id="tr-follow"></div>
         <p class="foot" id="tr-follow-note"></p>
       </section>
 
       <section aria-labelledby="tr-order-title">
-        <h2 id="tr-order-title">Row order on the board</h2>
+        <h2 id="tr-order-title">On the board</h2>
         <fieldset>
           <legend class="sr-legend">Row order on the board</legend>
           <div class="segmented" id="tr-order">
@@ -617,12 +638,16 @@
           </div>
         </fieldset>
         <p class="foot" id="tr-order-note"></p>
-      </section>
-
-      <section aria-labelledby="tr-stops-title">
-        <h2 id="tr-stops-title" tabindex="-1">Your stops</h2>
-        <div class="group" id="tr-stops"></div>
-        <p class="foot">Change a stop to pick which of its directions you follow.</p>
+        <div class="group" style="margin-top: 12px">
+          <div class="cell">
+            <label for="tr-two"><span>Show the next two departures</span><span class="sub">Every row shows two times, like "3, 12 min", instead of one.</span></label>
+            <input type="checkbox" id="tr-two">
+          </div>
+          <div class="cell">
+            <label for="tr-icon"><span>Show the live icon</span><span class="sub">Off: live times are told apart only by their brighter color.</span></label>
+            <input type="checkbox" id="tr-icon">
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="tr-add-title" id="tr-add-area">
@@ -646,7 +671,7 @@
       <section aria-labelledby="tr-now-title">
         <h2 id="tr-now-title">Next departures</h2>
         <div class="group" id="tr-now" aria-live="polite"></div>
-        <p class="foot"><svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>Live: from where the vehicle is now. Gray times are from the timetable, when there is no live prediction yet.</p>
+        <p class="foot" id="tr-live-note"><svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>Live: from where the vehicle is now. Gray times are from the timetable, when there is no live prediction yet.</p>
       </section>
 
       <section aria-labelledby="tr-about-title">
@@ -673,15 +698,13 @@
   </nav>
 
   <dialog id="tr-card" aria-labelledby="tr-card-name">
-    <form id="tr-card-form" novalidate>
+    <form id="tr-card-form" novalidate onsubmit="return false">
       <p class="card-name" id="tr-card-name" tabindex="-1"></p>
       <p class="muted card-facts" id="tr-card-facts"></p>
-      <fieldset class="line-picks" id="tr-lines"><legend>Directions to follow</legend></fieldset>
+      <ul class="dir-picks" id="tr-lines" aria-label="Directions at this stop"></ul>
       <p class="muted" id="tr-card-error" role="alert"></p>
       <div class="card-actions">
-        <button type="button" class="danger" id="tr-card-remove" hidden>Remove stop</button>
-        <button type="button" class="secondary" id="tr-card-cancel">Cancel</button>
-        <button type="submit" id="tr-card-save">Add stop</button>
+        <button type="button" id="tr-card-done">Done</button>
       </div>
     </form>
   </dialog>
@@ -1588,8 +1611,11 @@
 
       var MAX_FOLLOW = 10, MAX_STARS = 6;
       var trAt = Date.now();     // when data.transit arrived (its seconds count from then)
-      var trEditing = null;      // { place, opener, dirs } while the stop card is open
+      var trCard = null;         // { place, opener, dirs } while the stop card is open
+      var trEdit = false;        // the Following list's Edit mode
       var LIVE_SVG = '<svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>';
+      var TRASH_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+      var GRIP_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M5 8h14M5 12h14M5 16h14"/></svg>';
 
       function badgeEl(b) {
         var s = el("span", "line-badge", b.badge);
@@ -1599,97 +1625,216 @@
         return s;
       }
 
+      /* His rows: [{ star, dirs: [{ stop, stopName, route, dir, badge, color, textColor, to, bus }] }]. */
       function follow() { return (data.settings.transit && data.settings.transit.follow) || []; }
-      function keyOf(f) { return f.stop + "|" + f.route + "|" + f.dir; }
-      function saveFollow(list, focusSel) {
+      function dirKey(d) { return d.stop + "|" + d.route + "|" + d.dir; }
+      function rowKey(r) { return dirKey(r.dirs[0]); }
+      function dirCount() { return follow().reduce(function (n, r) { return n + r.dirs.length; }, 0); }
+      function unique(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
+      function rowTitle(r) { return unique(r.dirs.map(function (d) { return d.to || d.route; })).join(" / "); }
+      function rowStops(r) { return unique(r.dirs.map(function (d) { return d.stopName; })).join(" · "); }
+      function rowName(r) { return unique(r.dirs.map(function (d) { return d.badge; })).join(" and ") + " toward " + rowTitle(r) + " from " + rowStops(r); }
+      function badgesEl(r) {
+        var box = el("span", "badges");
+        var seen = {};
+        r.dirs.forEach(function (d) { if (!seen[d.badge]) { seen[d.badge] = true; box.appendChild(badgeEl(d)); } });
+        return box;
+      }
+      function copyRows() { return follow().map(function (r) { return { star: r.star, dirs: r.dirs.slice() }; }); }
+      function saveRows(list, focusId) {
         return save({ transit: { follow: list } }).then(function () {
-          var again = focusSel && document.querySelector(focusSel);
+          var again = focusId && document.querySelector('[data-id="' + focusId + '"]');
           if (again) again.focus();
+          else if (focusId) $("tr-edit").focus();
         });
       }
-
-      function iconBtn(text, label, id) {
-        var b = el("button", "icon-btn", text);
+      function iconBtn(html, label, id, cls) {
+        var b = el("button", "icon-btn" + (cls ? " " + cls : ""));
         b.type = "button";
+        b.innerHTML = html;
         b.setAttribute("aria-label", label);
         b.setAttribute("data-id", id);
         return b;
       }
 
       function renderTransit() {
-        var list = follow(), box = $("tr-follow"), stars = list.filter(function (f) { return f.star; }).length;
+        var list = follow(), box = $("tr-follow"), stars = list.filter(function (r) { return r.star; }).length;
+        if (!list.length) trEdit = false;
+        $("tr-edit").hidden = !list.length;
+        $("tr-edit").textContent = trEdit ? "Done" : "Edit";
+        $("tr-edit").setAttribute("aria-pressed", trEdit ? "true" : "false");
+        box.classList.toggle("editing", trEdit);
         box.textContent = "";
-        if (!list.length) box.appendChild(el("div", "cell", "Nothing yet. Add a stop below, then pick its directions."));
-        list.forEach(function (f, i) {
-          var cell = el("div", "cell");
-          cell.appendChild(badgeEl(f));
-          var text = el("span", "tr-follow-text");
-          text.appendChild(el("strong", null, f.to || f.route));
-          text.appendChild(el("span", null, f.stopName));
-          cell.appendChild(text);
-          var name = (f.to || f.route) + " from " + f.stopName, k = keyOf(f);
-          var btns = el("span", "tr-follow-btns");
-          var star = iconBtn(f.star ? "★" : "☆", "Star " + name, "star-" + k);
-          star.setAttribute("aria-pressed", f.star ? "true" : "false");
-          star.disabled = !f.star && stars >= MAX_STARS;
-          star.addEventListener("click", function () {
-            var next = follow().map(function (x) { return keyOf(x) === k ? Object.assign({}, x, { star: !x.star }) : x; });
-            saveFollow(next, 'button[data-id="star-' + k + '"]');
-          });
-          var up = iconBtn("↑", "Move up: " + name, "up-" + k), down = iconBtn("↓", "Move down: " + name, "down-" + k);
-          up.disabled = i === 0;
-          down.disabled = i === list.length - 1;
-          [[up, -1], [down, 1]].forEach(function (m) {
-            m[0].addEventListener("click", function () {
-              var next = follow().slice(), j = i + m[1];
-              var t = next[i]; next[i] = next[j]; next[j] = t;
-              /* Keep the focus on the same button, unless it is now disabled at the end of the list. */
-              var sel = 'button[data-id="' + (m[1] < 0 ? (j === 0 ? "down-" : "up-") : (j === next.length - 1 ? "up-" : "down-")) + k + '"]';
-              saveFollow(next, sel);
+        if (!list.length) box.appendChild(el("div", "cell", "Nothing yet. Find a stop below and tap + next to a direction."));
+        list.forEach(function (r, i) {
+          var k = rowKey(r), name = rowName(r);
+          var cell = el("div", "cell tr-row");
+          cell.setAttribute("data-row", String(i));
+          if (trEdit) {
+            var del = iconBtn(TRASH_SVG, "Delete " + name, "del-" + k, "trash");
+            del.addEventListener("click", function () {
+              var next = copyRows();
+              next.splice(i, 1);
+              var after = next[i] || next[i - 1];
+              saveRows(next, after ? "del-" + rowKey(after) : null);
             });
-          });
-          btns.appendChild(star);
-          btns.appendChild(up);
-          btns.appendChild(down);
-          cell.appendChild(btns);
+            cell.appendChild(del);
+          }
+          cell.appendChild(badgesEl(r));
+          var text = el("span", "tr-follow-text");
+          text.appendChild(el("strong", null, rowTitle(r)));
+          text.appendChild(el("span", null, rowStops(r) + (r.dirs.length > 1 ? " · " + r.dirs.length + " lines combined" : "")));
+          cell.appendChild(text);
+          if (trEdit && r.dirs.length > 1) {
+            var split = el("button", "text-btn", "Split");
+            split.type = "button";
+            split.setAttribute("data-id", "split-" + k);
+            split.setAttribute("aria-label", "Split " + name + " into one row per line");
+            split.addEventListener("click", function () {
+              var next = copyRows();
+              var parts = next[i].dirs.map(function (d, j) { return { star: j === 0 && next[i].star, dirs: [d] }; });
+              next.splice.apply(next, [i, 1].concat(parts));
+              saveRows(next, "grip-" + k);
+            });
+            text.appendChild(split);
+          }
+          if (!trEdit) {
+            var star = iconBtn(r.star ? "★" : "☆", "Star " + name, "star-" + k);
+            star.setAttribute("aria-pressed", r.star ? "true" : "false");
+            star.disabled = !r.star && stars >= MAX_STARS;
+            star.addEventListener("click", function () {
+              var next = copyRows();
+              next[i].star = !next[i].star;
+              saveRows(next, "star-" + k);
+            });
+            cell.appendChild(star);
+          } else {
+            var grip = iconBtn(GRIP_SVG, "Move " + name, "grip-" + k, "grip");
+            grip.setAttribute("aria-describedby", "tr-follow-note");
+            grip.addEventListener("pointerdown", function (e) { startDrag(e, i, grip); });
+            grip.addEventListener("keydown", function (e) { keyMove(e, i, k); });
+            cell.appendChild(grip);
+          }
           box.appendChild(cell);
         });
-        $("tr-follow-note").textContent = list.length + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " +
-          MAX_STARS + ") get a row first, then the soonest of the rest.";
+        var n = dirCount();
+        $("tr-follow-note").textContent = trEdit
+          ? "Drag a row by its handle to move it. Drop it onto another row to combine them: the board row then shows whichever leaves next. With a keyboard: arrow keys on the handle move a row; Shift and an arrow combine it with the row above or below."
+          : n + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " + MAX_STARS + ") get a row first, then the soonest of the rest.";
 
+        $("tr-two").checked = Boolean(data.settings.transit && data.settings.transit.two);
+        $("tr-icon").checked = !(data.settings.transit && data.settings.transit.liveIcon === false);
+        $("tr-live-note").hidden = !$("tr-icon").checked;
         var order = (data.settings.transit && data.settings.transit.order) || "fixed";
-        $("tr-order").querySelectorAll("input").forEach(function (r) { r.checked = r.value === order; });
+        $("tr-order").querySelectorAll("input").forEach(function (x) { x.checked = x.value === order; });
         $("tr-order-note").textContent = order === "soonest" ? "The next departure is always on the top row, so rows move as times change."
-          : "Rows keep the order of your Following list (move them with the arrows).";
-
-        var stops = $("tr-stops"), seen = {};
-        stops.textContent = "";
-        list.forEach(function (f) { if (!seen[f.stop]) seen[f.stop] = { id: f.stop, name: f.stopName, n: 0 }; seen[f.stop].n++; });
-        var places = Object.keys(seen).map(function (id) { return seen[id]; });
-        if (!places.length) stops.appendChild(el("div", "cell", "No stops yet."));
-        places.forEach(function (p) {
-          var cell = el("div", "cell");
-          var text = el("span", "grow");
-          text.appendChild(el("strong", null, p.name));
-          text.appendChild(el("span", "stop-lines", p.n + (p.n === 1 ? " direction" : " directions")));
-          var edit = el("button", "secondary", "Change");
-          edit.type = "button";
-          edit.setAttribute("data-id", "stop-" + p.id);
-          edit.setAttribute("aria-label", "Change " + p.name);
-          edit.addEventListener("click", function () { openStop({ id: p.id, name: p.name }, edit); });
-          cell.appendChild(text);
-          cell.appendChild(edit);
-          stops.appendChild(cell);
-        });
+          : "Rows keep the order of your Following list (tap Edit to move them).";
         trAt = Date.now();
         trNowKey = "";
         renderTransitNow();
+        if (trCard) fillCard();
       }
+
+      $("tr-edit").addEventListener("click", function () {
+        trEdit = !trEdit;
+        renderTransit();
+        $("tr-edit").focus();
+      });
+
+      /* Combine row i into row j (j keeps its place), or move row i to position t. */
+      function combineRows(i, j) {
+        var next = copyRows(), a = next[i], b = next[j];
+        b.dirs = b.dirs.concat(a.dirs);
+        b.star = b.star || a.star;
+        next.splice(i, 1);
+        return { list: next, key: rowKey(b) };
+      }
+      function moveRow(i, t) {
+        var next = copyRows(), r = next.splice(i, 1)[0];
+        next.splice(t, 0, r);
+        return next;
+      }
+
+      function keyMove(e, i, k) {
+        var up = e.key === "ArrowUp", down = e.key === "ArrowDown", n = follow().length;
+        if (!up && !down) return;
+        e.preventDefault();
+        var j = up ? i - 1 : i + 1;
+        if (j < 0 || j >= n) return;
+        if (e.shiftKey) {
+          var c = combineRows(i, j);
+          saveRows(c.list, "grip-" + c.key);
+        } else saveRows(moveRow(i, j), "grip-" + k);
+      }
+
+      /* Dragging a row by its handle, like a phone's own list: the row lifts and follows the
+         finger, the others slide apart where it would land; held over the middle of another row,
+         that row lights up and dropping combines the two. Positions are from before the drag. */
+      var drag = null;
+      function startDrag(e, i, grip) {
+        if (e.button !== undefined && e.button !== 0) return;
+        e.preventDefault();
+        var cells = Array.prototype.slice.call($("tr-follow").querySelectorAll(".tr-row"));
+        var tops = cells.map(function (c) { return c.getBoundingClientRect().top + window.scrollY; });
+        var hs = cells.map(function (c) { return c.getBoundingClientRect().height; });
+        drag = { i: i, cells: cells, tops: tops, hs: hs, startY: e.clientY + window.scrollY, t: i, combine: null, grip: grip, id: e.pointerId };
+        try { grip.setPointerCapture(e.pointerId); } catch (err) { /* keeps working without capture */ }
+        cells[i].classList.add("lifted");
+        grip.addEventListener("pointermove", moveDrag);
+        grip.addEventListener("pointerup", endDrag);
+        grip.addEventListener("pointercancel", cancelDrag);
+      }
+      function moveDrag(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        if (e.clientY < 70) window.scrollBy(0, -10);
+        else if (e.clientY > window.innerHeight - 130) window.scrollBy(0, 10);
+        var d = drag, dy = e.clientY + window.scrollY - d.startY, c = d.tops[d.i] + d.hs[d.i] / 2 + dy;
+        var combine = null, t = 0;
+        d.cells.forEach(function (cell, j) {
+          if (j === d.i) return;
+          if (c >= d.tops[j] + d.hs[j] * 0.3 && c <= d.tops[j] + d.hs[j] * 0.7) combine = j;
+          if (d.tops[j] + d.hs[j] / 2 < c) t++;
+        });
+        /* Over another row: shrink and fade, so the row it would join shows through. */
+        d.cells[d.i].style.transform = "translateY(" + dy + "px)" + (combine !== null ? " scale(0.86)" : "");
+        d.cells[d.i].classList.toggle("combining", combine !== null);
+        d.combine = combine;
+        if (combine === null) d.t = t;
+        d.cells.forEach(function (cell, j) {
+          cell.classList.toggle("combine-target", j === combine);
+          if (j === d.i) return;
+          var jj = j < d.i ? j : j - 1, shift = 0;
+          if (j < d.i && jj >= d.t) shift = d.hs[d.i];
+          if (j > d.i && jj < d.t) shift = -d.hs[d.i];
+          cell.style.transform = shift ? "translateY(" + shift + "px)" : "";
+        });
+      }
+      function stopDrag() {
+        var d = drag;
+        drag = null;
+        d.grip.removeEventListener("pointermove", moveDrag);
+        d.grip.removeEventListener("pointerup", endDrag);
+        d.grip.removeEventListener("pointercancel", cancelDrag);
+        d.cells.forEach(function (cell) { cell.style.transform = ""; cell.classList.remove("lifted", "combine-target", "combining"); });
+        return d;
+      }
+      function endDrag(e) {
+        if (!drag || e.pointerId !== drag.id) return;
+        var d = stopDrag(), k = rowKey(follow()[d.i]);
+        if (d.combine !== null) {
+          var c = combineRows(d.i, d.combine);
+          saveRows(c.list, "grip-" + c.key);
+        } else if (d.t !== d.i) saveRows(moveRow(d.i, d.t), "grip-" + k);
+      }
+      function cancelDrag(e) { if (drag && e.pointerId === drag.id) stopDrag(); }
+
+      $("tr-two").addEventListener("change", function () { save({ transit: { two: this.checked } }); });
+      $("tr-icon").addEventListener("change", function () { save({ transit: { liveIcon: this.checked } }); });
 
       $("tr-order").addEventListener("change", function (e) {
         if (e.target.checked) save({ transit: { order: e.target.value } }).then(function () {
-          var r = $("tr-order").querySelector("input:checked");
-          if (r) r.focus();
+          var x = $("tr-order").querySelector("input:checked");
+          if (x) x.focus();
         });
       });
 
@@ -1712,14 +1857,16 @@
         (tr.rows || []).forEach(function (r, i) {
           var shown = null;
           (r.next || []).some(function (n) {
-            var label = arrivalLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: r.bus }, elapsed);
-            if (label !== null) shown = { n: n, label: label };
-            return label !== null;
+            var label = arrivalLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: n.bus }, elapsed);
+            if (label === null) return false;
+            if (!shown) { shown = { n: n, label: label }; return !tr.two; }
+            shown.second = { n: n, label: label };
+            return true;
           });
           rows.push({ r: r, i: i, s: shown });
         });
         if (tr.order === "soonest") rows.sort(function (x, y) { return (x.s ? x.s.n.in : 1e9) - (y.s ? y.s.n.in : 1e9) || x.i - y.i; });
-        var key = JSON.stringify([onBoard, follow().length, tr.waitingUntil, rows.map(function (x) { return [x.r.badge, x.r.to, x.r.stop, x.r.star, x.s && [x.s.label, x.s.n.headsign, x.s.n.live]]; })]);
+        var key = JSON.stringify([onBoard, follow().length, tr.waitingUntil, rows.map(function (x) { return [x.r.dirs, x.r.star, x.s && [x.s.label, x.s.n.headsign, x.s.n.live, x.s.n.badge, x.s.second && [x.s.second.label, x.s.second.n.live]]]; }), tr.liveIcon]);
         if (key === trNowKey) return;
         trNowKey = key;
         box.textContent = "";
@@ -1731,17 +1878,24 @@
         var ul = el("ul", "tr-arrivals");
         rows.forEach(function (x) {
           var li = el("li", x.s ? null : "none");
-          li.appendChild(badgeEl(x.r));
-          var where = el("span", "where", (x.r.star ? "★ " : "") + (x.s ? x.s.n.headsign : x.r.to));
-          where.appendChild(el("span", null, x.r.stop));
+          li.appendChild(badgeEl(x.s ? x.s.n : x.r.dirs[0]));
+          var to = unique(x.r.dirs.map(function (d) { return d.to; })).join(" / ");
+          var where = el("span", "where", (x.r.star ? "★ " : "") + (x.s ? x.s.n.headsign : to));
+          where.appendChild(el("span", null, x.s ? x.s.n.stop : unique(x.r.dirs.map(function (d) { return d.stop; })).join(" · ")));
           li.appendChild(where);
           var when;
           if (!x.s) when = el("span", "when", "Nothing in the next 3 hours");
           else {
             when = el("span", "when" + (SPOKEN[x.s.label] ? " soon" : x.s.n.live ? "" : " sched"));
-            if (x.s.n.live) when.insertAdjacentHTML("beforeend", LIVE_SVG);
+            if (x.s.n.live && tr.liveIcon !== false) when.insertAdjacentHTML("beforeend", LIVE_SVG);
             when.appendChild(document.createTextNode(x.s.label.replace("MIN", "min")));
-            when.setAttribute("aria-label", (SPOKEN[x.s.label] || x.s.label.replace("MIN", "minutes")) + (x.s.n.live ? ", live" : ", scheduled"));
+            var spoken = (SPOKEN[x.s.label] || x.s.label.replace("MIN", "minutes")) + (x.s.n.live ? ", live" : ", scheduled");
+            if (x.s.second) {
+              var then = el("span", "then" + (x.s.second.n.live ? "" : " sched"), ", " + x.s.second.label.replace("MIN", "min"));
+              when.appendChild(then);
+              spoken += ", then " + (SPOKEN[x.s.second.label] || x.s.second.label.replace("MIN", "minutes")) + (x.s.second.n.live ? ", live" : ", scheduled");
+            }
+            when.setAttribute("aria-label", spoken);
           }
           li.appendChild(when);
           ul.appendChild(li);
@@ -1760,7 +1914,7 @@
         ul.textContent = "";
         if (!places.length) { $("tr-error").textContent = emptyText; ul.hidden = true; return; }
         var have = {};
-        follow().forEach(function (f) { have[f.stop] = true; });
+        follow().forEach(function (r) { r.dirs.forEach(function (d) { have[d.stop] = (have[d.stop] || 0) + 1; }); });
         places.forEach(function (p) {
           var li = el("li");
           var b = el("button", "pick");
@@ -1769,7 +1923,7 @@
           b.appendChild(el("strong", null, p.name));
           var facts = [p.detail];
           if (p.distance != null) facts.push(p.distance < 1000 ? p.distance + " m away" : (p.distance / 1000).toFixed(1) + " km away");
-          if (have[p.id]) facts.push("already added");
+          if (have[p.id]) facts.push("following " + have[p.id]);
           b.appendChild(el("span", null, facts.join(" · ")));
           b.addEventListener("click", function () { openStop({ id: p.id, name: p.name, detail: p.detail }, b); });
           li.appendChild(b);
@@ -1823,101 +1977,70 @@
         });
       });
 
-      /* The stop card: one switch per direction that serves the stop. */
+      /* The stop card: each direction that serves the stop, with a + to follow it (its own board row). */
       function openStop(place, opener) {
-        var mine = follow().filter(function (f) { return f.stop === place.id; });
-        trEditing = { place: place, opener: opener, dirs: null };
+        trCard = { place: place, opener: opener, dirs: null };
         $("tr-card-name").textContent = place.name;
         $("tr-card-facts").textContent = "Loading its directions...";
         $("tr-card-error").textContent = "";
-        $("tr-card-remove").hidden = !mine.length;
-        $("tr-card-save").textContent = mine.length ? "Save" : "Add stop";
-        $("tr-card-save").disabled = true;
-        var lines = $("tr-lines");
-        while (lines.children.length > 1) lines.removeChild(lines.lastChild);
+        $("tr-lines").textContent = "";
         $("tr-card").showModal();
         $("tr-card-name").focus();
         getJson("/api/mbta/stop?id=" + encodeURIComponent(place.id)).then(function (stop) {
-          if (!trEditing || trEditing.place !== place) return;
-          trEditing.dirs = stop.directions || [];
-          var on = {};
-          mine.forEach(function (f) { on[f.route + "|" + f.dir] = true; });
-          trEditing.dirs.forEach(function (d) {
-            var lab = el("label");
-            var box = document.createElement("input");
-            box.type = "checkbox";
-            box.value = d.route + "|" + d.dir;
-            box.checked = Boolean(on[box.value]);
-            box.addEventListener("change", limitDirections);
-            lab.appendChild(box);
-            lab.appendChild(badgeEl(d));
-            lab.appendChild(document.createTextNode(d.name + " toward " + d.to));
-            lines.appendChild(lab);
-          });
-          limitDirections();
-          $("tr-card-save").disabled = !trEditing.dirs.length;
-          if (!trEditing.dirs.length) $("tr-card-facts").textContent = "No subway, commuter rail or bus lines stop here.";
+          if (!trCard || trCard.place !== place) return;
+          trCard.dirs = stop.directions || [];
+          fillCard();
         }).catch(function (err) {
           $("tr-card-facts").textContent = "";
           $("tr-card-error").textContent = err.message;
         });
       }
 
-      /* At most MAX_FOLLOW directions in all: when full, the unchecked switches are disabled. */
-      function limitDirections() {
-        if (!trEditing || !trEditing.dirs) return;
-        var others = follow().filter(function (f) { return f.stop !== trEditing.place.id; }).length;
-        var boxes = $("tr-lines").querySelectorAll("input"), checked = 0;
-        boxes.forEach(function (b) { if (b.checked) checked++; });
-        var full = others + checked >= MAX_FOLLOW;
-        boxes.forEach(function (b) { b.disabled = full && !b.checked; });
-        $("tr-card-facts").textContent = (trEditing.place.detail ? trEditing.place.detail + " · " : "") +
-          (full ? "You follow " + MAX_FOLLOW + " directions, the most. Turn one off to pick another." : "Following " + (others + checked) + " of " + MAX_FOLLOW + " directions in all.");
+      function fillCard() {
+        if (!trCard || !trCard.dirs) return;
+        var place = trCard.place, box = $("tr-lines"), had = document.activeElement && document.activeElement.getAttribute("data-id");
+        var have = {}, n = dirCount();
+        follow().forEach(function (r) { r.dirs.forEach(function (d) { have[dirKey(d)] = true; }); });
+        box.textContent = "";
+        trCard.dirs.forEach(function (d) {
+          var k = place.id + "|" + d.route + "|" + d.dir, on = Boolean(have[k]);
+          var li = el("li", "dir-pick");
+          li.appendChild(badgeEl(d));
+          li.appendChild(el("span", "grow", d.name + " toward " + d.to));
+          var b = el("button", "icon-btn add-btn" + (on ? " added" : ""), on ? "✓" : "+");
+          b.type = "button";
+          b.setAttribute("data-id", "add-" + k);
+          b.setAttribute("aria-label", on ? "Following " + d.name + " toward " + d.to : "Follow " + d.name + " toward " + d.to);
+          b.disabled = on || n >= MAX_FOLLOW;
+          b.addEventListener("click", function () {
+            var next = copyRows();
+            next.push({ star: false, dirs: [{ stop: place.id, stopName: place.name, route: d.route, dir: d.dir, badge: d.badge,
+              color: d.color, textColor: d.textColor, to: d.to, bus: d.bus }] });
+            b.disabled = true;
+            save({ transit: { follow: next } }).then(function () {
+              var nextBtn = $("tr-lines").querySelector("button:not(:disabled)");
+              (nextBtn || $("tr-card-done")).focus();
+            });
+          });
+          li.appendChild(b);
+          box.appendChild(li);
+        });
+        if (!trCard.dirs.length) $("tr-card-facts").textContent = "No subway, commuter rail or bus lines stop here.";
+        else $("tr-card-facts").textContent = (place.detail ? place.detail + " · " : "") + (n >= MAX_FOLLOW
+          ? "You follow " + MAX_FOLLOW + " directions, the most. Delete one (Edit on the Following list) to add another."
+          : "Tap + to follow a direction. Following " + n + " of " + MAX_FOLLOW + ".");
+        var again = had && box.querySelector('[data-id="' + had + '"]:not(:disabled)');
+        if (again) again.focus();
       }
 
-      function closeStop(focusOn) {
-        var opener = trEditing && trEditing.opener;
-        trEditing = null;
+      function closeStop() {
+        var opener = trCard && trCard.opener;
+        trCard = null;
         if ($("tr-card").open) $("tr-card").close();
-        var target = focusOn || opener;
-        if (target && document.body.contains(target)) target.focus();
+        if (opener && document.body.contains(opener)) opener.focus();
       }
-
-      $("tr-card-cancel").addEventListener("click", function () { closeStop(); });
+      $("tr-card-done").addEventListener("click", closeStop);
       $("tr-card").addEventListener("cancel", function (e) { e.preventDefault(); closeStop(); });
-
-      $("tr-card-form").addEventListener("submit", function (e) {
-        e.preventDefault();
-        if (!trEditing || !trEditing.dirs) return;
-        var place = trEditing.place, picked = {};
-        $("tr-lines").querySelectorAll("input:checked").forEach(function (b) { picked[b.value] = true; });
-        /* His order is kept: directions turned off leave the list, new ones join at the end. */
-        var list = follow().filter(function (f) { return f.stop !== place.id || picked[f.route + "|" + f.dir]; });
-        var have = {};
-        list.forEach(function (f) { have[keyOf(f)] = true; });
-        trEditing.dirs.forEach(function (d) {
-          var k = place.id + "|" + d.route + "|" + d.dir;
-          if (picked[d.route + "|" + d.dir] && !have[k]) {
-            list.push({ stop: place.id, stopName: place.name, route: d.route, dir: d.dir, star: false, badge: d.badge,
-              color: d.color, textColor: d.textColor, to: d.to, bus: d.bus });
-          }
-        });
-        closeStop();
-        save({ transit: { follow: list } }).then(function () {
-          $("tr-results").hidden = true;
-          $("tr-from").textContent = "";
-          $("tr-q").value = "";
-          var again = document.querySelector('button[data-id="stop-' + place.id + '"]') || $("tr-follow-title");
-          again.focus();
-        });
-      });
-
-      $("tr-card-remove").addEventListener("click", function () {
-        if (!trEditing) return;
-        var id = trEditing.place.id;
-        closeStop($("tr-stops-title"));
-        save({ transit: { follow: follow().filter(function (f) { return f.stop !== id; }) } });
-      });
 
       /* ---------- Spotify ---------- */
 

@@ -126,29 +126,39 @@ const predictionCalls = (fake) => fake.log.filter((x) => x.path === "/prediction
 
 /* ---------- settings ---------- */
 
-await check("following: at most 10, known ids only, no repeats, at most 6 starred; order kept", async () => {
+await check("following: rows of directions; at most 10 directions in all, each once; at most 6 starred rows; order kept; old flat entries read as rows", async () => {
   const many = Array.from({ length: 14 }, (_, i) => fol("stop" + i, "Red", i % 2, { star: true }));
   const got = mbta.cleanFollow([...many.slice(0, 2), many[0], fol("bad id", "Red", 0), fol("x", "Red", 2), ...many.slice(2)]);
   eq(got.length, 10);
-  eq(got.map((f) => f.stop), many.slice(0, 10).map((f) => f.stop));
-  eq(got.filter((f) => f.star).length, 6);
-  eq(got[0], { stop: "stop0", stopName: "Downtown Crossing", route: "Red", dir: 0, star: true, badge: "RED", color: [1, 2, 3], textColor: [255, 255, 255], to: "Somewhere", bus: false });
-  eq(mbta.cleanFollow([fol("a", "Red", 0, { badge: "Café", color: [300, 0, 0], textColor: "white" })])[0].badge, "CAF");
-  eq(mbta.cleanFollow([fol("a", "Red", 0, { color: [300, 0, 0] })])[0].color, [120, 120, 120]);
+  eq(got.map((r) => r.dirs[0].stop), many.slice(0, 10).map((f) => f.stop));
+  eq(got.filter((r) => r.star).length, 6);
+  eq(got[0], { star: true, dirs: [{ stop: "stop0", stopName: "Downtown Crossing", route: "Red", dir: 0, badge: "RED", color: [1, 2, 3], textColor: [255, 255, 255], to: "Somewhere", bus: false }] });
+  const rows = mbta.cleanFollow([{ star: true, dirs: [fol("a", "77", 0), fol("a", "96", 0), fol("a", "77", 0)] }, { dirs: [fol("a", "96", 0)] }, { dirs: [] },
+    { star: true, dirs: Array.from({ length: 12 }, (_, i) => fol("b" + i, "Red", 0)) }]);
+  eq(rows.map((r) => [r.star, r.dirs.map((d) => d.stop + d.route)]), [[true, ["a77", "a96"]], [true, ["b0Red", "b1Red", "b2Red", "b3Red", "b4Red", "b5Red", "b6Red", "b7Red"]]],
+    "repeats and empty rows dropped, 10 directions in all");
+  eq(mbta.cleanFollow([fol("a", "Red", 0, { badge: "Café", color: [300, 0, 0], textColor: "white" })])[0].dirs[0].badge, "CAF");
+  eq(mbta.cleanFollow([fol("a", "Red", 0, { color: [300, 0, 0] })])[0].dirs[0].color, [120, 120, 120]);
   eq(mbta.cleanFollow("nope"), []);
   eq([mbta.cleanOrder("soonest"), mbta.cleanOrder("sideways"), mbta.cleanOrder()], ["soonest", "fixed", "fixed"]);
 });
-
 await check("settings: Transit is a board state; following and the row order are cleaned and kept; old stops start empty", async () => {
   eq(BOARD_STATES.includes("transit"), true);
   const d = defaultSettings();
-  eq(d.transit, { follow: [], order: "fixed" });
+  eq(d.transit, { follow: [], order: "fixed", two: false, liveIcon: true });
   const s = cleanSettings({ state: "transit", transit: { follow: [RED1, fol("bad id", "Red", 0)], order: "soonest" } }, d);
-  eq([s.state, s.transit.follow.map((f) => f.to), s.transit.order], ["transit", ["Alewife"], "soonest"]);
+  eq([s.state, s.transit.follow.map((r) => r.dirs[0].to), s.transit.order], ["transit", ["Alewife"], "soonest"]);
   eq(cleanSettings({ layout: "events" }, s).transit, s.transit, "other changes keep them");
   eq(cleanSettings({ transit: { order: "fixed" } }, s).transit.follow.length, 1, "changing the order keeps what he follows");
-  eq(cleanSettings({ transit: { follow: [] } }, s).transit, { follow: [], order: "soonest" }, "all removed, order kept");
-  eq(cleanSettings({}, { ...d, transit: { stops: [{ id: "place-portr", name: "Porter" }] } }).transit, { follow: [], order: "fixed" }, "older stops");
+  eq(cleanSettings({ transit: { follow: [] } }, s).transit, { follow: [], order: "soonest", two: false, liveIcon: true }, "all removed, order kept");
+  eq(cleanSettings({}, { ...d, transit: { stops: [{ id: "place-portr", name: "Porter" }] } }).transit, { follow: [], order: "fixed", two: false, liveIcon: true }, "older stops");
+  const off = cleanSettings({ transit: { liveIcon: false } }, s);
+  eq([off.transit.liveIcon, cleanSettings({ transit: { two: true } }, off).transit.liveIcon, cleanSettings({ transit: { liveIcon: "no" } }, off).transit.liveIcon], [false, false, true],
+    "the live icon: off only when false, kept when other transit settings change");
+  const two = cleanSettings({ transit: { two: true } }, s);
+  eq([two.transit.two, two.transit.order, two.transit.follow.length], [true, "soonest", 1], "the next two departures, the rest kept");
+  eq(cleanSettings({ transit: { order: "fixed" } }, two).transit.two, true, "kept when other transit settings change");
+  eq(cleanSettings({ transit: { two: "yes" } }, two).transit.two, false, "only true turns it on");
 });
 
 /* ---------- predictions to departures ---------- */
@@ -335,7 +345,7 @@ await check("429: no calls until the limit resets, at least a minute", async () 
 
 /* ---------- what the board gets ---------- */
 
-await check("board: one row per followed direction in his order, its next 3 departures as seconds from the reply's time", async () => {
+await check("board: one row per followed row in his order, its next 3 departures as seconds from the reply's time", async () => {
   const env = env0();
   globalThis.fetch = fakeMbta();
   globalThis.fetch.state.body = answer([
@@ -345,18 +355,47 @@ await check("board: one row per followed direction in his order, its next 3 depa
     { route: "Red", dir: 0, arr: T0 + 1200 * S, dep: T0 + 1230 * S, headsign: "Ashmont" },
     { route: "39", dir: 1, arr: T0 + 300 * S, dep: T0 + 300 * S, headsign: "Back Bay", stop: "1234" }
   ]);
-  const follow = [B39, { ...RED0, star: true }, RED1];
+  const follow = [{ dirs: [B39] }, { star: true, dirs: [RED0] }, { dirs: [RED1] }];
   await mbta.poll(env, follow, T0);
   const b = await mbta.forBoard(env, follow, "soonest", T0 + 40 * S);
   eq(b.order, "soonest");
   eq(b.rows.map((r) => [r.badge, r.star, r.bus]), [["39", false, true], ["RED", true, false], ["RED", false, false]]);
-  eq(b.rows[1].next, [{ in: -20, out: 10, headsign: "Ashmont", live: true, boarding: false }, { in: 360, out: 390, headsign: "Braintree", live: true, boarding: false },
-    { in: 760, out: 790, headsign: "Ashmont", live: true, boarding: false }]);
+  const red = { badge: "RED", color: [1, 2, 3], textColor: [255, 255, 255], bus: false };
+  eq(b.rows[1].next, [{ in: -20, out: 10, headsign: "Ashmont", live: true, boarding: false, ...red }, { in: 360, out: 390, headsign: "Braintree", live: true, boarding: false, ...red },
+    { in: 760, out: 790, headsign: "Ashmont", live: true, boarding: false, ...red }]);
   eq(b.rows[2].next, [], "nothing coming toward Alewife");
   eq(b.readAt, iso(T0));
   eq((await mbta.forBoard(env, follow, "fixed", T0 + 60 * S)).rows[1].next[0].headsign, "Braintree", "the first train has left");
 });
 
+await check("a combined row: the next departures of all its directions, each with its own line; live and timetable mixed per direction", async () => {
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  const B77 = fol("1234", "39", 0, { badge: "77", bus: true }), B96 = fol("1234", "741", 0, { badge: "96", bus: true });
+  fake.state.body = answer([
+    { route: "39", dir: 0, arr: T0 + 300 * S, dep: T0 + 300 * S, headsign: "Harvard via 77", stop: "1234" },
+    { route: "39", dir: 0, arr: T0 + 900 * S, dep: T0 + 900 * S, headsign: "Harvard via 77", stop: "1234" }
+  ]);
+  fake.state.paths["/schedules"] = () => timetable([{ route: "741", dir: 0, arr: T0 + 120 * S, dep: T0 + 120 * S, headsign: "Harvard via 96", stop: "1234" },
+    { route: "741", dir: 0, arr: T0 + 2000 * S, dep: T0 + 2000 * S, headsign: "Harvard via 96", stop: "1234" }]);
+  const follow = [{ dirs: [B77, B96] }];
+  await mbta.poll(env, follow, T0);
+  const b = await mbta.forBoard(env, follow, "fixed", T0);
+  eq(b.rows.length, 1);
+  eq(b.rows[0].next.map((x) => [x.badge, x.in, x.live]), [["96", 120, false], ["77", 300, true], ["77", 900, true]]);
+  const p = await mbta.forPhone(env, follow, "fixed", T0);
+  eq(p.rows[0].dirs.map((d) => d.badge), ["77", "96"]);
+  eq([p.rows[0].next[0].badge, p.rows[0].next[0].stop], ["96", "Temple Pl"]);
+});
+
+await check("a new order, star or combination does not count as following new directions", async () => {
+  const a = [{ dirs: [RED0] }, { dirs: [RED1] }], b = [{ star: true, dirs: [RED1, RED0] }];
+  const env = env0();
+  const fake = (globalThis.fetch = fakeMbta());
+  await mbta.pollIfOld(env, a, T0);
+  await mbta.pollIfOld(env, b, T0 + 5 * S);
+  eq(predictionCalls(fake).length, 1);
+});
 await check("board: the timetable fills a direction with no live prediction, as scheduled; never mixed with live ones", async () => {
   const env = env0();
   const fake = (globalThis.fetch = fakeMbta());
@@ -562,10 +601,9 @@ await check("phone: full destinations and stop names; the board gets the font's 
   globalThis.fetch.state.body = answer([{ route: "Red", arr: T0 + 60 * S, dep: T0 + 70 * S, headsign: "Ashmont – Café" }]);
   await mbta.poll(env, DTX, T0);
   const p = await mbta.forPhone(env, DTX, "soonest", T0);
-  eq([p.order, p.rows[0].next[0].headsign, p.rows[0].stop, p.rows[0].to, p.rows[0].next[0].in], ["soonest", "Ashmont – Café", "Downtown Crossing", "Ashmont/Braintree", 60]);
+  eq([p.order, p.rows[0].next[0].headsign, p.rows[0].next[0].stop, p.rows[0].dirs[0].to, p.rows[0].next[0].in], ["soonest", "Ashmont – Café", "Downtown Crossing", "Ashmont/Braintree", 60]);
   eq((await mbta.forBoard(env, DTX, "fixed", T0)).rows[0].next[0].headsign, "Ashmont - Cafe");
   eq((await mbta.forPhone(env, [B39], "fixed", T0)).rows[0].next, [], "other directions");
 });
-
 console.log(count + " MBTA rules: " + (failures ? failures + " FAILED" : "all passed"));
 process.exit(failures ? 1 : 0);

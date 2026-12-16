@@ -220,6 +220,11 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     row(RED, false, [nx(-40, -1, "Left already", true), nx(60, 100, "The next one", false)]),
     row(OR, false, [nx(5 * 3600, 5 * 3600, "Long wait: five hours exactly, a long name", false)]),
     row(OR, false, null)] };
+  /* A combined row: each departure carries its own line. */
+  const combined = { order: "fixed", rows: [
+    row(B77, false, [nx(-10, -2, "Gone", true), { ...nx(120, 120, "Harvard Station", true), badge: "96", color: [255, 199, 44], textColor: [0, 0, 0], bus: true },
+      { ...nx(400, 400, "Harvard Station", false), badge: "77", color: [255, 199, 44], textColor: [0, 0, 0], bus: true }]),
+    row(RED, false, [{ ...nx(20, 20, "Mixed", true), badge: "77", color: [255, 199, 44], textColor: [0, 0, 0], bus: true }])] };
   const transitCases = [];
   const tcase = (name, t, el, clock) => { const fb = fresh(); Screens.drawTransit(fb, t, el, clock); transitCases.push({ name, t, el, clock, pixels: hex(fb) }); };
   for (const el of [0, 9999, 14000, 14001, 24000, 54000, 54001, 59000, 60000, 89000, 120000, 400000, 1000000]) {
@@ -227,6 +232,21 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     tcase("busy, soonest on top, at " + el, soon, el, "7:42 AM");
   }
   for (const el of [0, 60000, 500000]) { tcase("four at " + el, few, el, "8:00 AM"); tcase("four, soonest, at " + el, fewSoon, el, "8:00 AM"); }
+  for (const el of [0, 15000, 125000]) tcase("combined at " + el, combined, el, "9:00 AM");
+  for (const el of [0, 9999, 14001, 54001, 60000, 400000, 1000000]) {
+    tcase("two at " + el, { ...busy, two: true }, el, "7:42 AM");
+    tcase("two, soonest, at " + el, { ...soon, two: true }, el, "7:42 AM");
+  }
+  tcase("two, combined", { ...combined, two: true }, 0, "9:00 AM");
+  tcase("two, odd data", { ...odd, two: true }, 0, "");
+  tcase("two, hours", { two: true, rows: [row(CR, false, [nx(3000, 3000, "Wachusett", true), nx(6900, 6900, "Wachusett", false)]),
+    row(RED, false, [nx(20, 50, "Alewife", true, { boarding: true }), nx(400, 440, "Alewife", true)]), row(BUS, false, [nx(10, 10, "Forest Hills via Huntington Ave", false), nx(70, 70, "x", true)])] }, 0, "");
+  for (const el of [0, 14001, 60000]) {
+    tcase("no icon at " + el, { ...busy, liveIcon: false }, el, "7:42 AM");
+    tcase("no icon, two, at " + el, { ...busy, liveIcon: false, two: true }, el, "7:42 AM");
+  }
+  tcase("icon asked for", { ...busy, liveIcon: true }, 0, "7:42 AM");
+  tcase("no icon, combined", { ...combined, liveIcon: false }, 0, "9:00 AM");
   tcase("odd data", odd, 0, "12:05 PM");
   tcase("odd data, later", odd, 21000, "");
   tcase("odd data, soonest", { ...odd, order: "soonest" }, 0, "");

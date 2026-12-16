@@ -966,6 +966,7 @@ TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "live": (255, 255, 
            "soon": (255, 176, 0)}
 TRANSIT_ROWS = 6
 LIVE_ICON = ("..###", ".#...", "#..##", "#.#..", "#.#.#")
+SOON_LABELS = ("ARR", "BRD", "NOW")
 
 
 def transit_label(a, elapsed_ms):
@@ -992,15 +993,19 @@ def transit_rows(transit, elapsed_ms):
     """The rows on screen now: each followed direction's first departure that has not left, at most
     TRANSIT_ROWS (starred first, then the soonest), in his order or soonest on top."""
     transit = transit or {}
+    want = 2 if transit.get("two") is True else 1
     found = []
     for i, r in enumerate(transit.get("rows") or []):
+        got = []
         for n in r.get("next") or []:
+            if len(got) >= want:
+                break
             label = transit_label({"in": n.get("in", 0), "out": n.get("out", 0), "boarding": n.get("boarding"),
-                                   "bus": r.get("bus")}, elapsed_ms)
-            if label is None:
-                continue
-            found.append((i, r, n, label))
-            break
+                                   "bus": n["bus"] if "bus" in n else r.get("bus")}, elapsed_ms)
+            if label is not None:
+                got.append((n, label))
+        if got:
+            found.append((i, r, got[0][0], got[0][1], got[1] if len(got) > 1 else None))
 
     def soonest(x):
         return (x[2].get("in", 0), x[0])
@@ -1011,10 +1016,15 @@ def transit_rows(transit, elapsed_ms):
         found = (starred + rest)[:TRANSIT_ROWS]
     found.sort(key=soonest if transit.get("order") == "soonest" else (lambda x: x[0]))
     rows = []
-    for i, r, n, label in found:
-        rows.append({"badge": str(r.get("badge") or "?"), "color": _color(r.get("color"), (120, 120, 120)),
-                     "textColor": _color(r.get("textColor"), (255, 255, 255)), "headsign": str(n.get("headsign") or ""),
-                     "label": label, "soon": label in ("ARR", "BRD", "NOW"), "live": n.get("live") is True})
+    for i, r, n, label, second in found:
+        rows.append({"badge": str(n.get("badge") or r.get("badge") or "?"),
+                     "color": _color(n.get("color") or r.get("color"), (120, 120, 120)),
+                     "textColor": _color(n.get("textColor") or r.get("textColor"), (255, 255, 255)),
+                     "headsign": str(n.get("headsign") or ""),
+                     "label": label, "soon": label in SOON_LABELS, "live": n.get("live") is True,
+                     "icon": n.get("live") is True and transit.get("liveIcon") is not False,
+                     "label2": second[1] if second else None, "soon2": bool(second and second[1] in SOON_LABELS),
+                     "live2": bool(second and second[0].get("live") is True)})
     return rows
 
 
@@ -1033,20 +1043,32 @@ def draw_transit_row(fb, i, row):
     if not row:
         return
     b = row["badge"][:3]
-    fb.fill_rect(0, y, 15, 7, row["color"])
-    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, row["textColor"])
-    lw = fb.text_width(row["label"])
+    tc = row["textColor"]
+    dark = tc[0] + tc[1] + tc[2] < 300
+    fb.fill_rect(0, y, 15, 7, scale(row["color"], 0.45) if dark else row["color"])
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, (255, 255, 255) if dark else tc)
     c = TRANSIT["soon"] if row["soon"] else TRANSIT["live"] if row.get("live") else TRANSIT["sched"]
-    end = right - lw + 1
-    if row.get("live"):
-        ix = right - lw - 6
+    label2 = row.get("label2")
+    if label2:
+        w2 = fb.text_width(label2)
+        fb.draw_text_right(label2, right, y + 1,
+                           TRANSIT["soon"] if row.get("soon2") else TRANSIT["live"] if row.get("live2") else TRANSIT["sched"])
+        label = row["label"]
+        first = (label[:-4] if label.endswith(" MIN") and label2.endswith(" MIN") else label) + ","
+        fb.draw_text_right(first, right - w2 - 4, y + 1, c)
+        time_left = right - w2 - 4 - fb.text_width(first) + 1
+    else:
+        fb.draw_text_right(row["label"], right, y + 1, c)
+        time_left = right - fb.text_width(row["label"]) + 1
+    end = time_left
+    if row.get("icon"):
+        ix = time_left - 7
         for dy in range(5):
             for dx in range(5):
                 if LIVE_ICON[dy][dx] == "#":
                     fb.set_pixel(ix + dx, y + 1 + dy, c)
         end = ix + 1
     fb.draw_text(fb.fit(row["headsign"], end - 4 - 18), 18, y + 1, TRANSIT["head"])
-    fb.draw_text_right(row["label"], right, y + 1, c)
 
 
 def draw_transit(fb, transit, elapsed_ms, clock):
