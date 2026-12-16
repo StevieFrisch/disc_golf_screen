@@ -143,7 +143,7 @@ The owner compared three styles of the Board tab (grouped list, scoreboard, ligh
 grouped list for the whole page: dark, small headings over rounded groups of rows, switches for
 on/off settings, a three-way switch for the board state, menus shown as values on the right.
 
-## Feature 3: Spotify "now playing" (planned 2026-12-15, step 1 built)
+## Feature 3: Spotify "now playing" (planned 2026-12-15, steps 1 and 2 built)
 
 Owner's choices (2026-12-15):
 - The friend registers the Spotify developer app on his own Spotify account, which must keep
@@ -162,8 +162,8 @@ sign-ins (refresh tokens) expire 180 days after he signs in, however often they 
 signs in again twice a year; request limits are not published, and a 429 answer means stop and
 wait for Retry-After.
 
-Board screen (sketch: `spotify-sketches.png`): a dim green band with "NOW PLAYING" (amber
-"PAUSED" when paused), the song at 2x when it fits (16 letters) or on up to two lines at 1x,
+Board screen (sketch: `spotify-sketches.png`): a dim green band with "NOW PLAYING ON SPOTIFY"
+(amber "PAUSED ON SPOTIFY" when paused), the song at 2x when it fits (16 letters) or on up to two lines at 1x,
 artist, album, a green progress bar and elapsed / total time at the bottom. The bar and time
 move on the board itself between check-ins, from the song's position and length.
 
@@ -198,8 +198,20 @@ is the open question. The owner is asking Spotify (whether the board is allowed,
 or a small pixel icon is enough on 128 x 64, whether a link on the phone page meets the link
 rule). Step 1 (server only) was built meanwhile; the board screen waits for the answer.
 
+Spotify's answer (owner, 2026-12-16): a custom electronics device falls in the hobby category,
+which is allowed, and the text "Spotify" or "on Spotify" somewhere on the screen is enough
+attribution (no logo needed on the board). So the board header reads "NOW PLAYING ON SPOTIFY"
+("PAUSED ON SPOTIFY" when paused). The phone tab still gets an "Open Spotify" link.
+
 Step 1 built (2026-12-15): `server/src/spotify.js` and the routes above, tested against a fake
 Spotify (`server/tests/test_spotify.mjs`) and end to end on a local server with a fake Spotify.
+
+Step 2 built (2026-12-16): the screen in `js/screens.js` and `board/lib/screens.py` (board version
+4), drawn pixel for pixel the same; the board moves the bar and time itself, redrawing once a
+second, and stops at the end of the song until the next check-in brings the next one. Accented
+letters are sent to the board without accents ("Beyonce"), since its font has plain capitals
+only; letters it still cannot draw show as "?". Boards on version 3 show their idle screen in
+the Spotify state.
 Later: album art.
 
 ## Later (not started)

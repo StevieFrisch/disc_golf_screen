@@ -617,7 +617,80 @@ var Screens = (function () {
     fb.drawTextCenter("LOADING SCORES", Math.floor(fb.height / 2) - 3, COLOR.dim);
   }
 
+  /*
+   * Spotify "now playing" (feature 3; Spotify asked for the word "Spotify" on the screen).
+   * sp = { kind, title, artists, album, durationMs, progressMs, playing }; positionMs = where the
+   * song is now (spotifyPosition). Pixel map:
+   *   y 0-6    band (dim green; dim amber when paused), "NOW PLAYING ON SPOTIFY" or
+   *            "PAUSED ON SPOTIFY" at x 2, y 1
+   *   y 11     title at 2x if it fits in 124 px (y 11-20), else up to two lines at 1x (y 11, 18),
+   *            the second ending in ".." when cut
+   *   then     artists (joined by ", ") and album, 7 px apart, cut to 124 px
+   *   y 50-52  progress bar x 2-125; y 57 time so far (left) and length (right edge x 125)
+   */
+  var SPOTIFY = {
+    green: [30, 215, 96], title: [235, 235, 235], artist: [170, 170, 170],
+    album: [90, 90, 90], bar: [40, 40, 40], time: [170, 170, 170]
+  };
+
+  function clockTime(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
+    return (h ? h + ":" + (m < 10 ? "0" : "") + m : String(m)) + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  /* Whole words on up to `most` lines of maxW px; a word too long for a line is cut; ".." when cut short. */
+  function wrapLines(fb, text, maxW, most) {
+    var words = String(text).split(" "), lines = [], cur = "";
+    for (var i = 0; i < words.length; i++) {
+      if (!words[i]) continue;
+      var next = cur ? cur + " " + words[i] : words[i];
+      if (fb.textWidth(next) <= maxW) cur = next;
+      else { if (cur) lines.push(cur); cur = words[i]; }
+    }
+    if (cur) lines.push(cur);
+    lines = lines.map(function (l) { return fb.fit(l, maxW); });
+    if (lines.length > most) {
+      lines = lines.slice(0, most);
+      lines[most - 1] = fb.fit(lines[most - 1], maxW - 8) + "..";
+    }
+    return lines;
+  }
+
+  /* Where the song is now: Spotify's reading moved on by the time since, while playing; never past the end. */
+  function spotifyPosition(sp, readAtMs, nowMs) {
+    var pos = (sp.progressMs || 0) + (sp.playing ? Math.max(0, nowMs - readAtMs) : 0);
+    return sp.durationMs > 0 ? Math.min(pos, sp.durationMs) : pos;
+  }
+
+  function drawSpotify(fb, sp, positionMs) {
+    var W = fb.width, paused = !sp.playing;
+    var band = paused ? COLOR.amber : SPOTIFY.green;
+    fb.fillRect(0, 0, W, 7, scale(band, 0.25));
+    fb.drawText(paused ? "PAUSED ON SPOTIFY" : "NOW PLAYING ON SPOTIFY", 2, 1, band);
+    var y = 11, title = String(sp.title || "");
+    if (title && scaledWidth(fb, title, 2) <= W - 4) {
+      drawScaled(fb, title, 2, y, SPOTIFY.title, 2);
+      y += 14;
+    } else {
+      wrapLines(fb, title, W - 4, 2).forEach(function (l) { fb.drawText(l, 2, y, SPOTIFY.title); y += 7; });
+      y += 2;
+    }
+    var artists = (sp.artists || []).join(", ");
+    if (artists) { fb.drawText(fb.fit(artists, W - 4), 2, y, SPOTIFY.artist); y += 7; }
+    if (sp.album) fb.drawText(fb.fit(sp.album, W - 4), 2, y, SPOTIFY.album);
+    var dur = sp.durationMs || 0, pos = Math.max(0, Math.min(positionMs || 0, dur || Infinity));
+    fb.fillRect(2, 50, W - 4, 3, SPOTIFY.bar);
+    if (dur > 0) {
+      var w = Math.round((W - 4) * pos / dur);
+      if (w > 0) fb.fillRect(2, 50, w, 3, paused ? scale(SPOTIFY.green, 0.4) : SPOTIFY.green);
+      fb.drawTextRight(clockTime(dur), W - 3, 57, SPOTIFY.time);
+    }
+    fb.drawText(clockTime(pos), 2, 57, SPOTIFY.time);
+  }
+
   return {
+    drawSpotify: drawSpotify,
+    spotifyPosition: spotifyPosition,
     buildPages: buildPages,
     drawPage: drawPage,
     drawLeaderboard: drawLeaderboard,

@@ -109,7 +109,13 @@ var BoardMirror = (function () {
       if (!d.on) screen = "off";
       else {
         at = where();
-        if (!at) {
+        if (!at && view.spotify && view.spotify.item && Screens.drawSpotify) {
+          /* Spotify state: the song where it is now (Spotify's reading moved on by the time since, whole seconds like the board). */
+          screen = "spotify";
+          var sp = view.spotify.item;
+          var pos = Screens.spotifyPosition(sp, Date.parse(view.spotify.readAt), Date.now() + clockOffset);
+          Screens.drawSpotify(fb, sp, Math.floor(pos / 1000) * 1000);
+        } else if (!at) {
           screen = "idle";
           if (d.idle === "life" && typeof Life !== "undefined") {
             var serverNow = Date.now() + clockOffset;
@@ -128,6 +134,7 @@ var BoardMirror = (function () {
       if (opts.onFrame) {
         opts.onFrame({
           view: view, pages: pages, screen: screen,
+          spotify: screen === "spotify" ? view.spotify.item : null,
           life: shownLife ? { seed: shownLife.seed, tick: shownLife.tick, gen: shownLife.gen, fading: shownLife.fade >= 0 } : null,
           index: at ? at.index : -1, page: at ? pages[at.index] : null,
           nextInMs: at ? at.nextInMs : null, following: at ? at.following : false

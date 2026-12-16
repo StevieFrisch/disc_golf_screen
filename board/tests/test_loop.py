@@ -336,6 +336,87 @@ def game_of_life_only_when_chosen_and_nothing_live():
     assert b.life is None and b.screen(180900)[0] == "off"
 
 
+SONG = {"kind": "track", "title": "Dreams", "artists": ["Fleetwood Mac"], "album": "Rumours",
+        "durationMs": 257000, "progressMs": 134000, "playing": True}
+
+
+def spotify_reply(item=SONG, read_age_ms=5000, **display):
+    r = reply([], events=UPCOMING, idle="life", state="spotify", **display)
+    r["serverTime"] = "2026-12-16T03:00:10.000Z"
+    ms = 10000 - read_age_ms
+    r["spotify"] = {"item": item, "readAt": "2026-12-16T03:00:%02d.%03dZ" % (ms // 1000, ms % 1000) if item else None}
+    return r
+
+
+def spotify_screen(sp, pos):
+    fb = pixels.Framebuffer(128, 64)
+    screens.draw_spotify(fb, sp, pos)
+    return fb.canvas.pixels
+
+
+@test
+def spotify_shows_the_song_and_moves_the_bar():
+    b, s = make()
+    s.answer = (200, spotify_reply())
+    run(b, 0, 100)
+    assert b.screen(100)[0] == "spotify", b.screen(100)
+    # Read 5 s before the reply: 134 s + 5 s, then the board moves it on by itself.
+    assert b.fb.canvas.pixels == spotify_screen(SONG, 139000)
+    run(b, 100, 30100)
+    assert b.fb.canvas.pixels == spotify_screen(SONG, 169000)
+    assert b.life is None  # no Game of Life underneath
+
+
+@test
+def spotify_redraws_once_a_second_only():
+    b, s = make()
+    s.answer = (200, spotify_reply())
+    run(b, 0, 100)
+    drawn = []
+    t = 100
+    while t < 10100:
+        t += board_app.FRAME_MS
+        if b.step(t):
+            drawn.append(t)
+    assert 9 <= len(drawn) <= 11, drawn
+
+
+@test
+def spotify_paused_stays_put():
+    b, s = make()
+    paused = dict(SONG, playing=False)
+    s.answer = (200, spotify_reply(paused))
+    run(b, 0, 30000)
+    assert b.fb.canvas.pixels == spotify_screen(paused, 134000)
+
+
+@test
+def spotify_stops_at_the_end_of_the_song():
+    b, s = make()
+    s.answer = (200, spotify_reply(dict(SONG, progressMs=250000)))
+    run(b, 0, 50000)
+    assert b.fb.canvas.pixels == spotify_screen(SONG, 257000)
+
+
+@test
+def spotify_nothing_playing_shows_the_idle_screen():
+    b, s = make()
+    s.answer = (200, spotify_reply(None))
+    run(b, 0, 3000)
+    assert b.screen(3000)[0] == "life", b.screen(3000)
+
+
+@test
+def spotify_reported_for_the_mirror_and_off_when_dark():
+    b, s = make()
+    s.answer = (200, spotify_reply())
+    run(b, 0, 60100)
+    assert "&page=spotify&age=" in s.requests[1][0], s.requests[1][0]
+    s.answer = (200, spotify_reply(on=False))
+    run(b, 60100, 120200)
+    assert b.screen(120200) == ("off",)
+
+
 @test
 def screen_matches_screens_module():
     b, s = make()

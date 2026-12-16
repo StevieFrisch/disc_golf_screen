@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v3"
+FIRMWARE = "py-v4"
 LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
@@ -69,6 +69,7 @@ class Board:
         self.frame = 0
         self.fb.brightness = 1
         self._drawn = None
+        self.spotify = None     # (song, board ms when its position was progressMs) in the Spotify state
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
@@ -95,6 +96,8 @@ class Board:
         report = None
         if self.pages and self.page_started is not None:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
+        elif self.spotify_shown():
+            report = {"page": "spotify", "age": now - self.spotify[1]}
         elif self.life is not None:
             report = {"page": "life:%d:%d" % (self.life.seed, self.life.tick), "age": now - self.life_at}
         try:
@@ -138,6 +141,16 @@ class Board:
         self.data_version += 1
         t = life.ms_of_day(reply.get("serverTime") or "")
         self.time_base = None if t is None else (t, now)
+        self.spotify = None
+        sp = reply.get("spotify")
+        if sp and sp.get("item"):
+            # How old Spotify's reading was when the server replied (times of day; across midnight too).
+            read = life.ms_of_day(sp.get("readAt") or "")
+            age = 0 if (t is None or read is None) else (t - read) % 86400000
+            self.spotify = (sp["item"], now - age)
+
+    def spotify_shown(self):
+        return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
 
     # ---------- the loop ----------
 
@@ -167,7 +180,7 @@ class Board:
 
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
-        if not (self.is_on() and self.snapshot and not self.pages and self.idle_screen() == "life"):
+        if not (self.is_on() and self.snapshot and not self.pages and not self.spotify_shown() and self.idle_screen() == "life"):
             self.life = None
             return
         if self.life is None:
@@ -194,6 +207,11 @@ class Board:
             return ("off",)
         if not self.snapshot:
             return ("loading",)
+        if self.spotify_shown():
+            # Redrawn once a second: the time shows whole seconds and the bar moves at most a pixel or two.
+            t = now if now is not None else self.spotify[1]
+            pos = screens.spotify_position(self.spotify[0], self.spotify[1], t)
+            return ("spotify", self.data_version, pos // 1000, self.fb.brightness)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -222,6 +240,8 @@ class Board:
             screens.draw_loading(fb)
         elif kind == "idle":
             screens.draw_idle(fb, self.snapshot, self.frame)
+        elif kind == "spotify":
+            screens.draw_spotify(fb, self.spotify[0], want[2] * 1000)
         elif kind == "page":
             screens.draw_page(fb, self.pages[self.page_index], self.page_index, len(self.pages))
         self._drawn = want

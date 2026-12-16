@@ -209,11 +209,28 @@ export async function poll(env, now = Date.now()) {
   return null;
 }
 
+/*
+ * The board's font has plain capitals, digits and a few signs: accents are dropped ("Beyonce"),
+ * a few letters and curly quotes are spelled out, anything else stays (the board shows "?").
+ * Only for the board; the phone shows the full text.
+ */
+const SPELL = { "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D",
+  "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH", "ı": "i", "‘": "'", "’": "'", "‚": ",", "“": "'", "”": "'", "\"": "'", "–": "-", "—": "-",
+  "…": "...", "×": "x", "[": "(", "]": ")", "{": "(", "}": ")", "\u00a0": " " };
+export function forFont(text) {
+  return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]|["\[\]{}]/g, (c) => SPELL[c] || c)
+    .replace(/\s+/g, " ").trim();
+}
+
+function itemForBoard(item) {
+  return { ...item, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
+}
+
 /* What goes to the board: the song (or null), with when it was read, so the board can move the progress bar. */
 export async function forBoard(env, now = Date.now()) {
   const saved = await getValue(env, "spotify_now");
   if (!saved || !saved.item || now - saved.at > STALE_MS) return { item: null, readAt: saved ? new Date(saved.at).toISOString() : null };
-  return { item: saved.item, readAt: new Date(saved.at).toISOString() };
+  return { item: itemForBoard(saved.item), readAt: new Date(saved.at).toISOString() };
 }
 
 /* For the phone page: never a token. */

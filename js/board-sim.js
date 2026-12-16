@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list|results and ?idle=basket|life (sample data only; with a server the phone decides).
+ * ?layout=events|highlights|list|results, ?idle=basket|life and ?spotify=1 (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
  * address ?board=, default http://127.0.0.1:8770): its pixels, its debug information, and
@@ -30,7 +30,10 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v3";
+  var FIRMWARE = "web-v4";
+  /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
+  var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
+    album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
   var LAYOUTS_SUPPORTED = ["events", "highlights", "list", "results"];
   var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
   var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
@@ -59,7 +62,7 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, timeBase: null };
+      life: null, lifeAt: 0, timeBase: null, spotify: null };
     fb.brightness = 1;
   }
 
@@ -75,6 +78,7 @@
   function screenReport() {
     var page = state.pages[state.pageIndex];
     if (page) return { page: page.key, age: Date.now() - state.pageStarted };
+    if (spotifyShown()) return { page: "spotify", age: Date.now() - state.spotify.base };
     if (state.life) return { page: "life:" + state.life.seed + ":" + state.life.tick, age: Date.now() - state.lifeAt };
     return null;
   }
@@ -85,9 +89,14 @@
     return asked === "life" ? "life" : "basket";
   }
 
+  /* Spotify state: the song, with the board time at which its position was progressMs (like the board). */
+  function spotifyShown() {
+    return Boolean(state.spotify && !(state.display && !state.display.on) && state.snapshot && !state.pages.length);
+  }
+
   /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
   function stepLife(now) {
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || idleScreen() !== "life") {
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || spotifyShown() || idleScreen() !== "life") {
       state.life = null;
       return;
     }
@@ -106,6 +115,11 @@
   }
 
   /* One line describing a page of any layout, for the debug panel. */
+  function spotifyText(sp) {
+    if (!sp) return "Spotify";
+    return (sp.playing ? "Spotify, now playing: " : "Spotify, paused: ") + sp.title + (sp.artists.length ? " by " + sp.artists.join(", ") : "");
+  }
+
   function describe(page) {
     if (page.kind === "event") return page.event.name + (page.division ? " " + page.division : "") +
       (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") + (page.leader ? ", leader " + page.leader.name : "");
@@ -124,10 +138,15 @@
       dbg.lastOk = new Date();
       dbg.lastError = null;
       var current = state.pages[state.pageIndex];
-      state.snapshot = snap;
       var reply = mode === "server" ? ServerSource.lastReply() : null;
       state.display = reply ? reply.display : null;
       state.timeBase = reply && reply.serverTime ? [Date.parse(reply.serverTime), Date.now()] : null;
+      var sp = reply && reply.spotify;
+      if (sp && sp.item) state.spotify = { item: sp.item, base: Date.now() - Math.max(0, Date.parse(reply.serverTime) - Date.parse(sp.readAt)) };
+      else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
+      else state.spotify = null;
+      if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
+      state.snapshot = snap;
       dbg.askedLayout = state.display ? state.display.layout : null;
       fb.brightness = state.display ? state.display.brightness : 1;
       state.pages = Screens.buildPages(snap, Screens.rowsPerPage(fb.height), layout());
@@ -181,6 +200,7 @@
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Math.floor(Screens.spotifyPosition(state.spotify.item, state.spotify.base, now) / 1000) * 1000);
     else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
@@ -289,6 +309,7 @@
     }
     var what = st.screen === "loading" ? "loading screen" : st.screen === "off" ? "nothing (board off)"
       : st.screen === "idle" ? "idle screen (nobody followed is at a live event)"
+      : st.screen === "spotify" ? spotifyText(py.status.reply && py.status.reply.spotify && py.status.reply.spotify.item)
       : page ? describe(page) : st.pageKey;
     fillKv("dbg-page", [
       ["Layout", st.layout],
@@ -330,6 +351,7 @@
     var page = state.pages[state.pageIndex];
     var what = !state.snapshot ? "loading screen"
       : state.display && !state.display.on ? "nothing (board off)"
+      : spotifyShown() ? spotifyText(state.spotify.item)
       : !page ? "idle screen (nobody followed is at a live event)"
       : describe(page);
     var left = page ? Math.max(0, Math.round((pageMs() - (Date.now() - state.pageStarted)) / 1000)) : 0;
@@ -378,6 +400,7 @@
     ref.clear();
     var snap = state.snapshot;
     if (f.screen === "loading") Screens.drawLoading(ref);
+    else if (f.screen === "spotify" && f.spotify) Screens.drawSpotify(ref, f.spotify[0], f.spotify[1]);
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {

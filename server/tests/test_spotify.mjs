@@ -244,5 +244,21 @@ await check("sign out forgets the tokens and what was playing", async () => {
   eq(fake.log.length, before, "no calls when signed out");
 });
 
+await check("the board gets plain letters (its font), the full text stays for the phone", async () => {
+  eq(spotify.forFont("Beyoncé"), "Beyonce");
+  eq(spotify.forFont("Sigur Rós – Ágætis byrjun"), "Sigur Ros - Agaetis byrjun");
+  eq(spotify.forFont("Don’t Stop “Believin’”… [Live]"), "Don't Stop 'Believin''... (Live)");
+  eq(spotify.forFont("Straße  Ørsted\u00a0Łódź"), "Strasse Orsted Lodz");
+  eq(spotify.forFont("東京"), "東京", "no spelling for it: the board shows ?");
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = { ...SONG, item: { ...SONG.item, name: "Café", artists: [{ name: "Beyoncé" }], album: { name: "Ægæan" } } };
+  await spotify.poll(env, T0 + 60000);
+  const board = (await spotify.forBoard(env, T0 + 61000)).item;
+  eq([board.title, board.artists, board.album], ["Cafe", ["Beyonce"], "AEgaean"]);
+  eq(JSON.parse(env.DB.rows.get("spotify_now")).item.title, "Café", "saved as Spotify sent it");
+});
+
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));
 process.exit(failures ? 1 : 0);

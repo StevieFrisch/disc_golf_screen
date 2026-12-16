@@ -138,5 +138,28 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     "Elite Series: Jonesboro Open", "Disc Golf Pro Tour Championship - Powered by Prodigy", "The Open at Austin pres. by X",
     "Waco Annual Charity Open p/b Dynamic", "PDGA", "  Spaced   Out  Open  ", "Open 12024", "DGPT+Ledgestone", "Pro Tour: PDGA: 2025 Something",
     "sponsored by everyone", "Cedar Ridge Open", ""];
-  process.stdout.write(JSON.stringify({ cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+  /* Spotify "now playing": titles that fit at 2x or not, wrapping and cutting, missing parts, positions. */
+  const song = { kind: "track", title: "Dreams", artists: ["Fleetwood Mac"], album: "Rumours", durationMs: 257000, progressMs: 134000, playing: true };
+  const spotifyCases = [
+    ["short title", song, 134000],
+    ["15 letters fit at 2x", { ...song, title: "ABCDEFGHIJKLMNO" }, 0],
+    ["16 letters wrap", { ...song, title: "ABCDEFGHIJKLMNOP" }, 1000],
+    ["two lines", { ...song, title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair" }, 61000],
+    ["cut on line two", { ...song, title: "This Is a Very Long Song Title That Goes On and On Well Past Two Whole Lines of Text" }, 30000],
+    ["one huge word", { ...song, title: "Supercalifragilisticexpialidociouslyextraordinarilylong" }, 30000],
+    ["double spaces, lower case", { ...song, title: "  hello   there  world  is  long enough " }, 30000],
+    ["empty title", { ...song, title: "" }, 30000],
+    ["many artists", { ...song, artists: ["Simon & Garfunkel", "Crosby, Stills, Nash & Young", "Someone Else Entirely"] }, 30000],
+    ["no artists, no album", { ...song, artists: [], album: null }, 30000],
+    ["paused", { ...song, playing: false, title: "Here Comes the Sun", artists: ["The Beatles"], album: "Abbey Road" }, 95000],
+    ["paused at the start", { ...song, playing: false }, 0],
+    ["past the end", song, 999999],
+    ["no length", { ...song, durationMs: 0 }, 5000],
+    ["podcast over an hour", { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 4 * 3600000 + 5000, progressMs: 0, playing: true }, 3 * 3600000 + 61000],
+    ["accents and symbols", { ...song, title: "Café Déjà Vu!", artists: ["Beyoncé", "Sigur Rós"], album: "Ægæan; [Live] 100% ~" }, 12345],
+    ["negative position", song, -500]
+  ].map(([name, sp, pos]) => { const fb = fresh(); Screens.drawSpotify(fb, sp, pos); return { name, sp, pos, pixels: hex(fb) }; });
+  const positions = [[song, 0, 30000], [song, 0, 999999], [{ ...song, playing: false }, 0, 30000], [{ ...song, durationMs: 0 }, 0, 30000], [song, 5000, 1000]]
+    .map(([sp, readAt, now]) => ({ sp, readAt, now, want: Screens.spotifyPosition(sp, readAt, now) }));
+  process.stdout.write(JSON.stringify({ spotify: spotifyCases, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
 })();

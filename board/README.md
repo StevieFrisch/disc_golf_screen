@@ -1,7 +1,7 @@
 # Board software (CircuitPython, Matrix Portal S3)
 
 The code that will run on the board. `board-sim.html` in the repo root is the same software
-running in a browser ("web-v3"); this code must behave and draw exactly like it.
+running in a browser ("web-v4"); this code must behave and draw exactly like it.
 
 Being built in steps:
 
@@ -11,6 +11,7 @@ Being built in steps:
 4. Hardware day (done): `lib/test_pattern.py`, `tools/copy_to_board.py`, and the guide on `hardware-day.html`.
 5. Version 2 (done): every layout (Scores, Highlights, One list), page reports for the phone's live mirror, page timing that never drifts.
 6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it), and the Game of Life idle screen (`lib/life.py`, checked by `tests/test_life.py`).
+7. Version 4 (done, "py-v4"): the Spotify "now playing" screen in the Spotify board state (`draw_spotify` in `lib/screens.py`, checked by `tests/test_screens.py`; the board moves the progress bar itself between check-ins).
 6. Cloud updates (done, not yet on hardware): the starter (`boot.py`, `code.py`, `lib/updater.py`) runs
    the current release and goes back to the last working one if a new one fails. Design and
    decisions: `BOARD-UPDATES.md` in the repo root.
@@ -25,7 +26,7 @@ Being built in steps:
 - `lib/board_app.py`: the main loop and its rules (check-in every 60 s, page timing, keep scores on
   failure, restart after 5 failures in a row, layout fallback). No hardware code, so the laptop and
   tests run exactly what the board runs.
-- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v3&rssi=...&rel=...` with the board
+- `lib/checkin.py`: the request to the server (`/api/board?fw=py-v4&rssi=...&rel=...` with the board
   token) and release file downloads.
 - `lib/app.py`: hardware setup (panels, Wi-Fi, watchdog), the 10 frames a second loop, and the
   update hooks (install after a check-in, trial timer). Run by the starter as `versions/<n>/app.py`.

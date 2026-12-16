@@ -1,6 +1,6 @@
 """
 Pixel-by-pixel test: board/lib/screens.py must draw exactly what js/screens.js draws in every
-layout (Scores event pages, Highlights, One list), the idle screen (every animation frame) and
+layout (Scores event pages, Highlights, One list, Results), the Spotify screen, the idle screen (every animation frame) and
 the loading screen.
 
 Snapshots come from js_screens.js: hand-made edge cases (real-style event names, ties past 100,
@@ -73,6 +73,20 @@ def main():
     if hexof(fb) != js["loading"]:
         failures += 1
         print("FAIL  loading screen: " + first_diff(js["loading"], hexof(fb)))
+
+    for case in js["spotify"]:
+        fb = fresh()
+        screens.draw_spotify(fb, case["sp"], case["pos"])
+        screens_checked += 1
+        if hexof(fb) != case["pixels"]:
+            failures += 1
+            print("FAIL  spotify %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    for c in js["positions"]:
+        got = screens.spotify_position(c["sp"], c["readAt"], c["now"])
+        if got != c["want"]:
+            failures += 1
+            print("FAIL  spotify position: browser %r, Python %r" % (c["want"], got))
+    print("%s  %-36s %d screens, %d positions" % ("PASS" if not failures else "FAIL", "spotify now playing", len(js["spotify"]), len(js["positions"])))
 
     for case in js["cases"]:
         problems = []

@@ -141,7 +141,8 @@ def main():
                     self.send_json({"seq": shown["seq"], "pixels": shown["pixels"].hex(), "dataVersion": app.data_version,
                                     "screen": s["screen"], "frame": app.frame, "pageKey": s["pageKey"],
                                     "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"],
-                                    "life": list(shown["life"]) if shown.get("life") else None})
+                                    "life": list(shown["life"]) if shown.get("life") else None,
+                                    "spotify": shown.get("spotify")})
                 elif self.path.startswith("/status"):
                     self.send_json({"status": app.status(now), "server": args.server, "tick": tick,
                                     "networkDown": session.down, "startedAt": started_wall,
@@ -179,6 +180,7 @@ def main():
                     shown["seq"] += 1
                     d = app._drawn
                     shown["life"] = (d[1], d[2], d[3], list(d[5])) if d and d[0] == "life" else None  # seed, tick, clock, color
+                    shown["spotify"] = [app.spotify[0], d[2] * 1000] if d and d[0] == "spotify" else None  # song, position drawn
                 s = app.status(t)
             if t - last_report >= 60000:
                 last_report = t
