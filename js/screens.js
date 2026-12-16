@@ -1290,7 +1290,7 @@ var Screens = (function () {
    *             arrows every 3 hours; hours past dimmer; now marked; times y 57
    *   windweek  seven columns at x 9 + 18 i: day, arrow, top speed 2x, gusts, bars; Friday to Sunday
    *             on a warm band
-   *   discgolf  DISC GOLF and the course; three columns of 43: day, icon M, high 2x, low, wind arrow,
+   *   discgolf  WEEKEND AHEAD (the owner's name for it, 2026-12-16) and the course, cut to 70 px; three columns of 43: day, icon M, high 2x, low, wind arrow,
    *             speed and gusts, UV and its level
    */
   var WEATHER_LAYOUTS = ["now", "hours", "days", "graph", "scene", "uvday", "windday", "windweek", "discgolf"];
@@ -1571,7 +1571,7 @@ var Screens = (function () {
   }
 
   function drawWxDiscGolf(fb, w) {
-    wxText(fb, "DISC GOLF", 2, 1, WX.amber);
+    wxText(fb, "WEEKEND AHEAD", 2, 1, WX.amber);
     fb.fillRect(0, 8, 128, 1, WX.faint);
     var g = w.golf;
     if (!g || !g.days || !g.days.length) {
@@ -1579,7 +1579,7 @@ var Screens = (function () {
       wxMid(fb, "ON THE PHONE", 64, 34, WX.dim);
       return;
     }
-    wxRight(fb, fb.fit(g.place, 80), 126, 1, WX.place);
+    wxRight(fb, fb.fit(g.place, 70), 126, 1, WX.place);
     for (var i = 0; i < g.days.length && i < 3; i++) {
       var d = g.days[i], x0 = i * 43, cx = x0 + 21;
       if (i) fb.fillRect(x0 - 1, 11, 1, 51, WX.faint);

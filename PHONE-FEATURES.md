@@ -618,7 +618,7 @@ The owner's picks, from the sketches on `weather-ideas.html` (2026-12-16):
 ### Phone page (`#weather`)
 - Place (home): the place name with a Change button that opens a search box (ZIP code or town) and a list of matches; Show the place on the board (switch).
 - Layouts: a switch and a thumbnail for each of the nine, in the order above (the board shows them in that order).
-- Disc golf forecast: its own place (same search), used only by that layout.
+- Disc golf forecast, renamed "Weekend Ahead" by the owner (2026-12-16; id `discgolf` unchanged): its own place (same search), used only by that layout.
 - Data attribution on the home page gets "Weather data by Open-Meteo.com" with its link.
 
 ## Later (not started)

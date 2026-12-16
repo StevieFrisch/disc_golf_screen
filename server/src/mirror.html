@@ -204,7 +204,7 @@ function spotifyLine(sp) {
         if (info.screen === "off") line = d.power === false ? "Off (power switch)" : d.quiet ? "Off for quiet hours" : "Off between events";
         else if (info.screen === "spotify") line = spotifyLine(info.spotify);
         else if (info.screen === "transit") line = transitLine(info.transit);
-        else if (info.screen === "weather") line = "Weather: " + ({ now: "right now", hours: "now and the next hours", days: "five days", graph: "the next 24 hours", scene: "the living scene", uvday: "UV through the day", windday: "wind today", windweek: "wind this week", discgolf: "disc golf forecast" }[info.weather] || info.weather) +
+        else if (info.screen === "weather") line = "Weather: " + ({ now: "right now", hours: "now and the next hours", days: "five days", graph: "the next 24 hours", scene: "the living scene", uvday: "UV through the day", windday: "wind today", windweek: "wind this week", discgolf: "weekend ahead" }[info.weather] || info.weather) +
           (d.state === "weather" && info.view.weather && info.view.weather.ready === false ? (info.view.weather.noPlace ? " (no place set on the phone yet)" : " (waiting for the first forecast)") : "");
         else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits") +
           (d.clock.rise != null ? " (sunrise " + Math.floor(d.clock.rise / 60) + ":" + String(d.clock.rise % 60).padStart(2, "0") + ", sunset " + Math.floor(d.clock.set / 60) + ":" + String(d.clock.set % 60).padStart(2, "0") + ")" : "");

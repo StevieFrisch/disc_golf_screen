@@ -1948,14 +1948,14 @@ def _wx_wind_week(fb, w):
 
 
 def _wx_disc_golf(fb, w):
-    fb.draw_text("DISC GOLF", 2, 1, WX["amber"])
+    fb.draw_text("WEEKEND AHEAD", 2, 1, WX["amber"])
     fb.fill_rect(0, 8, 128, 1, WX["faint"])
     g = w.get("golf")
     if not g or not g.get("days"):
         _wx_mid(fb, "SET THE COURSE", 64, 26, WX["dim"])
         _wx_mid(fb, "ON THE PHONE", 64, 34, WX["dim"])
         return
-    fb.draw_text_right(fb.fit(g.get("place") or "", 80), 126, 1, WX["place"])
+    fb.draw_text_right(fb.fit(g.get("place") or "", 70), 126, 1, WX["place"])
     for i in range(min(3, len(g["days"]))):
         d = g["days"][i]
         x0 = i * 43

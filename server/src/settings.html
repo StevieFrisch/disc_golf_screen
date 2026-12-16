@@ -819,7 +819,7 @@
       </section>
 
       <section aria-labelledby="wx-golf-title">
-        <h2 id="wx-golf-title">Disc golf forecast</h2>
+        <h2 id="wx-golf-title">Weekend Ahead</h2>
         <div class="group">
           <div class="cell"><span class="grow" id="wx-golf-name">Not set yet</span><button type="button" class="secondary" id="wx-golf-change">Change</button></div>
         </div>
@@ -834,7 +834,7 @@
           <p class="muted" id="wx-golf-error" role="alert"></p>
           <ul class="results" id="wx-golf-results" aria-label="Places found" hidden></ul>
         </div>
-        <p class="foot">The coming Friday, Saturday and Sunday at this place, for the Disc golf forecast layout. It can be somewhere other than home.</p>
+        <p class="foot">The coming Friday, Saturday and Sunday at this place, for the Weekend Ahead layout. It can be somewhere other than home.</p>
       </section>
     </div>
 
@@ -1942,7 +1942,7 @@
       /* ---------- Weather page ---------- */
 
       var WX_NAMES = { now: "Right now", hours: "Now and the next hours", days: "Five days", graph: "The next 24 hours", scene: "A living scene",
-        uvday: "UV through the day", windday: "Wind today", windweek: "Wind this week", discgolf: "Disc golf forecast" };
+        uvday: "UV through the day", windday: "Wind today", windweek: "Wind this week", discgolf: "Weekend Ahead" };
       function placeText(p) { return p ? p.name + (p.region ? ", " + p.region : "") : "Not set yet"; }
       function renderWeather() {
         var w = data.settings.weather || { layouts: [] }, box = $("wx-layouts");
