@@ -649,11 +649,13 @@ def token_never_in_status():
     assert "secret-token" not in json.dumps(b.status(100))
 
 
-# ---------- MBTA next arrivals (Transit state) ----------
+# ---------- MBTA next departures (Transit state: one row per followed direction) ----------
 
-def arrival(badge, sin, sout, headsign, bus=False, boarding=False, color=(218, 41, 28)):
-    return {"in": sin, "out": sout, "badge": badge, "color": list(color), "textColor": [255, 255, 255],
-            "headsign": headsign, "bus": bus, "boarding": boarding}
+def arrival(badge, sin, sout, headsign, bus=False, boarding=False, color=(218, 41, 28), live=True, star=False, later=()):
+    """A followed direction whose next departure is this one (then the ones in later)."""
+    first = {"in": sin, "out": sout, "headsign": headsign, "boarding": boarding, "live": live}
+    return {"badge": badge, "color": list(color), "textColor": [255, 255, 255], "bus": bus, "star": star,
+            "next": [first] + list(later)}
 
 
 TRAINS = [arrival("RED", 14, 54, "Ashmont"), arrival("OR", 40, 80, "Oak Grove", boarding=True, color=(237, 139, 0)),
@@ -662,18 +664,18 @@ TRAINS = [arrival("RED", 14, 54, "Ashmont"), arrival("OR", 40, 80, "Oak Grove", 
           arrival("RED", 600, 640, "Alewife")]
 
 
-def transit_reply(arrivals=TRAINS, **display):
+def transit_reply(arrivals=TRAINS, order="fixed", **display):
     d = {"idle": "basket", "state": "transit", "checkinSeconds": 20, "utcOffset": -300}
     d.update(display)
     r = reply([], events=UPCOMING, **d)
     r["serverTime"] = "2026-12-16T12:42:00.000Z"
-    r["transit"] = {"arrivals": arrivals, "readAt": "2026-12-16T12:41:55.000Z"}
+    r["transit"] = {"order": order, "rows": arrivals, "readAt": "2026-12-16T12:41:55.000Z"}
     return r
 
 
 def transit_screen(arrivals, elapsed, clock):
     fb = pixels.Framebuffer(128, 64)
-    screens.draw_transit(fb, {"arrivals": arrivals}, elapsed, clock)
+    screens.draw_transit(fb, {"order": "fixed", "rows": arrivals}, elapsed, clock)
     return fb.canvas.pixels
 
 
@@ -688,7 +690,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v9"
+    assert board_app.FIRMWARE == "py-v10"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
@@ -748,6 +750,32 @@ def transit_new_reply_replaces_the_old_arrivals():
     s.answer = (200, reply([player(1, 1)]))  # back to disc golf
     run(b, 20100, 80100)
     assert b.transit is None and b.screen(80100)[0] == "page"
+
+
+@test
+def transit_row_moves_to_its_next_departure_and_live_changes_redraw():
+    b, s = make()
+    nxt = {"in": 300, "out": 340, "headsign": "Braintree", "boarding": False, "live": False}
+    s.answer = (200, transit_reply([arrival("RED", 30, 40, "Ashmont", later=[nxt]), arrival("OR", 200, 240, "Oak Grove", color=(237, 139, 0))],
+                                   checkinSeconds=600))
+    b.checkin_ms = 600000
+    run(b, 0, 100)
+    rows = b._transit[0]
+    assert [(r["headsign"], r["live"]) for r in rows] == [("Ashmont", True), ("Oak Grove", True)], rows
+    run(b, 100, 41000)
+    rows = b._transit[0]
+    assert [(r["headsign"], r["label"], r["live"]) for r in rows] == [("Braintree", "4 MIN", False), ("Oak Grove", "3 MIN", True)], rows
+    assert b.fb.canvas.pixels == transit_screen(b.transit[0]["rows"], 41000 - b.transit[1], b.clock_text(41000))
+    # Soonest on top, and with more than 6: starred ones first, then the soonest of the rest.
+    many = [arrival("R%d" % i, 600 - i * 60, 640 - i * 60, "Row %d" % i, star=(i == 0)) for i in range(8)]
+    b2, s2 = make()
+    s2.answer = (200, transit_reply(many, order="soonest", checkinSeconds=600))
+    run(b2, 0, 100)
+    assert [r["badge"] for r in b2._transit[0]] == ["R7", "R6", "R5", "R4", "R3", "R0"], b2._transit[0]
+    b3, s3 = make()
+    s3.answer = (200, transit_reply(many, checkinSeconds=600))
+    run(b3, 0, 100)
+    assert [r["badge"] for r in b3._transit[0]] == ["R0", "R3", "R4", "R5", "R6", "R7"], b3._transit[0]
 
 
 def main():

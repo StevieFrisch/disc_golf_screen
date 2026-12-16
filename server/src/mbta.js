@@ -1,23 +1,32 @@
 /*
- * MBTA next arrivals (PHONE-FEATURES.md, feature 4). Every MBTA call lives here.
+ * MBTA next departures (PHONE-FEATURES.md, feature 4). Every MBTA call lives here.
  *
  * Data: the MBTA V3 API (api-v3.mbta.com), public, under the MassDOT Developers License Agreement:
  * the phone page credits MassDOT as the provider; no MBTA or MassDOT logos; nothing that suggests
  * the board is official. MBTA_API_KEY (a free key, stored by the owner as a Cloudflare secret) is
- * optional: with it 1,000 requests a minute, without it 20 a minute by IP address. Either way this
- * makes about 3 a minute.
+ * optional: with it 1,000 requests a minute, without it 20 a minute by IP address. This makes
+ * about 3 a minute, plus one timetable read every 10 minutes.
  *
- * Settings: settings.transit.stops, up to MAX_STOPS stops he picked (id, name, and optionally the
- * routes and directions to keep). One request reads the predictions for all of them:
- *   /predictions?filter[stop]=a,b,c&include=route,trip,vehicle
- * with If-Modified-Since (a 304 does not count against the limit). Read only while the board state
- * is Transit and the board is on: when the board checks in or the phone's mirror asks, if the
- * last reading is FRESH_MS old or more (one shared reading), and by the every-minute job as a
- * fallback. A 429 answer stops all calls until the limit resets (at least MIN_BACKOFF_MS).
+ * Settings: settings.transit.follow, up to MAX_FOLLOW directions he follows, in his order: each
+ * { stop, stopName, route, dir (0 or 1), star, badge, color, textColor, to }. A stop id may be a
+ * station (it covers its platforms). Up to MAX_STARS have a star: when more than 6 have something
+ * coming, starred ones get a row first, then the soonest of the rest. settings.transit.order is
+ * "fixed" (his order) or "soonest" (soonest on top).
  *
- * Kept in D1 "mbta_now" (overwritten each time): when it was read, for which stops, the answer's
- * Last-Modified, and the arrivals with absolute times. The board gets them as seconds after the
- * reply's serverTime (forBoard), so it counts down by itself between check-ins.
+ * Each followed direction is one row on the board with its next departure. Live: the MBTA's
+ * real-time predictions, one request for all his stops and lines:
+ *   /predictions?filter[stop]=..&filter[route]=..&include=route,trip,vehicle,stop
+ * with If-Modified-Since (a 304 does not count against the limit). When a direction has no
+ * prediction at all (commuter rail before it leaves its terminal, late buses), the timetable's
+ * next departure is used and shown as scheduled (dimmer, no live icon). The timetable for the next
+ * SCHED_WINDOW_H hours is read every SCHED_MS (D1 "mbta_sched").
+ * Read only while the board state is Transit and the board is on: when the board checks in or the
+ * phone's mirror asks, if the last reading is FRESH_MS old or more (one shared reading), and by the
+ * every-minute job as a fallback. A 429 answer stops all calls until the limit resets.
+ *
+ * Kept in D1 "mbta_now" (overwritten each time): when it was read, for which directions, the
+ * answer's Last-Modified, and the departures with absolute times. The board gets them as seconds
+ * after the reply's serverTime (forBoard), so it counts down by itself between check-ins.
  *
  * What is shown follows the MBTA's real-time display guidelines: the time is the arrival time, or
  * the departure time when there is none; a prediction without a departure time (the trip ends
@@ -26,9 +35,9 @@
  * at the platform ("boarding", decided here from the vehicle).
  *
  * Finding stops (the phone's Transit tab): stops near a place (the phone's location, rounded to
- * about 100 m and never stored), a subway station by name (the MBTA has no name search, so the
- * list of stations is kept in D1 "mbta_stations" for a day), or a bus stop by the number on its
- * sign; then the lines at one stop with where each direction goes. Results are not stored.
+ * about 100 m and never stored), a station by name (the MBTA has no name search, so the list of
+ * stations is kept in D1 "mbta_stations" for a day), or a bus stop by the number on its sign; then
+ * the directions that serve one stop (its route patterns), with where each goes. Not stored.
  *
  * Local testing only (needs DEV=1): MBTA_API_BASE points at a fake MBTA.
  */
@@ -36,118 +45,156 @@ import { getValue, putValue } from "./store.js";
 import { forFont } from "./spotify.js";
 
 const API = "https://api-v3.mbta.com";
-export const MAX_STOPS = 3;
-export const MAX_ARRIVALS = 12;          // sent to the board, soonest first
+export const MAX_FOLLOW = 10;
+export const MAX_STARS = 6;
+export const NEXT_PER_ROW = 3;           // departures sent per row, so the board moves on as one leaves
 export const FRESH_MS = 20 * 1000;       // a check-in reads the MBTA again when the reading is this old
 export const CHECKIN_SECONDS = 20;       // how often the board checks in while it shows Transit
+export const ORDERS = ["fixed", "soonest"];
 const STALE_MS = 10 * 60 * 1000;         // a reading older than this is not shown
+const SCHED_MS = 10 * 60 * 1000;
+const SCHED_WINDOW_H = 3;
 const MIN_BACKOFF_MS = 60 * 1000;
 const STOP_ID = /^[A-Za-z0-9_.:-]{1,40}$/;
-const ROUTE_ID = /^[A-Za-z0-9_.:-]{1,40}$/;
+const ROUTE_ID = /^[A-Za-z0-9_.:-]{1,60}$/;
 const USER_AGENT = "disc-golf-scoreboard (personal LED board)";
+const ROUTE_TYPES = [0, 1, 2, 3];        // light rail, subway, commuter rail, bus
 
-/* Line badges for subway routes (3 letters fit the board's badge); buses use their number. */
+/* Line badges for subway routes (3 letters fit the board's badge); commuter rail is CR; buses use their number. */
 const SUBWAY_BADGE = { Red: "RED", Orange: "OR", Blue: "BL", Mattapan: "MAT", "Green-B": "GLB", "Green-C": "GLC", "Green-D": "GLD", "Green-E": "GLE" };
 
 function base(env) {
   return env.DEV === "1" && env.MBTA_API_BASE ? env.MBTA_API_BASE.replace(/\/+$/, "") : API;
 }
 
-/* The stops he picked, cleaned (settings.js calls this): at most MAX_STOPS, known shapes only. */
-export function cleanStops(input) {
+const color3 = (c, fallback) => Array.isArray(c) && c.length === 3 && c.every((v) => Number.isInteger(v) && v >= 0 && v <= 255) ? c.slice() : fallback;
+
+/* The directions he follows, cleaned (settings.js calls this): at most MAX_FOLLOW, at most MAX_STARS starred. */
+export function cleanFollow(input) {
   if (!Array.isArray(input)) return [];
   const seen = new Set(), out = [];
-  for (const s of input) {
-    if (!s || typeof s.id !== "string" || !STOP_ID.test(s.id) || seen.has(s.id)) continue;
-    seen.add(s.id);
-    const stop = { id: s.id, name: String(s.name || s.id).slice(0, 60) };
-    if (Array.isArray(s.routes)) {
-      const routes = [...new Set(s.routes.filter((r) => typeof r === "string" && ROUTE_ID.test(r)))].slice(0, 20);
-      if (routes.length) stop.routes = routes;
-    }
-    if (Array.isArray(s.directions)) {
-      const dirs = [...new Set(s.directions.filter((d) => d === 0 || d === 1))];
-      if (dirs.length === 1) stop.directions = dirs;  // both directions: no filter
-    }
-    out.push(stop);
-    if (out.length === MAX_STOPS) break;
+  let stars = 0;
+  for (const f of input) {
+    if (!f || typeof f.stop !== "string" || !STOP_ID.test(f.stop) || typeof f.route !== "string" || !ROUTE_ID.test(f.route)) continue;
+    if (f.dir !== 0 && f.dir !== 1) continue;
+    const k = keyOf(f);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const star = f.star === true && stars < MAX_STARS;
+    if (star) stars++;
+    out.push({
+      stop: f.stop, stopName: String(f.stopName || f.stop).slice(0, 60), route: f.route, dir: f.dir, star,
+      badge: forFont(String(f.badge || "?")).toUpperCase().slice(0, 3) || "?",
+      color: color3(f.color, [120, 120, 120]), textColor: color3(f.textColor, [255, 255, 255]),
+      to: String(f.to || "").slice(0, 60), bus: f.bus === true
+    });
+    if (out.length === MAX_FOLLOW) break;
   }
   return out;
 }
 
-function stopsKey(stops) {
-  return stops.map((s) => [s.id, (s.routes || []).join("+"), (s.directions || []).join("+")].join("/")).join(",");
-}
+export function cleanOrder(v) { return ORDERS.includes(v) ? v : "fixed"; }
+
+const keyOf = (f) => f.stop + "|" + f.route + "|" + f.dir;
+function followKey(follow) { return [...new Set(follow.map(keyOf))].sort().join(","); }
 
 function hexColor(hex, fallback) {
   return /^[0-9a-fA-F]{6}$/.test(hex || "") ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) : fallback;
 }
 
-/* A route's badge: RED, OR, BL, GLB..., or the bus number (cut to 3 characters for the board). */
+/* A route's badge: RED, OR, BL, GLB..., CR, or the bus number (cut to 3 characters for the board). */
 export function badgeFor(route) {
   const a = (route && route.attributes) || {};
   if (SUBWAY_BADGE[route.id]) return SUBWAY_BADGE[route.id];
+  if (a.type === 2 || /^CR-/.test(route.id || "")) return "CR";
   return forFont(a.short_name || a.abbreviation || route.id || "?").toUpperCase().slice(0, 3);
 }
 
-/*
- * The MBTA's answer as arrivals: { at (ms), dep (ms, departure), route, badge, color, textColor, headsign, bus, boarding,
- * stop, direction }, soonest first, hidden ones dropped, his route and direction choices kept.
- */
-export function mapPredictions(body, stops, now) {
+function indexIncluded(body) {
   const included = new Map();
   for (const x of (body && body.included) || []) included.set(x.type + ":" + x.id, x);
-  const rel = (p, name) => {
-    const d = p.relationships && p.relationships[name] && p.relationships[name].data;
-    return d ? included.get(d.type + ":" + d.id) || { id: d.id, attributes: {} } : null;
-  };
   const relId = (p, name) => {
     const d = p.relationships && p.relationships[name] && p.relationships[name].data;
     return d ? d.id : null;
   };
-  /* The stop he picked that this prediction belongs to (a station id covers its platforms). */
-  const stopOf = (stopId, parentId) => stops.find((s) => s.id === stopId || (parentId !== null && s.id === parentId)) || null;
+  const rel = (p, name) => {
+    const d = p.relationships && p.relationships[name] && p.relationships[name].data;
+    return d ? included.get(d.type + ":" + d.id) || { id: d.id, attributes: {} } : null;
+  };
+  /* The followed direction a prediction or timetable entry belongs to (a station id covers its platforms). */
+  const followOf = (p, follow) => {
+    const a = p.attributes || {}, stopId = relId(p, "stop"), routeId = relId(p, "route");
+    const stopRes = stopId ? included.get("stop:" + stopId) : null;
+    const parentId = stopRes && stopRes.relationships && stopRes.relationships.parent_station && stopRes.relationships.parent_station.data
+      ? stopRes.relationships.parent_station.data.id : null;
+    return follow.find((f) => (f.stop === stopId || (parentId !== null && f.stop === parentId)) && f.route === routeId && f.dir === a.direction_id) || null;
+  };
+  return { included, rel, relId, followOf };
+}
+
+function times(a, now) {
+  const dep = a.departure_time ? Date.parse(a.departure_time) : null;
+  const arr = a.arrival_time ? Date.parse(a.arrival_time) : null;
+  if (dep === null || !Number.isFinite(dep) || dep < now) return null;  // ends here, or already gone
+  return { dep, arr, at: arr !== null && Number.isFinite(arr) ? arr : dep };
+}
+
+/*
+ * The MBTA's predictions as departures: { f (stop|route|dir), at (ms), dep (ms), headsign, fullHead, boarding, live: true },
+ * soonest first, hidden ones dropped, only for directions he follows.
+ */
+export function mapPredictions(body, follow, now) {
+  const { rel, relId, followOf } = indexIncluded(body);
   const out = [];
   for (const p of (body && body.data) || []) {
     const a = p.attributes || {};
     if (a.schedule_relationship === "SKIPPED" || a.schedule_relationship === "CANCELLED") continue;
-    const dep = a.departure_time ? Date.parse(a.departure_time) : null;
-    const arr = a.arrival_time ? Date.parse(a.arrival_time) : null;
-    if (dep === null || !Number.isFinite(dep) || dep < now) continue;  // ends here, or already gone
+    const t = times(a, now);
+    if (!t) continue;
+    const f = followOf(p, follow);
+    if (!f) continue;
     const route = rel(p, "route") || { id: "?", attributes: {} };
-    const stopId = relId(p, "stop");
-    const stopRes = stopId ? included.get("stop:" + stopId) : null;
-    const parentId = stopRes && stopRes.relationships && stopRes.relationships.parent_station && stopRes.relationships.parent_station.data
-      ? stopRes.relationships.parent_station.data.id : null;
-    const stop = stopOf(stopId, parentId);
-    if (!stop) continue;
-    if (stop.routes && !stop.routes.includes(route.id)) continue;
-    if (stop.directions && !stop.directions.includes(a.direction_id)) continue;
-    const at = arr !== null && Number.isFinite(arr) ? arr : dep;
-    const ra = route.attributes || {};
-    const bus = ra.type === 3;
+    const bus = (route.attributes || {}).type === 3;
     const trip = rel(p, "trip");
     const vehicle = rel(p, "vehicle");
     const va = (vehicle && vehicle.attributes) || {};
     const vStop = vehicle ? relId(vehicle, "stop") : null;
+    const stopId = relId(p, "stop");
     /* Boarding (subway): the train is stopped at this platform, and due within 90 s or already arrived. */
     const boarding = !bus && va.current_status === "STOPPED_AT" && vStop !== null && vStop === stopId &&
-      (at - now <= 90 * 1000 || (arr !== null && arr < now && dep > now));
-    out.push({
-      at, dep, route: route.id, badge: badgeFor(route),
-      color: hexColor(ra.color, [120, 120, 120]), textColor: hexColor(ra.text_color, [255, 255, 255]),
-      headsign: forFont((trip && trip.attributes && trip.attributes.headsign) || ra.long_name || route.id),
-      fullHead: String((trip && trip.attributes && trip.attributes.headsign) || ra.long_name || route.id).slice(0, 80),
-      bus, boarding, stop: stop.id, direction: a.direction_id === 1 ? 1 : 0
-    });
+      (t.at - now <= 90 * 1000 || (t.arr !== null && t.arr < now && t.dep > now));
+    const head = (trip && trip.attributes && trip.attributes.headsign) || f.to || route.id;
+    out.push({ f: keyOf(f), at: t.at, dep: t.dep, headsign: forFont(head), fullHead: String(head).slice(0, 80), boarding, live: true });
   }
-  out.sort((x, y) => x.at - y.at || x.route.localeCompare(y.route));
-  return out.slice(0, MAX_ARRIVALS * 2);  // a few spare, so some are left as the first ones pass
+  out.sort((x, y) => x.at - y.at || x.f.localeCompare(y.f));
+  return out;
 }
 
-function predictionsUrl(env, stops) {
+/* The timetable as departures (live: false), the same shape. */
+export function mapSchedules(body, follow, now) {
+  const { rel, followOf } = indexIncluded(body);
+  const out = [];
+  for (const p of (body && body.data) || []) {
+    const a = p.attributes || {};
+    if (a.pickup_type === 1) continue;  // no boarding here
+    const t = times(a, now);
+    if (!t) continue;
+    const f = followOf(p, follow);
+    if (!f) continue;
+    const trip = rel(p, "trip");
+    const head = (trip && trip.attributes && trip.attributes.headsign) || f.to || f.route;
+    out.push({ f: keyOf(f), at: t.at, dep: t.dep, headsign: forFont(head), fullHead: String(head).slice(0, 80), boarding: false, live: false });
+  }
+  out.sort((x, y) => x.at - y.at || x.f.localeCompare(y.f));
+  return out;
+}
+
+const ids = (follow, field) => [...new Set(follow.map((f) => f[field]))].join(",");
+
+function predictionsUrl(env, follow) {
   const q = new URLSearchParams({
-    "filter[stop]": stops.map((s) => s.id).join(","),
+    "filter[stop]": ids(follow, "stop"),
+    "filter[route]": ids(follow, "route"),
     include: "route,trip,vehicle,stop",
     sort: "departure_time",
     "fields[prediction]": "arrival_time,departure_time,direction_id,schedule_relationship,status",
@@ -159,78 +206,155 @@ function predictionsUrl(env, stops) {
   return base(env) + "/predictions?" + q.toString();
 }
 
-/* Read the predictions for his stops now (unless the MBTA asked us to wait). */
-export async function poll(env, stops, now = Date.now()) {
-  stops = cleanStops(stops);
-  const key = stopsKey(stops);
+/* Boston's service day and clock for the timetable: before 3 AM counts as the day before (hours 24 to 26). */
+export function serviceClock(now) {
+  const part = (ms) => {
+    const o = {};
+    for (const x of new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(ms))) o[x.type] = x.value;
+    return o;
+  };
+  const p = part(now);
+  let hour = Number(p.hour) % 24, date = p.year + "-" + p.month + "-" + p.day;
+  if (hour < 3) {
+    const y = part(now - 24 * 3600 * 1000);
+    date = y.year + "-" + y.month + "-" + y.day;
+    hour += 24;
+  }
+  const two = (n) => String(n).padStart(2, "0");
+  return { date, min: two(hour) + ":" + p.minute, max: two(hour + SCHED_WINDOW_H) + ":" + p.minute };
+}
+
+function schedulesUrl(env, follow, now) {
+  const c = serviceClock(now);
+  const q = new URLSearchParams({
+    "filter[stop]": ids(follow, "stop"),
+    "filter[route]": ids(follow, "route"),
+    "filter[date]": c.date, "filter[min_time]": c.min, "filter[max_time]": c.max,
+    include: "trip,stop",
+    sort: "departure_time",
+    "fields[schedule]": "arrival_time,departure_time,direction_id,pickup_type",
+    "fields[trip]": "headsign",
+    "fields[stop]": "name"
+  });
+  return base(env) + "/schedules?" + q.toString();
+}
+
+function headersFor(env) {
+  const h = { accept: "application/vnd.api+json", "accept-encoding": "gzip", "user-agent": USER_AGENT };
+  if (env.MBTA_API_KEY) h["x-api-key"] = env.MBTA_API_KEY;
+  return h;
+}
+
+async function rateLimited(env, res, now) {
+  const reset = Number(res.headers.get("x-ratelimit-reset"));
+  const until = Number.isFinite(reset) && reset > 0 ? Math.max(reset * 1000, now + MIN_BACKOFF_MS) : now + MIN_BACKOFF_MS;
+  await putValue(env, "mbta_backoff", { until, why: "rate" });
+}
+
+/* The timetable for the next hours, read again every SCHED_MS or when what he follows changes. */
+async function pollSchedules(env, follow, key, now) {
+  const saved = await getValue(env, "mbta_sched");
+  if (saved && saved.key === key && now - saved.at >= 0 && now - saved.at < SCHED_MS) return saved;
+  const res = await fetch(schedulesUrl(env, follow, now), { headers: headersFor(env) });
+  if (res.status === 429) { await rateLimited(env, res, now); throw new Error("MBTA asked to wait (429)"); }
+  if (!res.ok) throw new Error("MBTA timetable answered " + res.status);
+  /* At most a few per direction: enough until the next reading. */
+  const all = mapSchedules(await res.json(), follow, now), per = new Map(), list = [];
+  for (const x of all) {
+    const n = per.get(x.f) || 0;
+    if (n < 6) { per.set(x.f, n + 1); list.push(x); }
+  }
+  const reading = { key, at: now, list };
+  await putValue(env, "mbta_sched", reading);
+  return reading;
+}
+
+/* Read the predictions for what he follows now (unless the MBTA asked us to wait), and the timetable when it is due. */
+export async function poll(env, follow, now = Date.now()) {
+  follow = cleanFollow(follow);
+  const key = followKey(follow);
   const saved = await getValue(env, "mbta_now");
-  if (!stops.length) {
+  if (!follow.length) {
     if (saved) await putValue(env, "mbta_now", null);
     return null;
   }
   const backoff = await getValue(env, "mbta_backoff");
   if (backoff && now < backoff.until) return saved;
-  const headers = { accept: "application/vnd.api+json", "accept-encoding": "gzip", "user-agent": USER_AGENT };
-  if (env.MBTA_API_KEY) headers["x-api-key"] = env.MBTA_API_KEY;
+  const headers = headersFor(env);
   const same = saved && saved.key === key && saved.lastModified;
   if (same) headers["if-modified-since"] = saved.lastModified;
-  const res = await fetch(predictionsUrl(env, stops), { headers });
+  const res = await fetch(predictionsUrl(env, follow), { headers });
+  let reading;
   if (res.status === 304 && same) {
-    const kept = { ...saved, at: now, arrivals: saved.arrivals.filter((x) => x.dep >= now) };
-    await putValue(env, "mbta_now", kept);
-    return kept;
-  }
-  if (res.status === 429) {
-    const reset = Number(res.headers.get("x-ratelimit-reset"));
-    const until = Number.isFinite(reset) && reset > 0 ? Math.max(reset * 1000, now + MIN_BACKOFF_MS) : now + MIN_BACKOFF_MS;
-    await putValue(env, "mbta_backoff", { until, why: "rate" });
+    reading = { ...saved, at: now, arrivals: saved.arrivals.filter((x) => x.dep >= now) };
+  } else if (res.status === 429) {
+    await rateLimited(env, res, now);
     throw new Error("MBTA asked to wait (429)");
+  } else if (!res.ok) {
+    throw new Error("MBTA answered " + res.status);
+  } else {
+    reading = { key, at: now, lastModified: res.headers.get("last-modified") || null, arrivals: mapPredictions(await res.json(), follow, now) };
   }
-  if (!res.ok) throw new Error("MBTA answered " + res.status);
-  const body = await res.json();
-  const reading = { key, at: now, lastModified: res.headers.get("last-modified") || null, arrivals: mapPredictions(body, stops, now) };
   await putValue(env, "mbta_now", reading);
   if (backoff) await putValue(env, "mbta_backoff", null);
+  await pollSchedules(env, follow, key, now).catch((err) => console.warn("mbta timetable failed:", err.message));
   return reading;
 }
 
 /* A check-in's or the mirror's reading: the saved one while it is fresh, else a new one (shared). */
-export async function pollIfOld(env, stops, now = Date.now(), olderThan = FRESH_MS) {
+export async function pollIfOld(env, follow, now = Date.now(), olderThan = FRESH_MS) {
   const saved = await getValue(env, "mbta_now");
-  if (saved && saved.key === stopsKey(cleanStops(stops)) && now - saved.at >= 0 && now - saved.at < olderThan) return saved;
-  return poll(env, stops, now);
+  if (saved && saved.key === followKey(cleanFollow(follow)) && now - saved.at >= 0 && now - saved.at < olderThan) return saved;
+  return poll(env, follow, now);
 }
 
 /*
- * What goes to the board: { arrivals: [{ in, out (seconds after serverTime: arrival, departure),
- * badge, color, textColor, headsign, bus, boarding }] } soonest first, at most MAX_ARRIVALS; none
- * when the reading is for other stops or too old. The board drops one once its departure has
- * passed. An empty list means nothing is coming: the board shows its idle screen.
+ * One row per followed direction, in his order: its next NEXT_PER_ROW departures from the live
+ * predictions, or from the timetable when the direction has no prediction at all.
  */
-export async function forBoard(env, stops, now = Date.now()) {
+async function rows(env, follow, now) {
+  follow = cleanFollow(follow);
+  const key = followKey(follow);
   const saved = await getValue(env, "mbta_now");
-  const fresh = saved && saved.key === stopsKey(cleanStops(stops)) && now - saved.at < STALE_MS;
-  const arrivals = !fresh ? [] : saved.arrivals
-    .filter((x) => x.dep >= now)
-    .slice(0, MAX_ARRIVALS)
-    .map((x) => ({ in: Math.round((x.at - now) / 1000), out: Math.round((x.dep - now) / 1000), badge: x.badge, color: x.color, textColor: x.textColor,
-      headsign: x.headsign, bus: x.bus, boarding: x.boarding }));
-  return { arrivals, readAt: fresh ? new Date(saved.at).toISOString() : null };
+  const fresh = saved && saved.key === key && now - saved.at < STALE_MS;
+  const sched = await getValue(env, "mbta_sched");
+  const timetable = sched && sched.key === key ? sched.list : [];
+  const live = fresh ? saved.arrivals : [];
+  return {
+    readAt: fresh ? new Date(saved.at).toISOString() : null,
+    rows: follow.map((f) => {
+      const k = keyOf(f), have = live.filter((x) => x.f === k && x.dep >= now);
+      const next = (have.length ? have : (fresh ? timetable.filter((x) => x.f === k && x.dep >= now) : [])).slice(0, NEXT_PER_ROW);
+      return { f, next };
+    })
+  };
 }
 
-/* The phone's "Next arrivals": like the board's, with the full destination and the stop's name. */
-export async function forPhone(env, stops, now = Date.now()) {
-  stops = cleanStops(stops);
-  const saved = await getValue(env, "mbta_now");
-  const fresh = saved && saved.key === stopsKey(stops) && now - saved.at < STALE_MS;
-  if (!fresh) return { arrivals: [], readAt: null };
-  const names = new Map(stops.map((s) => [s.id, s.name]));
+const secs = (ms, now) => Math.round((ms - now) / 1000);
+
+/*
+ * What goes to the board: { order, rows: [{ badge, color, textColor, bus, star, next: [{ in, out
+ * (seconds after serverTime: arrival, departure), headsign, live, boarding }] }] } in his order.
+ * The board picks at most 6 rows with something coming (starred first, then the soonest) and
+ * drops a departure once it has passed. No row with anything coming: the idle screen.
+ */
+export async function forBoard(env, follow, order, now = Date.now()) {
+  const r = await rows(env, follow, now);
   return {
-    readAt: new Date(saved.at).toISOString(),
-    arrivals: saved.arrivals.filter((x) => x.dep >= now).slice(0, MAX_ARRIVALS).map((x) => ({
-      in: Math.round((x.at - now) / 1000), out: Math.round((x.dep - now) / 1000), badge: x.badge, color: x.color,
-      textColor: x.textColor, headsign: x.fullHead || x.headsign, bus: x.bus, boarding: x.boarding, stop: names.get(x.stop) || x.stop
-    }))
+    order: cleanOrder(order), readAt: r.readAt,
+    rows: r.rows.map(({ f, next }) => ({ badge: f.badge, color: f.color, textColor: f.textColor, bus: f.bus, star: f.star,
+      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding })) }))
+  };
+}
+
+/* The phone's "Next departures": the same rows with the full destination and the stop's name. */
+export async function forPhone(env, follow, order, now = Date.now()) {
+  const r = await rows(env, follow, now);
+  return {
+    order: cleanOrder(order), readAt: r.readAt,
+    rows: r.rows.map(({ f, next }) => ({ badge: f.badge, color: f.color, textColor: f.textColor, bus: f.bus, star: f.star, stop: f.stopName, to: f.to,
+      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.fullHead || x.headsign, live: x.live, boarding: x.boarding })) }))
   };
 }
 
@@ -261,7 +385,7 @@ function meters(lat1, lon1, lat2, lon2) {
   return Math.round(Math.sqrt(x * x + y * y) * 6371000);
 }
 
-const KINDS = { 0: "Light rail", 1: "Subway", 3: "Bus" };
+const KINDS = { 0: "Light rail", 1: "Subway", 2: "Commuter rail", 3: "Bus" };
 
 /* Stops near a place: stations (their platforms grouped) and bus stops, nearest first. */
 export async function nearby(env, lat, lon, now = Date.now()) {
@@ -271,7 +395,7 @@ export async function nearby(env, lat, lon, now = Date.now()) {
     const e = new Error("outside"); e.kind = "outside"; throw e;
   }
   const q = new URLSearchParams({ "filter[latitude]": String(lat), "filter[longitude]": String(lon), "filter[radius]": String(NEAR_RADIUS),
-    "filter[route_type]": "0,1,3", include: "parent_station", "fields[stop]": "name,latitude,longitude,platform_name,vehicle_type" });
+    "filter[route_type]": "0,1,2,3", include: "parent_station", "fields[stop]": "name,latitude,longitude,platform_name,vehicle_type" });
   const body = await get(env, "/stops?" + q.toString(), now);
   const parents = new Map(((body && body.included) || []).map((x) => [x.id, x]));
   const places = new Map();
@@ -291,11 +415,11 @@ export async function nearby(env, lat, lon, now = Date.now()) {
   return { places: [...places.values()].sort((x, y) => (x.distance ?? 1e9) - (y.distance ?? 1e9)).slice(0, NEAR_MOST) };
 }
 
-/* Subway and light rail stations (kept a day): [{ id, name }]. */
+/* Subway, light rail and commuter rail stations (kept a day): [{ id, name }]. */
 async function stations(env, now) {
   const saved = await getValue(env, "mbta_stations");
   if (saved && now - saved.at < STATIONS_MS && Array.isArray(saved.list)) return saved.list;
-  const body = await get(env, "/stops?" + new URLSearchParams({ "filter[route_type]": "0,1", include: "parent_station", "fields[stop]": "name" }).toString(), now);
+  const body = await get(env, "/stops?" + new URLSearchParams({ "filter[route_type]": "0,1,2", include: "parent_station", "fields[stop]": "name" }).toString(), now);
   const seen = new Map();
   for (const p of (body && body.included) || []) if (p.type === "stop") seen.set(p.id, String((p.attributes && p.attributes.name) || p.id).slice(0, 60));
   const list = [...seen].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
@@ -324,23 +448,40 @@ export async function find(env, text, now = Date.now()) {
   return { places };
 }
 
-/* The lines at one stop, each with where its two directions go. */
+/*
+ * The directions that serve one stop: [{ route, dir, badge, color, textColor, name, to, bus }], from
+ * its route patterns (typical ones only: no detours or shuttles), subway first, then commuter rail, then buses.
+ */
 export async function stopLines(env, id, now = Date.now()) {
   if (typeof id !== "string" || !STOP_ID.test(id)) { const e = new Error("bad"); e.kind = "bad"; throw e; }
   const stop = await get(env, "/stops/" + encodeURIComponent(id) + "?" + new URLSearchParams({ "fields[stop]": "name" }).toString(), now);
   if (!stop || !stop.data) return null;
-  const body = await get(env, "/routes?" + new URLSearchParams({ "filter[stop]": id,
-    "fields[route]": "type,short_name,long_name,color,text_color,direction_destinations,direction_names" }).toString(), now);
-  const routes = ((body && body.data) || []).filter((r) => [0, 1, 3].includes(r.attributes && r.attributes.type)).map((r) => {
-    const a = r.attributes;
-    return {
-      id: r.id, badge: badgeFor(r), color: hexColor(a.color, [120, 120, 120]), textColor: hexColor(a.text_color, [255, 255, 255]),
-      name: a.type === 3 ? ("Bus " + (a.short_name || r.id) + (a.long_name ? ": " + a.long_name : "")) : (a.long_name || r.id),
-      bus: a.type === 3,
-      directions: [0, 1].map((d) => String((a.direction_destinations && a.direction_destinations[d]) || (a.direction_names && a.direction_names[d]) || (d ? "Inbound" : "Outbound")))
-    };
-  });
-  return { id: stop.data.id, name: String((stop.data.attributes && stop.data.attributes.name) || id).slice(0, 60), routes };
+  const body = await get(env, "/route_patterns?" + new URLSearchParams({ "filter[stop]": id, include: "route",
+    "fields[route_pattern]": "direction_id,typicality",
+    "fields[route]": "type,short_name,long_name,color,text_color,direction_destinations,direction_names,sort_order" }).toString(), now);
+  const routes = new Map();
+  for (const r of (body && body.included) || []) if (r.type === "route") routes.set(r.id, r);
+  const seen = new Map();
+  for (const p of (body && body.data) || []) {
+    const a = p.attributes || {};
+    const rd = p.relationships && p.relationships.route && p.relationships.route.data;
+    const r = rd && routes.get(rd.id);
+    if (!r || !(a.typicality >= 1 && a.typicality <= 3) || (a.direction_id !== 0 && a.direction_id !== 1)) continue;
+    const ra = r.attributes || {};
+    if (!ROUTE_TYPES.includes(ra.type)) continue;
+    const k = r.id + "|" + a.direction_id;
+    if (seen.has(k)) continue;
+    const d = a.direction_id;
+    seen.set(k, {
+      route: r.id, dir: d, badge: badgeFor(r), color: hexColor(ra.color, [120, 120, 120]), textColor: hexColor(ra.text_color, [255, 255, 255]),
+      name: ra.type === 3 ? ("Bus " + (ra.short_name || r.id)) : (ra.long_name || r.id),
+      to: String((ra.direction_destinations && ra.direction_destinations[d]) || (ra.direction_names && ra.direction_names[d]) || (d ? "Inbound" : "Outbound")),
+      bus: ra.type === 3, sort: [ra.type === 3 ? 2 : ra.type === 2 ? 1 : 0, Number(ra.sort_order) || 0, d]
+    });
+  }
+  const list = [...seen.values()].sort((x, y) => x.sort[0] - y.sort[0] || x.sort[1] - y.sort[1] || x.sort[2] - y.sort[2])
+    .map(({ sort, ...rest }) => rest);
+  return { id: stop.data.id, name: String((stop.data.attributes && stop.data.attributes.name) || id).slice(0, 60), directions: list };
 }
 
 /* For the phone page: whether the key is stored, when it last read, whether it is waiting. */

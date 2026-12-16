@@ -271,7 +271,7 @@
 
     /* ---------- transit ---------- */
     .line-badge {
-      display: inline-block; min-width: 2.4em; padding: 2px 6px; border-radius: 5px; margin-right: 6px;
+      display: inline-block; box-sizing: border-box; width: 42px; flex: none; padding: 2px 0; border-radius: 5px; margin-right: 6px;
       font-weight: 700; font-size: 0.75rem; text-align: center; vertical-align: 1px;
     }
     .stop-lines { display: block; margin-top: 4px; color: var(--muted); font-size: 0.8125rem; }
@@ -283,13 +283,23 @@
     .tr-arrivals .when { font-weight: 700; white-space: nowrap; }
     .tr-arrivals .when.soon { color: var(--accent); }
     #tr-add-area[hidden], #tr-results[hidden] { display: none; }
+    .tr-follow-text { flex: 1; min-width: 0; }
+    .tr-follow-text strong { display: block; }
+    .tr-follow-text span { display: block; color: var(--muted); font-size: 0.8125rem; }
+    .icon-btn {
+      min-width: 44px; min-height: 44px; padding: 0; border-radius: 10px; background: var(--raised); color: var(--text);
+      font-size: 1.125rem; line-height: 1; flex: none;
+    }
+    .icon-btn[aria-pressed="true"] { color: var(--accent); }
+    .icon-btn:disabled { opacity: 0.35; }
+    .tr-follow-btns { display: flex; gap: 4px; flex: none; }
+    .live-icon { width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
+    .tr-arrivals .when.sched { color: var(--muted); font-weight: 600; }
+    .tr-arrivals li.none .when { color: var(--muted); font-weight: 400; font-size: 0.8125rem; white-space: normal; text-align: right; }
     .tr-find { display: grid; gap: 10px; }
     .line-picks { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
-    .line-picks legend, .dir-picks legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
+    .line-picks legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; }
     .line-picks label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
-    .dir-picks { margin: 14px 0 0; padding: 0; border: 0; }
-    .dir-picks label { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; cursor: pointer; }
-    .dir-picks input { accent-color: var(--accent); width: 20px; height: 20px; flex: none; margin: 0; }
     #tr-error:empty, #tr-card-error:empty { display: none; }
     .tabbar button { font-size: 0.8125rem; padding: 0 2px; }
 
@@ -591,10 +601,28 @@
 
     <!-- ================= Transit ================= -->
     <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
+      <section aria-labelledby="tr-follow-title">
+        <h2 id="tr-follow-title" tabindex="-1">Following</h2>
+        <div class="group" id="tr-follow"></div>
+        <p class="foot" id="tr-follow-note"></p>
+      </section>
+
+      <section aria-labelledby="tr-order-title">
+        <h2 id="tr-order-title">Row order on the board</h2>
+        <fieldset>
+          <legend class="sr-legend">Row order on the board</legend>
+          <div class="segmented" id="tr-order">
+            <label><input type="radio" name="tr-order" value="fixed" aria-describedby="tr-order-note">Your order</label>
+            <label><input type="radio" name="tr-order" value="soonest" aria-describedby="tr-order-note">Soonest on top</label>
+          </div>
+        </fieldset>
+        <p class="foot" id="tr-order-note"></p>
+      </section>
+
       <section aria-labelledby="tr-stops-title">
         <h2 id="tr-stops-title" tabindex="-1">Your stops</h2>
         <div class="group" id="tr-stops"></div>
-        <p class="foot" id="tr-stops-note">Up to 3 stops. Their arrivals show together on the board, soonest first.</p>
+        <p class="foot">Change a stop to pick which of its directions you follow.</p>
       </section>
 
       <section aria-labelledby="tr-add-title" id="tr-add-area">
@@ -615,14 +643,15 @@
       </section>
 
       <section aria-labelledby="tr-now-title">
-        <h2 id="tr-now-title">Next arrivals</h2>
+        <h2 id="tr-now-title">Next departures</h2>
         <div class="group" id="tr-now" aria-live="polite"></div>
+        <p class="foot"><svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>Live: from where the vehicle is now. Gray times are from the timetable, when there is no live prediction yet.</p>
       </section>
 
       <section aria-labelledby="tr-about-title">
         <h2 id="tr-about-title">About the data</h2>
         <div class="group pad">
-          <p>Arrival predictions are provided by MassDOT (the Massachusetts Department of Transportation) through the MBTA's public data. The board reads them about every 20 seconds, and only while it shows Transit.</p>
+          <p>Arrival predictions and timetables are provided by MassDOT (the Massachusetts Department of Transportation) through the MBTA's public data. The board reads them about every 20 seconds, and only while it shows Transit.</p>
           <p>"Find stops near me" uses this phone's location once to look up nearby stops. It is not saved.</p>
           <p><a href="https://www.mbta.com" rel="noopener">mbta.com</a></p>
           <p class="muted">This is a personal project and is not made or endorsed by the MBTA or MassDOT.</p>
@@ -645,11 +674,10 @@
     <form id="tr-card-form" novalidate>
       <p class="card-name" id="tr-card-name" tabindex="-1"></p>
       <p class="muted card-facts" id="tr-card-facts"></p>
-      <fieldset class="line-picks" id="tr-lines"><legend>Lines to show</legend></fieldset>
-      <fieldset class="dir-picks" id="tr-dirs"><legend>Direction</legend></fieldset>
+      <fieldset class="line-picks" id="tr-lines"><legend>Directions to follow</legend></fieldset>
       <p class="muted" id="tr-card-error" role="alert"></p>
       <div class="card-actions">
-        <button type="button" class="danger" id="tr-card-remove" hidden>Remove</button>
+        <button type="button" class="danger" id="tr-card-remove" hidden>Remove stop</button>
         <button type="button" class="secondary" id="tr-card-cancel">Cancel</button>
         <button type="submit" id="tr-card-save">Add stop</button>
       </div>
@@ -693,7 +721,7 @@
         golf: ["Disc golf", "Live scores for your players. The Disc golf tab decides what shows between and after rounds."],
         idle: ["Idle", "The idle screen all the time (chosen on the Idle tab)."],
         spotify: ["Spotify", "What you play on Spotify; the idle screen when nothing plays."],
-        transit: ["Transit", "The next MBTA arrivals at your stops (Transit tab); the idle screen when nothing is coming."],
+        transit: ["Transit", "The next MBTA departures in the directions you follow (Transit tab); the idle screen when nothing is coming."],
         off: ["Off", "The panels stay dark."]
       };
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
@@ -1556,8 +1584,10 @@
 
       /* ---------- Transit (MBTA) ---------- */
 
+      var MAX_FOLLOW = 10, MAX_STARS = 6;
       var trAt = Date.now();     // when data.transit arrived (its seconds count from then)
-      var trEditing = null;      // { stop, lines, index } while the stop card is open
+      var trEditing = null;      // { place, opener, dirs } while the stop card is open
+      var LIVE_SVG = '<svg class="live-icon" viewBox="0 0 5 5" aria-hidden="true"><path fill="currentColor" d="M2 0h3v1H2zM1 1h1v1H1zM0 2h1v3H0zM3 2h2v1H3zM2 3h1v2H2zM4 4h1v1H4z"/></svg>';
 
       function badgeEl(b) {
         var s = el("span", "line-badge", b.badge);
@@ -1567,38 +1597,99 @@
         return s;
       }
 
-      function stops() { return (data.settings.transit && data.settings.transit.stops) || []; }
+      function follow() { return (data.settings.transit && data.settings.transit.follow) || []; }
+      function keyOf(f) { return f.stop + "|" + f.route + "|" + f.dir; }
+      function saveFollow(list, focusSel) {
+        return save({ transit: { follow: list } }).then(function () {
+          var again = focusSel && document.querySelector(focusSel);
+          if (again) again.focus();
+        });
+      }
 
-      function stopSummary(s) {
-        var parts = [];
-        parts.push(s.routes ? s.routes.length + (s.routes.length === 1 ? " line" : " lines") : "All lines");
-        if (s.directions) parts.push("one direction");
-        return parts.join(", ");
+      function iconBtn(text, label, id) {
+        var b = el("button", "icon-btn", text);
+        b.type = "button";
+        b.setAttribute("aria-label", label);
+        b.setAttribute("data-id", id);
+        return b;
       }
 
       function renderTransit() {
-        var box = $("tr-stops"), list = stops();
+        var list = follow(), box = $("tr-follow"), stars = list.filter(function (f) { return f.star; }).length;
         box.textContent = "";
-        if (!list.length) box.appendChild(el("div", "cell", "No stops yet. Add one below."));
-        list.forEach(function (s, i) {
+        if (!list.length) box.appendChild(el("div", "cell", "Nothing yet. Add a stop below, then pick its directions."));
+        list.forEach(function (f, i) {
           var cell = el("div", "cell");
-          var text = el("span", "grow");
-          text.appendChild(el("strong", null, s.name));
-          text.appendChild(el("span", "stop-lines", stopSummary(s)));
-          var edit = el("button", "secondary", "Change");
-          edit.type = "button";
-          edit.setAttribute("data-id", "stop-" + s.id);
-          edit.setAttribute("aria-label", "Change " + s.name);
-          edit.addEventListener("click", function () { openStop({ id: s.id, name: s.name }, edit, i); });
+          cell.appendChild(badgeEl(f));
+          var text = el("span", "tr-follow-text");
+          text.appendChild(el("strong", null, f.to || f.route));
+          text.appendChild(el("span", null, f.stopName));
           cell.appendChild(text);
-          cell.appendChild(edit);
+          var name = (f.to || f.route) + " from " + f.stopName, k = keyOf(f);
+          var btns = el("span", "tr-follow-btns");
+          var star = iconBtn(f.star ? "★" : "☆", "Star " + name, "star-" + k);
+          star.setAttribute("aria-pressed", f.star ? "true" : "false");
+          star.disabled = !f.star && stars >= MAX_STARS;
+          star.addEventListener("click", function () {
+            var next = follow().map(function (x) { return keyOf(x) === k ? Object.assign({}, x, { star: !x.star }) : x; });
+            saveFollow(next, 'button[data-id="star-' + k + '"]');
+          });
+          var up = iconBtn("↑", "Move up: " + name, "up-" + k), down = iconBtn("↓", "Move down: " + name, "down-" + k);
+          up.disabled = i === 0;
+          down.disabled = i === list.length - 1;
+          [[up, -1], [down, 1]].forEach(function (m) {
+            m[0].addEventListener("click", function () {
+              var next = follow().slice(), j = i + m[1];
+              var t = next[i]; next[i] = next[j]; next[j] = t;
+              /* Keep the focus on the same button, unless it is now disabled at the end of the list. */
+              var sel = 'button[data-id="' + (m[1] < 0 ? (j === 0 ? "down-" : "up-") : (j === next.length - 1 ? "up-" : "down-")) + k + '"]';
+              saveFollow(next, sel);
+            });
+          });
+          btns.appendChild(star);
+          btns.appendChild(up);
+          btns.appendChild(down);
+          cell.appendChild(btns);
           box.appendChild(cell);
         });
-        $("tr-add-area").hidden = list.length >= 3;
-        $("tr-stops-note").textContent = list.length >= 3 ? "That is the most: 3 stops. Remove one to add another." : "Up to 3 stops. Their arrivals show together on the board, soonest first.";
+        $("tr-follow-note").textContent = list.length + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " +
+          MAX_STARS + ") get a row first, then the soonest of the rest.";
+
+        var order = (data.settings.transit && data.settings.transit.order) || "fixed";
+        $("tr-order").querySelectorAll("input").forEach(function (r) { r.checked = r.value === order; });
+        $("tr-order-note").textContent = order === "soonest" ? "The next departure is always on the top row, so rows move as times change."
+          : "Rows keep the order of your Following list (move them with the arrows).";
+
+        var stops = $("tr-stops"), seen = {};
+        stops.textContent = "";
+        list.forEach(function (f) { if (!seen[f.stop]) seen[f.stop] = { id: f.stop, name: f.stopName, n: 0 }; seen[f.stop].n++; });
+        var places = Object.keys(seen).map(function (id) { return seen[id]; });
+        if (!places.length) stops.appendChild(el("div", "cell", "No stops yet."));
+        places.forEach(function (p) {
+          var cell = el("div", "cell");
+          var text = el("span", "grow");
+          text.appendChild(el("strong", null, p.name));
+          text.appendChild(el("span", "stop-lines", p.n + (p.n === 1 ? " direction" : " directions")));
+          var edit = el("button", "secondary", "Change");
+          edit.type = "button";
+          edit.setAttribute("data-id", "stop-" + p.id);
+          edit.setAttribute("aria-label", "Change " + p.name);
+          edit.addEventListener("click", function () { openStop({ id: p.id, name: p.name }, edit); });
+          cell.appendChild(text);
+          cell.appendChild(edit);
+          stops.appendChild(cell);
+        });
         trAt = Date.now();
+        trNowKey = "";
         renderTransitNow();
       }
+
+      $("tr-order").addEventListener("change", function (e) {
+        if (e.target.checked) save({ transit: { order: e.target.value } }).then(function () {
+          var r = $("tr-order").querySelector("input:checked");
+          if (r) r.focus();
+        });
+      });
 
       function arrivalLabel(a, elapsed) {
         if (typeof Screens !== "undefined" && Screens.transitLabel) return Screens.transitLabel(a, elapsed);
@@ -1606,7 +1697,9 @@
         if (a.out * 1000 - elapsed < 0) return null;
         if (a.boarding && !a.bus) return "BRD";
         if (come <= 30000) return a.bus ? "NOW" : "ARR";
-        return Math.floor((come + 30000) / 60000) + " MIN";
+        var m = Math.floor((come + 30000) / 60000);
+        if (m < 60) return m + " MIN";
+        return Math.floor(m / 60) + "H" + (m % 60 ? " " + (m % 60) + "M" : "");
       }
       var SPOKEN = { ARR: "arriving", BRD: "boarding", NOW: "now" };
 
@@ -1614,29 +1707,40 @@
       function renderTransitNow() {
         var tr = data.transit || {}, box = $("tr-now"), onBoard = data.settings.state === "transit";
         var elapsed = Date.now() - trAt, rows = [];
-        (tr.arrivals || []).forEach(function (a) {
-          var label = arrivalLabel(a, elapsed);
-          if (label !== null && rows.length < 8) rows.push({ a: a, label: label });
+        (tr.rows || []).forEach(function (r, i) {
+          var shown = null;
+          (r.next || []).some(function (n) {
+            var label = arrivalLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: r.bus }, elapsed);
+            if (label !== null) shown = { n: n, label: label };
+            return label !== null;
+          });
+          rows.push({ r: r, i: i, s: shown });
         });
-        var key = JSON.stringify([onBoard, stops().length, tr.waitingUntil, rows.map(function (r) { return [r.a.badge, r.a.headsign, r.a.stop, r.label]; })]);
+        if (tr.order === "soonest") rows.sort(function (x, y) { return (x.s ? x.s.n.in : 1e9) - (y.s ? y.s.n.in : 1e9) || x.i - y.i; });
+        var key = JSON.stringify([onBoard, follow().length, tr.waitingUntil, rows.map(function (x) { return [x.r.badge, x.r.to, x.r.stop, x.r.star, x.s && [x.s.label, x.s.n.headsign, x.s.n.live]]; })]);
         if (key === trNowKey) return;
         trNowKey = key;
         box.textContent = "";
-        var note = !stops().length ? "Add a stop to see its next arrivals."
-          : !onBoard ? "Arrivals are read only while the board shows them. Choose Transit on the Board tab to see them here and on the board."
-          : tr.waitingUntil ? "The MBTA asked us to wait a moment. Arrivals come back shortly."
-          : !rows.length ? "Nothing is coming right now. The board shows its idle screen until something is."
+        var note = !follow().length ? "Follow a direction to see its next departure."
+          : !onBoard ? "Departures are read only while the board shows them. Choose Transit on the Board tab to see them here and on the board."
+          : tr.waitingUntil ? "The MBTA asked us to wait a moment. Departures come back shortly."
           : "";
         if (note) { box.appendChild(el("div", "cell", note)); return; }
         var ul = el("ul", "tr-arrivals");
-        rows.forEach(function (r) {
-          var li = el("li");
-          li.appendChild(badgeEl(r.a));
-          var where = el("span", "where", r.a.headsign);
-          where.appendChild(el("span", null, r.a.stop));
+        rows.forEach(function (x) {
+          var li = el("li", x.s ? null : "none");
+          li.appendChild(badgeEl(x.r));
+          var where = el("span", "where", (x.r.star ? "★ " : "") + (x.s ? x.s.n.headsign : x.r.to));
+          where.appendChild(el("span", null, x.r.stop));
           li.appendChild(where);
-          var when = el("span", "when" + (SPOKEN[r.label] ? " soon" : ""), r.label.replace("MIN", "min"));
-          if (SPOKEN[r.label]) when.setAttribute("aria-label", SPOKEN[r.label]);
+          var when;
+          if (!x.s) when = el("span", "when", "Nothing in the next 3 hours");
+          else {
+            when = el("span", "when" + (SPOKEN[x.s.label] ? " soon" : x.s.n.live ? "" : " sched"));
+            if (x.s.n.live) when.insertAdjacentHTML("beforeend", LIVE_SVG);
+            when.appendChild(document.createTextNode(x.s.label.replace("MIN", "min")));
+            when.setAttribute("aria-label", (SPOKEN[x.s.label] || x.s.label.replace("MIN", "minutes")) + (x.s.n.live ? ", live" : ", scheduled"));
+          }
           li.appendChild(when);
           ul.appendChild(li);
         });
@@ -1654,7 +1758,7 @@
         ul.textContent = "";
         if (!places.length) { $("tr-error").textContent = emptyText; ul.hidden = true; return; }
         var have = {};
-        stops().forEach(function (s) { have[s.id] = true; });
+        follow().forEach(function (f) { have[f.stop] = true; });
         places.forEach(function (p) {
           var li = el("li");
           var b = el("button", "pick");
@@ -1665,13 +1769,12 @@
           if (p.distance != null) facts.push(p.distance < 1000 ? p.distance + " m away" : (p.distance / 1000).toFixed(1) + " km away");
           if (have[p.id]) facts.push("already added");
           b.appendChild(el("span", null, facts.join(" · ")));
-          b.disabled = Boolean(have[p.id]);
-          b.addEventListener("click", function () { openStop({ id: p.id, name: p.name, detail: p.detail }, b, -1); });
+          b.addEventListener("click", function () { openStop({ id: p.id, name: p.name, detail: p.detail }, b); });
           li.appendChild(b);
           ul.appendChild(li);
         });
         ul.hidden = false;
-        var first = ul.querySelector("button:not(:disabled)");
+        var first = ul.querySelector("button");
         if (first) first.focus();
       }
 
@@ -1703,76 +1806,63 @@
         trBusy(btn, true, ["Search", "Searching..."]);
         getJson("/api/mbta/find?q=" + encodeURIComponent(q)).then(function (r) {
           trBusy(btn, false, ["Search"]);
-          showPlaces(r.places || [], /^\d+$/.test(q) ? "No stop with number " + q + "." : "No subway station matches. For a bus stop, type the number on its sign.");
+          showPlaces(r.places || [], /^\d+$/.test(q) ? "No stop with number " + q + "." : "No station matches. For a bus stop, type the number on its sign.");
         }).catch(function (err) {
           trBusy(btn, false, ["Search"]);
           $("tr-error").textContent = err.message;
         });
       });
 
-      /* The stop card: which lines and which direction. index -1: adding a new stop. */
-      function openStop(place, opener, index) {
-        var saved = index >= 0 ? stops()[index] : null;
-        trEditing = { place: place, opener: opener, index: index, lines: null };
+      /* The stop card: one switch per direction that serves the stop. */
+      function openStop(place, opener) {
+        var mine = follow().filter(function (f) { return f.stop === place.id; });
+        trEditing = { place: place, opener: opener, dirs: null };
         $("tr-card-name").textContent = place.name;
-        $("tr-card-facts").textContent = "Loading its lines...";
+        $("tr-card-facts").textContent = "Loading its directions...";
         $("tr-card-error").textContent = "";
-        $("tr-card-remove").hidden = index < 0;
-        $("tr-card-save").textContent = index < 0 ? "Add stop" : "Save";
+        $("tr-card-remove").hidden = !mine.length;
+        $("tr-card-save").textContent = mine.length ? "Save" : "Add stop";
         $("tr-card-save").disabled = true;
-        var lines = $("tr-lines"), dirs = $("tr-dirs");
+        var lines = $("tr-lines");
         while (lines.children.length > 1) lines.removeChild(lines.lastChild);
-        while (dirs.children.length > 1) dirs.removeChild(dirs.lastChild);
         $("tr-card").showModal();
         $("tr-card-name").focus();
         getJson("/api/mbta/stop?id=" + encodeURIComponent(place.id)).then(function (stop) {
           if (!trEditing || trEditing.place !== place) return;
-          trEditing.lines = stop.routes;
-          $("tr-card-facts").textContent = (place.detail ? place.detail + " · " : "") + stop.routes.length + (stop.routes.length === 1 ? " line stops here" : " lines stop here");
-          stop.routes.forEach(function (r) {
+          trEditing.dirs = stop.directions || [];
+          var on = {};
+          mine.forEach(function (f) { on[f.route + "|" + f.dir] = true; });
+          trEditing.dirs.forEach(function (d) {
             var lab = el("label");
             var box = document.createElement("input");
             box.type = "checkbox";
-            box.value = r.id;
-            box.checked = !saved || !saved.routes || saved.routes.indexOf(r.id) !== -1;
-            box.addEventListener("change", fillDirections);
+            box.value = d.route + "|" + d.dir;
+            box.checked = Boolean(on[box.value]);
+            box.addEventListener("change", limitDirections);
             lab.appendChild(box);
-            lab.appendChild(badgeEl(r));
-            lab.appendChild(document.createTextNode(r.name));
+            lab.appendChild(badgeEl(d));
+            lab.appendChild(document.createTextNode(d.name + " toward " + d.to));
             lines.appendChild(lab);
           });
-          fillDirections(saved && saved.directions ? saved.directions[0] : null);
-          $("tr-card-save").disabled = !stop.routes.length;
-          if (!stop.routes.length) $("tr-card-facts").textContent = "No subway, light rail or bus lines stop here.";
+          limitDirections();
+          $("tr-card-save").disabled = !trEditing.dirs.length;
+          if (!trEditing.dirs.length) $("tr-card-facts").textContent = "No subway, commuter rail or bus lines stop here.";
         }).catch(function (err) {
           $("tr-card-facts").textContent = "";
           $("tr-card-error").textContent = err.message;
         });
       }
 
-      /* Direction choices, named by where the chosen lines go. */
-      function fillDirections(keep) {
-        var dirs = $("tr-dirs"), was = dirs.querySelector("input:checked");
-        if (typeof keep !== "number") keep = was ? (was.value === "both" ? null : Number(was.value)) : null;
-        while (dirs.children.length > 1) dirs.removeChild(dirs.lastChild);
-        var chosen = (trEditing.lines || []).filter(function (r) { return $("tr-lines").querySelector('input[value="' + r.id + '"]').checked; });
-        var to = [0, 1].map(function (d) {
-          var names = [];
-          chosen.forEach(function (r) { if (names.indexOf(r.directions[d]) === -1) names.push(r.directions[d]); });
-          return names.join(" / ");
-        });
-        [["both", "Both directions"], ["0", "Toward " + to[0]], ["1", "Toward " + to[1]]].forEach(function (o) {
-          var lab = el("label");
-          var r = document.createElement("input");
-          r.type = "radio";
-          r.name = "tr-dir";
-          r.value = o[0];
-          r.checked = o[0] === (keep == null ? "both" : String(keep));
-          lab.appendChild(r);
-          lab.appendChild(document.createTextNode(o[1]));
-          dirs.appendChild(lab);
-        });
-        dirs.hidden = !chosen.length;
+      /* At most MAX_FOLLOW directions in all: when full, the unchecked switches are disabled. */
+      function limitDirections() {
+        if (!trEditing || !trEditing.dirs) return;
+        var others = follow().filter(function (f) { return f.stop !== trEditing.place.id; }).length;
+        var boxes = $("tr-lines").querySelectorAll("input"), checked = 0;
+        boxes.forEach(function (b) { if (b.checked) checked++; });
+        var full = others + checked >= MAX_FOLLOW;
+        boxes.forEach(function (b) { b.disabled = full && !b.checked; });
+        $("tr-card-facts").textContent = (trEditing.place.detail ? trEditing.place.detail + " · " : "") +
+          (full ? "You follow " + MAX_FOLLOW + " directions, the most. Turn one off to pick another." : "Following " + (others + checked) + " of " + MAX_FOLLOW + " directions in all.");
       }
 
       function closeStop(focusOn) {
@@ -1788,34 +1878,34 @@
 
       $("tr-card-form").addEventListener("submit", function (e) {
         e.preventDefault();
-        if (!trEditing || !trEditing.lines) return;
-        var picked = [];
-        $("tr-lines").querySelectorAll("input:checked").forEach(function (b) { picked.push(b.value); });
-        if (!picked.length) { $("tr-card-error").textContent = "Pick at least one line."; return; }
-        var dir = ($("tr-dirs").querySelector("input:checked") || {}).value || "both";
-        var stop = { id: trEditing.place.id, name: trEditing.place.name };
-        if (picked.length < trEditing.lines.length) stop.routes = picked;
-        if (dir !== "both") stop.directions = [Number(dir)];
-        var list = stops().slice();
-        if (trEditing.index >= 0) list[trEditing.index] = stop; else list.push(stop);
-        var adding = trEditing.index < 0;
-        closeStop();
-        save({ transit: { stops: list } }).then(function () {
-          if (adding) {
-            $("tr-results").hidden = true;
-            $("tr-q").value = "";
+        if (!trEditing || !trEditing.dirs) return;
+        var place = trEditing.place, picked = {};
+        $("tr-lines").querySelectorAll("input:checked").forEach(function (b) { picked[b.value] = true; });
+        /* His order is kept: directions turned off leave the list, new ones join at the end. */
+        var list = follow().filter(function (f) { return f.stop !== place.id || picked[f.route + "|" + f.dir]; });
+        var have = {};
+        list.forEach(function (f) { have[keyOf(f)] = true; });
+        trEditing.dirs.forEach(function (d) {
+          var k = place.id + "|" + d.route + "|" + d.dir;
+          if (picked[d.route + "|" + d.dir] && !have[k]) {
+            list.push({ stop: place.id, stopName: place.name, route: d.route, dir: d.dir, star: false, badge: d.badge,
+              color: d.color, textColor: d.textColor, to: d.to, bus: d.bus });
           }
-          var again = document.querySelector('button[data-id="stop-' + stop.id + '"]');
-          if (again) again.focus();
+        });
+        closeStop();
+        save({ transit: { follow: list } }).then(function () {
+          $("tr-results").hidden = true;
+          $("tr-q").value = "";
+          var again = document.querySelector('button[data-id="stop-' + place.id + '"]') || $("tr-follow-title");
+          again.focus();
         });
       });
 
       $("tr-card-remove").addEventListener("click", function () {
-        if (!trEditing || trEditing.index < 0) return;
-        var list = stops().slice();
-        list.splice(trEditing.index, 1);
+        if (!trEditing) return;
+        var id = trEditing.place.id;
         closeStop($("tr-stops-title"));
-        save({ transit: { stops: list } });
+        save({ transit: { follow: follow().filter(function (f) { return f.stop !== id; }) } });
       });
 
       /* ---------- Spotify ---------- */

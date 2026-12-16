@@ -194,26 +194,45 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   /* MBTA next arrivals (layout A): labels at every edge, rows, names cut to fit, odd data. */
   const RED = { badge: "RED", color: [218, 41, 28], textColor: [255, 255, 255] }, OR = { badge: "OR", color: [237, 139, 0], textColor: [255, 255, 255] };
   const BUS = { badge: "39", color: [255, 199, 44], textColor: [0, 0, 0], bus: true }, GLB = { badge: "GLB", color: [0, 132, 61], textColor: [255, 255, 255] };
-  const arr = (kind, sIn, sOut, headsign, extra) => ({ ...kind, bus: Boolean(kind.bus), boarding: false, in: sIn, out: sOut, headsign, ...extra });
-  const busy = { arrivals: [
-    arr(RED, 14, 54, "Ashmont"), arr(OR, 40, 80, "Oak Grove", { boarding: true }), arr(BUS, 89, 89, "Forest Hills via Huntington Ave"),
-    arr(RED, 129, 169, "Alewife"), arr(GLB, 150, 180, "Boston College"), arr(OR, 189, 229, "Forest Hills"),
-    arr(RED, 374, 414, "Ashmont"), arr(BUS, 700, 700, "Back Bay Station")] };
-  const odd = { arrivals: [
-    arr({ badge: "SL1", color: [124, 135, 142], textColor: [255, 255, 255], bus: true }, 25, 25, "Logan Airport Terminals A B C E"),
-    arr({ badge: "4412", color: null, textColor: null, bus: true }, 3600 + 300, 3600 + 300, "Hour and five"),
-    arr({ badge: "", bus: false }, 7200, 7230, ""),
-    arr(RED, -40, 20, "In, not boarding"),
-    arr(RED, -40, -1, "Left already"),
-    arr(OR, 5 * 3600, 5 * 3600, "Long wait: five hours exactly")] };
+  const CR = { badge: "CR", color: [128, 39, 108], textColor: [255, 255, 255] }, B77 = { badge: "77", color: [255, 199, 44], textColor: [0, 0, 0], bus: true };
+  const nx = (sIn, sOut, headsign, live, extra) => ({ in: sIn, out: sOut, headsign, live, boarding: false, ...extra });
+  const row = (kind, star, next) => ({ ...kind, bus: Boolean(kind.bus), star, next });
+  const busyRows = [
+    row(RED, false, [nx(14, 54, "Alewife", true), nx(374, 414, "Alewife", true)]),
+    row(RED, true, [nx(40, 80, "Braintree", true, { boarding: true }), nx(300, 340, "Ashmont", true)]),
+    row(BUS, false, [nx(89, 89, "Forest Hills via Huntington Ave", true), nx(700, 700, "Forest Hills", false)]),
+    row(CR, true, [nx(2040, 2040, "Wachusett", false)]),
+    row(OR, false, [nx(189, 229, "Forest Hills", true)]),
+    row(GLB, false, [nx(150, 180, "Boston College", true)]),
+    row(B77, true, [nx(600, 600, "Harvard Station", false)]),
+    row(CR, false, [nx(2520, 2520, "North Station", true)]),
+    row(OR, false, []),
+    row(B77, false, [nx(-30, -5, "Gone already", true)])];
+  const busy = { order: "fixed", rows: busyRows };
+  const soon = { order: "soonest", rows: busyRows };
+  const few = { order: "fixed", rows: busyRows.slice(0, 4) };
+  const fewSoon = { order: "soonest", rows: busyRows.slice(0, 4) };
+  const odd = { rows: [
+    row({ badge: "SL1", color: [124, 135, 142], textColor: [255, 255, 255], bus: true }, false, [nx(25, 25, "Logan Airport Terminals A B C E", true)]),
+    row({ badge: "4412", color: null, textColor: null, bus: true }, "yes", [nx(3600 + 300, 3600 + 300, "Hour and five", true)]),
+    row({ badge: "", bus: false }, false, [nx(7200, 7230, "", false)]),
+    row(RED, false, [nx(-40, 20, "In, not boarding", true)]),
+    row(RED, false, [nx(-40, -1, "Left already", true), nx(60, 100, "The next one", false)]),
+    row(OR, false, [nx(5 * 3600, 5 * 3600, "Long wait: five hours exactly, a long name", false)]),
+    row(OR, false, null)] };
   const transitCases = [];
   const tcase = (name, t, el, clock) => { const fb = fresh(); Screens.drawTransit(fb, t, el, clock); transitCases.push({ name, t, el, clock, pixels: hex(fb) }); };
-  for (const el of [0, 9999, 14000, 14001, 24000, 54000, 54001, 59000, 60000, 89000, 120000, 400000, 1000000]) tcase("busy at " + el, busy, el, "7:42 AM");
+  for (const el of [0, 9999, 14000, 14001, 24000, 54000, 54001, 59000, 60000, 89000, 120000, 400000, 1000000]) {
+    tcase("busy at " + el, busy, el, "7:42 AM");
+    tcase("busy, soonest on top, at " + el, soon, el, "7:42 AM");
+  }
+  for (const el of [0, 60000, 500000]) { tcase("four at " + el, few, el, "8:00 AM"); tcase("four, soonest, at " + el, fewSoon, el, "8:00 AM"); }
   tcase("odd data", odd, 0, "12:05 PM");
   tcase("odd data, later", odd, 21000, "");
-  tcase("empty", { arrivals: [] }, 0, "7:42 AM");
+  tcase("odd data, soonest", { ...odd, order: "soonest" }, 0, "");
+  tcase("empty", { rows: [] }, 0, "7:42 AM");
+  tcase("old reply shape", { arrivals: [{ in: 60, out: 70, badge: "RED", headsign: "Alewife" }] }, 0, "7:42 AM");
   tcase("no transit", null, 0, "");
-  tcase("two only", { arrivals: busy.arrivals.slice(2, 4) }, 1000, "11:59 PM");
   const labels = [];
   for (const sIn of [-100, 0, 29, 30, 31, 89, 90, 91, 149, 150, 3569, 3570, 3600, 7199, 7230])
     for (const el of [0, 500, 1000, 30500]) for (const bus of [false, true]) for (const boarding of [false, true])

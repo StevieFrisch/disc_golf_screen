@@ -13,6 +13,7 @@ Being built in steps:
 6. Version 3 (done, "py-v3"): the Results layout (between rounds and after the event; the server picks it), and the Game of Life idle screen (`lib/life.py`, checked by `tests/test_life.py`).
 7. Version 4 (done, "py-v4"): the Spotify "now playing" screen in the Spotify board state (`draw_spotify` in `lib/screens.py`, checked by `tests/test_screens.py`; the board moves the progress bar itself between check-ins).
 8. Version 5 (done, "py-v5"): faster check-ins when the server asks (`display.checkinSeconds`, never under 5 s; the server asks for 5 s in the Spotify state), plus one just after a playing song should end.
+13. Version 10 (done, "py-v10"): Transit shows one row per followed direction (its next departure; starred rows first when more than 6, in his order or soonest on top), live times white with the live icon, timetable times gray.
 12. Version 9 (done, "py-v9"): the MBTA Transit screen (layout A: one list, soonest first, counting down between check-ins; only changed rows are redrawn).
 11. Version 8 (done, "py-v8"): without a cover, titles too wide for 2x go on two lines again (only the second scrolls, if still too wide), and the record sits over the right end of the bar.
 10. Version 7 (done, "py-v7"): a small turning record in the bottom right of the Spotify screen without a cover.

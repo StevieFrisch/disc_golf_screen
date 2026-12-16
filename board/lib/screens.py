@@ -960,10 +960,12 @@ def draw_spotify(fb, sp, position_ms, art=None):
     draw_spotify_record(fb, lay, position_ms)
 
 
-# ---------- MBTA next arrivals (feature 4, layout A; pixel map in js/screens.js) ----------
+# ---------- MBTA next departures (feature 4: one row per followed direction; pixel map in js/screens.js) ----------
 
-TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "time": (170, 170, 170), "soon": (255, 176, 0)}
+TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "live": (255, 255, 255), "sched": (120, 120, 120),
+           "soon": (255, 176, 0)}
 TRANSIT_ROWS = 6
+LIVE_ICON = ("..###", ".#...", "#..##", "#.#..", "#.#.#")
 
 
 def transit_label(a, elapsed_ms):
@@ -987,17 +989,32 @@ def _color(c, fallback):
 
 
 def transit_rows(transit, elapsed_ms):
-    """The rows on screen now: the first TRANSIT_ROWS arrivals that have not left, soonest first."""
-    rows = []
-    for a in (transit or {}).get("arrivals") or []:
-        if len(rows) >= TRANSIT_ROWS:
+    """The rows on screen now: each followed direction's first departure that has not left, at most
+    TRANSIT_ROWS (starred first, then the soonest), in his order or soonest on top."""
+    transit = transit or {}
+    found = []
+    for i, r in enumerate(transit.get("rows") or []):
+        for n in r.get("next") or []:
+            label = transit_label({"in": n.get("in", 0), "out": n.get("out", 0), "boarding": n.get("boarding"),
+                                   "bus": r.get("bus")}, elapsed_ms)
+            if label is None:
+                continue
+            found.append((i, r, n, label))
             break
-        label = transit_label(a, elapsed_ms)
-        if label is None:
-            continue
-        rows.append({"badge": str(a.get("badge") or "?"), "color": _color(a.get("color"), (120, 120, 120)),
-                     "textColor": _color(a.get("textColor"), (255, 255, 255)), "headsign": str(a.get("headsign") or ""),
-                     "label": label, "soon": label in ("ARR", "BRD", "NOW")})
+
+    def soonest(x):
+        return (x[2].get("in", 0), x[0])
+
+    if len(found) > TRANSIT_ROWS:
+        starred = [x for x in found if x[1].get("star") is True]
+        rest = sorted([x for x in found if x[1].get("star") is not True], key=soonest)
+        found = (starred + rest)[:TRANSIT_ROWS]
+    found.sort(key=soonest if transit.get("order") == "soonest" else (lambda x: x[0]))
+    rows = []
+    for i, r, n, label in found:
+        rows.append({"badge": str(r.get("badge") or "?"), "color": _color(r.get("color"), (120, 120, 120)),
+                     "textColor": _color(r.get("textColor"), (255, 255, 255)), "headsign": str(n.get("headsign") or ""),
+                     "label": label, "soon": label in ("ARR", "BRD", "NOW"), "live": n.get("live") is True})
     return rows
 
 
@@ -1019,8 +1036,17 @@ def draw_transit_row(fb, i, row):
     fb.fill_rect(0, y, 15, 7, row["color"])
     fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, row["textColor"])
     lw = fb.text_width(row["label"])
-    fb.draw_text(fb.fit(row["headsign"], right - lw + 1 - 4 - 18), 18, y + 1, TRANSIT["head"])
-    fb.draw_text_right(row["label"], right, y + 1, TRANSIT["soon"] if row["soon"] else TRANSIT["time"])
+    c = TRANSIT["soon"] if row["soon"] else TRANSIT["live"] if row.get("live") else TRANSIT["sched"]
+    end = right - lw + 1
+    if row.get("live"):
+        ix = right - lw - 6
+        for dy in range(5):
+            for dx in range(5):
+                if LIVE_ICON[dy][dx] == "#":
+                    fb.set_pixel(ix + dx, y + 1 + dy, c)
+        end = ix + 1
+    fb.draw_text(fb.fit(row["headsign"], end - 4 - 18), 18, y + 1, TRANSIT["head"])
+    fb.draw_text_right(row["label"], right, y + 1, c)
 
 
 def draw_transit(fb, transit, elapsed_ms, clock):

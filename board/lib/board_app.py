@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v9"
+FIRMWARE = "py-v10"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -196,8 +196,8 @@ class Board:
                 age = 0
             self.spotify = (sp["item"], now - age)
         tr = reply.get("transit")
-        # MBTA arrivals: their seconds count from the reply's time, which is now on our clock.
-        self.transit = (tr, now) if isinstance(tr, dict) and isinstance(tr.get("arrivals"), list) else None
+        # MBTA departures, one row per followed direction: their seconds count from the reply's time, which is now on our clock.
+        self.transit = (tr, now) if isinstance(tr, dict) and isinstance(tr.get("rows"), list) else None
         self.plan_next_checkin(now)
 
     def plan_next_checkin(self, now):
@@ -301,7 +301,7 @@ class Board:
             t = now if now is not None else self.transit[1]
             rows = self.transit_rows(t)
             self._transit = (rows, t - self.transit[1])
-            return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"]) for r in rows),
+            return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"], r["live"]) for r in rows),
                     self.clock_text(t), self.fb.brightness)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,

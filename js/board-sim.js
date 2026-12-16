@@ -30,29 +30,29 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v9";
+  var FIRMWARE = "web-v10";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
   var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
     album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
   var LAYOUTS_SUPPORTED = ["events", "highlights", "list", "results"];
-  /* ?transit=1 (sample data only): made-up MBTA arrivals that repeat, as in the Transit board state. */
-  var SAMPLE_LINES = [["RED", [218, 41, 28], "Ashmont", 25, 360, false], ["OR", [237, 139, 0], "Oak Grove", 70, 300, false],
-    ["39", [255, 199, 44], "Forest Hills via Huntington Ave", 100, 600, true], ["RED", [218, 41, 28], "Alewife", 140, 420, false],
-    ["OR", [237, 139, 0], "Forest Hills", 200, 330, false]];
+  /* ?transit=1 (sample data only): made-up followed directions whose departures repeat, as in the Transit board state
+     (?order=soonest for soonest on top). Each: badge, color, where it goes, offset s, every s, bus, live, star. */
+  var SAMPLE_LINES = [["RED", [218, 41, 28], "Alewife", 25, 360, false, true, true], ["RED", [218, 41, 28], "Braintree", 140, 420, false, true, false],
+    ["CR", [128, 39, 108], "Wachusett", 900, 3600, false, false, false], ["77", [255, 199, 44], "Harvard Station", 100, 600, true, true, false],
+    ["83", [255, 199, 44], "Rindge Ave", 200, 1200, true, false, false], ["OR", [237, 139, 0], "Forest Hills", 70, 300, false, true, false],
+    ["CR", [128, 39, 108], "North Station", 1500, 3600, false, true, true]];
   function sampleTransit(nowMs) {
-    var s = Math.floor(nowMs / 1000), arrivals = [];
-    SAMPLE_LINES.forEach(function (l) {
-      var next = (l[4] - ((s - l[3]) % l[4] + l[4]) % l[4]) % l[4];
+    var s = Math.floor(nowMs / 1000);
+    return { order: params.get("order") === "soonest" ? "soonest" : "fixed", rows: SAMPLE_LINES.map(function (l) {
+      var first = (l[4] - ((s - l[3]) % l[4] + l[4]) % l[4]) % l[4], next = [];
       for (var k = 0; k < 3; k++) {
-        var at = next + k * l[4];
-        arrivals.push({ in: at, out: at + (l[5] ? 0 : 40), badge: l[0], color: l[1], textColor: l[5] ? [0, 0, 0] : [255, 255, 255],
-          headsign: l[2], bus: l[5], boarding: !l[5] && at <= 30 });
+        var at = first + k * l[4];
+        next.push({ in: at, out: at + (l[5] ? 0 : 40), headsign: l[2], live: l[6], boarding: !l[5] && at <= 30 });
       }
-    });
-    arrivals.sort(function (a, b) { return a.in - b.in; });
-    return { arrivals: arrivals };
+      return { badge: l[0], color: l[1], textColor: l[5] ? [0, 0, 0] : [255, 255, 255], bus: l[5], star: l[7], next: next };
+    }) };
   }
   var CHECKIN_MS = 60000;            /* the real board checks in about once a minute */
   var SAMPLE_CHECKIN_MS = 4000;      /* sample data only: move the invented rounds faster */
@@ -128,7 +128,7 @@
       !spotifyShown() && transitRows(now).length);
   }
   function transitText(rows) {
-    return rows && rows.length ? "MBTA arrivals: " + rows.map(function (r) { return r.badge + " " + r.headsign + " " + r.label; }).join(", ") : "MBTA arrivals";
+    return rows && rows.length ? "MBTA departures: " + rows.map(function (r) { return r.badge + " " + r.headsign + " " + r.label + (r.live ? " (live)" : " (scheduled)"); }).join(", ") : "MBTA arrivals";
   }
 
   /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
@@ -206,7 +206,7 @@
       else if (mode === "sample" && params.get("spotify")) state.spotify = state.spotify || { item: SAMPLE_SONG, base: Date.now() };
       else state.spotify = null;
       if (state.spotify && mode === "sample") snap = { updatedAt: snap.updatedAt, events: [], players: [] };
-      if (reply && reply.transit && Array.isArray(reply.transit.arrivals)) state.transit = { data: reply.transit, base: Date.now() };
+      if (reply && reply.transit && Array.isArray(reply.transit.rows)) state.transit = { data: reply.transit, base: Date.now() };
       else if (mode === "sample" && params.get("transit") && !state.spotify) state.transit = { data: sampleTransit(Date.now()), base: Date.now() };
       else state.transit = null;
       if (state.transit && mode === "sample") snap = { updatedAt: snap.updatedAt, events: snap.events.filter(function (e) { return e.status === "upcoming"; }), players: [] };

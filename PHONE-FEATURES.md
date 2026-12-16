@@ -423,10 +423,32 @@ Steps:
    Harvard Avenue, bus stop 16538 found Chauncy St @ Summer St, Park Street's lines were Red and
    Green B to E with their destinations, and New York was refused as outside the MBTA area.
 
-Still open:
-- Fewer than 6 arrivals coming (one quiet bus stop): blank rows, or larger rows.
-- Whether rows show only the next arrival per line and direction, or every arrival soonest first
-  (A as sketched lists every arrival, so one busy line could fill all 6 rows).
+Changed 2026-12-16 (owner, after adding Porter and finding no way to pick its commuter rail;
+board version 10, "py-v10" / "web-v10"; live icon sketch `mbta-live-sketches.png`):
+- He follows directions, not stops: each stop's card lists every direction that serves it (from
+  its route patterns: typical ones only, so no detours, shuttles or ferries) as a switch, named
+  "Red Line toward Alewife". Commuter rail is in now (badge "CR", owner's choice), for finding
+  stations too. A bus stop lists only the directions that stop there.
+- Up to 10 followed directions (`settings.transit.follow`, in his order); up to 6 starred.
+  Older settings (stops) start empty: he picks again.
+- The board shows one row per followed direction with its next departure (the headsign of that
+  trip, so "Braintree" or "Ashmont"). More than 6 with something coming: starred ones first, then
+  the soonest of the rest (owner's choice). Then the rows go in his order or soonest on top, a
+  choice on the phone ("Row order on the board", `settings.transit.order`, default his order;
+  the owner first chose his order, then asked for both).
+- Live or scheduled: a direction with any live prediction shows predictions only (white time, live
+  icon to the left of the time, owner's look B); one with none shows the timetable's next
+  departure (gray, no icon), for example commuter rail before it leaves its terminal. The
+  timetable for the next 3 hours is read every 10 minutes (`/schedules`, D1 `mbta_sched`;
+  Boston service day, before 3 AM counts as the day before).
+- Phone: Following list (star, move up, move down), row order switch, Your stops with Change,
+  Next departures for every followed direction ("Nothing in the next 3 hours" when empty).
+- Rows with nothing coming are left out; the rest move up (no blank rows in between).
+- Checked against the real MBTA at Porter (10:17 AM): Red both ways live, Fitchburg to North
+  Station live, to Wachusett from the timetable (23 min); the 77, 83 and 96 stop on Mass Ave
+  offered one direction each. Phone checked at 375 px: card switches, star, arrows with focus
+  kept, the limit of 10 (other switches locked, stars capped at 6), both row orders.
+  `test_mbta.mjs` 28 rules; `test_screens.py` 2,702 screens; `test_loop.py` 1 new rule.
 
 ## Later (not started)
 

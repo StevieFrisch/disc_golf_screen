@@ -804,21 +804,27 @@ var Screens = (function () {
   }
 
   /*
-   * MBTA next arrivals (feature 4, the owner's layout A: one list, soonest first).
-   * transit = the reply's transit: { arrivals: [{ in, out, badge, color, textColor, headsign, bus,
-   * boarding }] } with in and out in seconds after the reply's serverTime; elapsedMs = time since
-   * that reply; clock = "7:42 AM" or "". Pixel map:
+   * MBTA next departures (feature 4). One row per direction he follows, with its next departure.
+   * transit = the reply's transit: { order: "fixed" | "soonest", rows: [{ badge, color, textColor,
+   * bus, star, next: [{ in, out, headsign, live, boarding }] }] } in his order, with in and out in
+   * seconds after the reply's serverTime; elapsedMs = time since that reply; clock = "7:42 AM" or "".
+   * Rows shown: those with a departure that has not left (its first such one), at most 6; with more,
+   * starred rows first, then the soonest of the rest (ties: his order). Then in his order ("fixed")
+   * or soonest on top ("soonest"). Pixel map:
    *   y 0-6    dim gray band, "NEXT ARRIVALS" at x 2, y 1; the clock right edge x 125
    *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (7 tall, the route's color, its text
    *            centered at y + 1), where it goes at x 18, and the time with its right edge at x 126
+   *   live     a real-time prediction: the time in white with the live icon (5 x 5, arcs from its
+   *            bottom right corner) 2 px left of it; a timetable time is gray with no icon
    * Time (the MBTA's display guidelines): "BRD" while a subway train boards, else "ARR" (subway) or
-   * "NOW" (bus) at 30 s or less, else whole minutes rounded half up ("4 MIN"; "1H 5M" from an
-   * hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
+   * "NOW" (bus) at 30 s or less (amber), else whole minutes rounded half up ("4 MIN"; "1H 5M" from
+   * an hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
    */
-  var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], time: [170, 170, 170], soon: [255, 176, 0] };
+  var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], live: [255, 255, 255], sched: [120, 120, 120], soon: [255, 176, 0] };
   var TRANSIT_ROWS = 6;
+  var LIVE_ICON = ["..###", ".#...", "#..##", "#.#..", "#.#.#"];
 
-  /* The time shown for one arrival, elapsedMs after the reply; null once it has left. */
+  /* The time shown for one departure, elapsedMs after the reply; null once it has left. */
   function transitLabel(a, elapsedMs) {
     var leave = a.out * 1000 - elapsedMs, come = a.in * 1000 - elapsedMs;
     if (leave < 0) return null;
@@ -829,16 +835,30 @@ var Screens = (function () {
     return Math.floor(m / 60) + "H" + (m % 60 ? " " + (m % 60) + "M" : "");
   }
 
-  /* The rows on screen now: the first TRANSIT_ROWS arrivals that have not left, soonest first. */
+  /* The rows on screen now (see the top comment). */
   function transitRows(transit, elapsedMs) {
-    var rows = [], list = (transit && transit.arrivals) || [];
-    for (var i = 0; i < list.length && rows.length < TRANSIT_ROWS; i++) {
-      var a = list[i], label = transitLabel(a, elapsedMs);
-      if (label === null) continue;
-      rows.push({ badge: String(a.badge || "?"), color: a.color || [120, 120, 120], textColor: a.textColor || [255, 255, 255],
-        headsign: String(a.headsign || ""), label: label, soon: label === "ARR" || label === "BRD" || label === "NOW" });
+    var list = (transit && transit.rows) || [], found = [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i], next = r.next || [];
+      for (var j = 0; j < next.length; j++) {
+        var n = next[j], label = transitLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: r.bus }, elapsedMs);
+        if (label === null) continue;
+        found.push({ i: i, r: r, n: n, label: label });
+        break;
+      }
     }
-    return rows;
+    var soonest = function (x, y) { return x.n.in - y.n.in || x.i - y.i; };
+    if (found.length > TRANSIT_ROWS) {
+      var starred = found.filter(function (x) { return x.r.star === true; });
+      var rest = found.filter(function (x) { return x.r.star !== true; }).sort(soonest);
+      found = starred.concat(rest).slice(0, TRANSIT_ROWS);
+    }
+    found.sort(transit && transit.order === "soonest" ? soonest : function (x, y) { return x.i - y.i; });
+    return found.map(function (x) {
+      return { badge: String(x.r.badge || "?"), color: x.r.color || [120, 120, 120], textColor: x.r.textColor || [255, 255, 255],
+        headsign: String(x.n.headsign || ""), label: x.label, soon: x.label === "ARR" || x.label === "BRD" || x.label === "NOW",
+        live: x.n.live === true };
+    });
   }
 
   function drawTransitBand(fb, clock) {
@@ -856,8 +876,15 @@ var Screens = (function () {
     fb.fillRect(0, y, 15, 7, row.color);
     fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, row.textColor);
     var lw = fb.textWidth(row.label);
-    fb.drawText(fb.fit(row.headsign, right - lw + 1 - 4 - 18), 18, y + 1, TRANSIT.head);
-    fb.drawTextRight(row.label, right, y + 1, row.soon ? TRANSIT.soon : TRANSIT.time);
+    var c = row.soon ? TRANSIT.soon : row.live ? TRANSIT.live : TRANSIT.sched;
+    var end = right - lw + 1;
+    if (row.live) {
+      var ix = right - lw - 6;
+      for (var dy = 0; dy < 5; dy++) for (var dx = 0; dx < 5; dx++) if (LIVE_ICON[dy].charAt(dx) === "#") fb.setPixel(ix + dx, y + 1 + dy, c);
+      end = ix + 1;
+    }
+    fb.drawText(fb.fit(row.headsign, end - 4 - 18), 18, y + 1, TRANSIT.head);
+    fb.drawTextRight(row.label, right, y + 1, c);
   }
 
   function drawTransit(fb, transit, elapsedMs, clock) {
