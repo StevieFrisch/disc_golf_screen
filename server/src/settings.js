@@ -15,7 +15,7 @@ export const DIM_RANGE = [5, 50];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
-import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES } from "./phases.js";
+import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
@@ -43,8 +43,43 @@ export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge
 /* Where sunrise and sunset are worked out for the sun clock: Boston (the MBTA area). */
 export const CLOCK_PLACE = { lat: 42.3601, lon: -71.0589 };
 
-/* Idle screens (Idle tab): the disc flying into a basket with the next event, or Conway's Game of Life with a clock. */
-export const IDLE_SCREENS = ["basket", "life"];
+/* Idle animations (Idle tab): Conway's Game of Life (js/life.js) and eight more with a clock in each (js/idles.js). */
+/* Idle animations he can pick. The basket screen ("basket": no live rounds, next event) is not one of them any
+   more (owner, 2026-12-16): it is the "nextup" choice between events, sent to the board as display.idle "basket". */
+export const IDLE_SCREENS = ["life", "night", "rain", "warp", "fish", "fire", "snake", "maze", "ants"];
+/* Shuffle the idle animations (owner, 2026-12-16): change every so many minutes between the ones he picks. */
+export const SHUFFLE_MINUTES = [1, 240];
+
+function mix(x) {
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0;
+  return (x ^ (x >>> 16)) >>> 0;
+}
+/* The picks in a shuffled order for one round through them all. */
+function shuffleRound(pick, round) {
+  const out = pick.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = mix((round * 31 + i) >>> 0) % (i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+/*
+ * The idle animation on screen now. Shuffle goes through all his picks in a random order, then
+ * another random order, never the same one twice in a row; the same everywhere for the same time.
+ */
+export function idleNow(settings, now) {
+  const sh = settings.idleShuffle || {};
+  const pick = (sh.pick || []).filter((id) => IDLE_SCREENS.includes(id));
+  if (!sh.on || !pick.length) return IDLE_SCREENS.includes(settings.idleScreen) ? settings.idleScreen : IDLE_SCREENS[0];
+  if (pick.length === 1) return pick[0];
+  const e = Math.floor(now / ((sh.minutes || 10) * 60000));
+  if (pick.length === 2) return pick[e % 2];
+  const n = pick.length, round = Math.floor(e / n), pos = e % n;
+  const order = shuffleRound(pick, round);
+  if (round > 0 && order[0] === shuffleRound(pick, round - 1)[n - 1]) [order[0], order[1]] = [order[1], order[0]];
+  return order[pos];
+}
 
 /* Game of Life color (Idle tab, default red): live cells in rgb, dead cells dark (js/life.js). */
 export const LIFE_COLORS = [
@@ -80,11 +115,13 @@ export function defaultSettings(roster) {
     betweenRounds: "results",
     cooldownEvent: 30,
     afterEvent: "results",
+    afterKeep: { on: true, hours: 24 },
     /* Between events (nothing live or just finished): show another board screen, or nothing. */
-    betweenEvents: { on: true, show: "idle" },
+    betweenEvents: { on: true, show: "nextup" },
     state: "golf",
     power: true,  // the switch at the top of the phone page
-    idleScreen: "basket",
+    idleScreen: "life",
+    idleShuffle: { on: false, minutes: 10, pick: IDLE_SCREENS.slice() },
     lifeColor: "red",
     clockStyle: "digits",
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
@@ -163,10 +200,17 @@ export function cleanSettings(input, current) {
   if ("cooldownEvent" in input && COOLDOWNS.includes(Number(input.cooldownEvent))) out.cooldownEvent = Number(input.cooldownEvent);
   if ("betweenRounds" in input && BETWEEN_CHOICES.includes(input.betweenRounds)) out.betweenRounds = input.betweenRounds;
   if ("afterEvent" in input && AFTER_CHOICES.includes(input.afterEvent)) out.afterEvent = input.afterEvent;
+  const ak = out.afterKeep && typeof out.afterKeep === "object" ? out.afterKeep : { on: true, hours: 24 };
+  const ai = input.afterKeep && typeof input.afterKeep === "object" ? input.afterKeep : {};
+  out.afterKeep = { on: "on" in ai ? ai.on !== false : ak.on !== false,
+    hours: clampInt("hours" in ai ? ai.hours : ak.hours, AFTER_KEEP_HOURS[0], AFTER_KEEP_HOURS[1], 24) };
   const be = out.betweenEvents && typeof out.betweenEvents === "object" ? out.betweenEvents : {};
   const bi = input.betweenEvents && typeof input.betweenEvents === "object" ? input.betweenEvents : {};
   out.betweenEvents = { on: "on" in bi ? bi.on !== false : be.on !== false,
-    show: BETWEEN_EVENT_CHOICES.includes(bi.show) ? bi.show : BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "idle" };
+    show: BETWEEN_EVENT_CHOICES.includes(bi.show) ? bi.show : BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "nextup" };
+  /* Settings from before the basket screen left the idle animations: whoever showed it between events keeps it there. */
+  if (input.idleScreen === "basket" && out.betweenEvents.show === "idle") out.betweenEvents.show = "nextup";
+  if (!IDLE_SCREENS.includes(out.idleScreen)) out.idleScreen = IDLE_SCREENS[0];
   if ("demo" in input) out.demo = input.demo === true;
   if ("state" in input && BOARD_STATES.includes(input.state)) out.state = input.state;
   if ("power" in input) out.power = input.power !== false;
@@ -174,6 +218,14 @@ export function cleanSettings(input, current) {
   if (input.state === "off" || out.state === "off") { out.power = false; out.state = BOARD_STATES.includes(base.state) ? base.state : "golf"; }
   if (out.power !== false) out.power = true;
   if ("idleScreen" in input && IDLE_SCREENS.includes(input.idleScreen)) out.idleScreen = input.idleScreen;
+  const sh = out.idleShuffle && typeof out.idleShuffle === "object" ? out.idleShuffle : {};
+  const si = input.idleShuffle && typeof input.idleShuffle === "object" ? input.idleShuffle : {};
+  const pickIn = Array.isArray(si.pick) ? si.pick : Array.isArray(sh.pick) ? sh.pick : IDLE_SCREENS;
+  out.idleShuffle = {
+    on: "on" in si ? si.on === true : sh.on === true,
+    minutes: clampInt("minutes" in si ? si.minutes : sh.minutes, SHUFFLE_MINUTES[0], SHUFFLE_MINUTES[1], 10),
+    pick: IDLE_SCREENS.filter((id) => pickIn.includes(id))   // in the page's order, each once
+  };
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
   if ("clockStyle" in input && CLOCK_STYLES.includes(input.clockStyle)) out.clockStyle = input.clockStyle;
   if (!CLOCK_STYLES.includes(out.clockStyle)) out.clockStyle = "digits";
@@ -268,7 +320,9 @@ export function clockFor(settings, now, offset) {
  */
 export function displayFor(settings, now, shows) {
   const quiet = isQuietNow(settings, now);
-  const state = shows || settings.state || "golf";
+  /* The next-up screen is the board's idle state drawn with its basket screen. */
+  const nextUp = shows === "nextup";
+  const state = nextUp ? "idle" : shows || settings.state || "golf";
   let brightness = settings.brightness;
   if (quiet && settings.quiet.mode === "dim") brightness = Math.min(brightness, settings.quiet.dim || DIM_BRIGHTNESS);
   const offset = utcOffset(settings.timeZone, now);
@@ -280,7 +334,7 @@ export function displayFor(settings, now, shows) {
     brightness: brightness / 100,
     pageSeconds: settings.pageSeconds,
     layout: settings.layout,
-    idle: settings.idleScreen || "basket",
+    idle: nextUp ? "basket" : idleNow(settings, now.getTime()),
     lifeColor: (LIFE_COLORS.find((c) => c.id === settings.lifeColor) || LIFE_COLORS[0]).rgb,
     /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
     utcOffset: offset,

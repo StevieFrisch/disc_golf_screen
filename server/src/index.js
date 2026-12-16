@@ -40,23 +40,23 @@ import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
 import * as mbta from "./mbta.js";
 import { getValue, putValue } from "./store.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
 import displayJs from "../../js/display.js";
 import screensJs from "../../js/screens.js";
 import lifeJs from "../../js/life.js";
+import idlesJs from "../../js/idles.js";
 import mirrorJs from "../../js/board-mirror.js";
 import thumbsJs from "../../js/thumbs.js";
-import dotoFont from "./fonts/doto-latin.woff2";
 import mirrorHtml from "./mirror.html";
 import spotifySetupHtml from "./spotify-setup.html";
 import * as releases from "./releases.js";
-import { notePhase, boardView, golfShows, COOLDOWNS, BETWEEN_CHOICES, BETWEEN_EVENT_CHOICES } from "./phases.js";
+import { notePhase, boardView, golfShows, COOLDOWNS, BETWEEN_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 
 /* Served to the phone page at /s/<token>/js/<name> for the live mirror. */
-const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "mirror.js": mirrorJs, "thumbs.js": thumbsJs };
+const MIRROR_JS = { "font.js": fontJs, "display.js": displayJs, "screens.js": screensJs, "life.js": lifeJs, "idles.js": idlesJs, "mirror.js": mirrorJs, "thumbs.js": thumbsJs };
 
 const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" };
 const PAGE_HEADERS = {
@@ -470,8 +470,8 @@ async function settingsPayload(env) {
     /* Spotify can be chosen once the server has the Spotify app's ID and secret (spotifyReady). */
     spotifyReady: spotify.ready(env),
     options: { pageSeconds: PAGE_SECONDS, pageSecondsRange: PAGE_SECONDS_RANGE, dimRange: DIM_RANGE, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES,
-      betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES,
-      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
+      betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES, afterKeepHours: AFTER_KEEP_HOURS,
+      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS },
     display: reply.display
   };
 }
@@ -504,7 +504,7 @@ async function handleSettings(request, env, url, token) {
       const saved = cleanSettings(input, before);
       await putValue(env, "settings", saved);
       /* Switched to Spotify (as the state, or for between rounds or events): read what is playing now, not at the next minute. */
-      const choices = (s) => [s.state, s.betweenRounds, s.betweenEvents.on, s.betweenEvents.show, s.power].join(",");
+      const choices = (s) => [s.state, s.betweenRounds, s.betweenEvents.on, s.betweenEvents.show, s.power, s.afterKeep.on, s.afterKeep.hours, s.afterEvent].join(",");
       const changed = choices(saved) !== choices(before);
       if (changed) await pollSpotify(env, saved).catch((err) => console.warn("spotify failed:", err.message));
       /* Switched to Transit or followed other directions: read the departures now (not for a new order, star or combination). */
@@ -613,10 +613,6 @@ export default {
       }
       if (url.pathname.startsWith("/admin/")) return await handleAdmin(request, env, url);
       if (url.pathname === "/spotify/callback") return await handleSpotifyCallback(request, env, url);
-      /* The phone page's dot font (Doto, SIL Open Font License, src/fonts/Doto-OFL.txt). */
-      if (url.pathname === "/fonts/doto-latin.woff2") {
-        return new Response(dotoFont, { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } });
-      }
       if (url.pathname === "/spotify/setup") {
         if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
         return new Response(spotifySetupHtml.replace("{{CALLBACK}}", url.origin + "/spotify/callback"), { headers: PAGE_HEADERS });

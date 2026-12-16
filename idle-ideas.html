@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Idle screen ideas</title>
+  <link rel="stylesheet" href="css/sim.css">
+</head>
+<body>
+  <main class="ideas">
+    <h1>Idle screen ideas</h1>
+    <p class="lead">Ten rough sketches for new idle animations, running live on the real 128 x 64 grid. Each one is code, like the Game of Life, so it never repeats exactly and needs no stored pictures. Pick the ones you want; picked ones get finished, ported to the board and added to the phone's Idle page. <a href="design-ideas.html">Board design ideas</a> | <a href="index.html">Back to the simulator</a></p>
+    <p class="note">"Work for the board" is how much of the screen changes each step. The board redraws only what changes, and Python on the board is slow, so the busy ones would run a bit slower on the real panels than here. Any of them can carry the small clock at the bottom like the Game of Life does.</p>
+
+    <section class="concept" aria-labelledby="i1">
+      <h2 id="i1">1. Disc flight</h2>
+      <div class="bezel"><canvas data-idea="flight" role="img" aria-label="Idle idea 1: Disc flight"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A disc curves across the board into a basket; the chains shake. One throw in four misses and lands past the basket. A new throw every few seconds, a different line each time.</dd></div>
+        <div><dt>Feel</dt><dd>the disc golf one; fits with the rest of the board</dd></div>
+        <div><dt>Work for the board</dt><dd>very little: the disc, its short trail and the chains</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i2">
+      <h2 id="i2">2. Night sky</h2>
+      <div class="bezel"><canvas data-idea="night" role="img" aria-label="Idle idea 2: Night sky"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Twinkling stars, a crescent moon and a city skyline whose windows switch on and off. Now and then a shooting star.</dd></div>
+        <div><dt>Feel</dt><dd>calm, good at night with quiet hours dimming</dd></div>
+        <div><dt>Work for the board</dt><dd>little: about 70 stars a step, windows every 6 seconds</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i3">
+      <h2 id="i3">3. Digital rain</h2>
+      <div class="bezel"><canvas data-idea="rain" role="img" aria-label="Idle idea 3: Digital rain"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Amber streaks fall down the panels at different speeds, bright at the front and fading behind.</dd></div>
+        <div><dt>Feel</dt><dd>busy, eye-catching from across a room</dd></div>
+        <div><dt>Work for the board</dt><dd>medium: about 500 pixels a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i4">
+      <h2 id="i4">4. Warp</h2>
+      <div class="bezel"><canvas data-idea="warp" role="img" aria-label="Idle idea 4: Warp"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Stars stream out from the middle of the board, like flying through space.</dd></div>
+        <div><dt>Feel</dt><dd>motion that reads well on a wide board</dd></div>
+        <div><dt>Work for the board</dt><dd>medium: 90 short lines a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i5">
+      <h2 id="i5">5. Aquarium</h2>
+      <div class="bezel"><canvas data-idea="fish" role="img" aria-label="Idle idea 5: Aquarium"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Four fish swim back and forth, bubbles rise, weed sways over sand.</dd></div>
+        <div><dt>Feel</dt><dd>friendly, colorful</dd></div>
+        <div><dt>Work for the board</dt><dd>little to medium</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i6">
+      <h2 id="i6">6. Campfire</h2>
+      <div class="bezel"><canvas data-idea="fire" role="img" aria-label="Idle idea 6: Campfire"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A flickering fire over two crossed logs.</dd></div>
+        <div><dt>Feel</dt><dd>cozy; the warmest-looking one</dd></div>
+        <div><dt>Work for the board</dt><dd>heavy: every pixel of the fire changes each step, so on the board it would run slower, or the fire gets smaller</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i7">
+      <h2 id="i7">7. Snake on autopilot</h2>
+      <div class="bezel"><canvas data-idea="snake" role="img" aria-label="Idle idea 7: Snake on autopilot"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A snake steers itself to the food and grows; when it boxes itself in it flashes red and starts over.</dd></div>
+        <div><dt>Feel</dt><dd>something to watch for a while</dd></div>
+        <div><dt>Work for the board</dt><dd>very little: two squares a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i8">
+      <h2 id="i8">8. Maze</h2>
+      <div class="bezel"><canvas data-idea="maze" role="img" aria-label="Idle idea 8: Maze"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A maze carves itself one corridor at a time, then the way through is drawn in amber. Then a new maze.</dd></div>
+        <div><dt>Feel</dt><dd>slow and satisfying</dd></div>
+        <div><dt>Work for the board</dt><dd>very little</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i9">
+      <h2 id="i9">9. Ants</h2>
+      <div class="bezel"><canvas data-idea="ants" role="img" aria-label="Idle idea 9: Ants"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Three of Langton's ants, each turning by a simple rule and leaving its own color. Chaos at first, then they build long straight roads.</dd></div>
+        <div><dt>Feel</dt><dd>a cousin of the Game of Life</dd></div>
+        <div><dt>Work for the board</dt><dd>very little</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="i10">
+      <h2 id="i10">10. Pendulum wave</h2>
+      <div class="bezel"><canvas data-idea="pendulum" role="img" aria-label="Idle idea 10: Pendulum wave"></canvas></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Fifteen swings of slightly different lengths. They drift into snakes and patterns and come back in a line every 40 seconds.</dd></div>
+        <div><dt>Feel</dt><dd>hypnotic, very smooth</dd></div>
+        <div><dt>Work for the board</dt><dd>little: 15 squares a step</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/idle-ideas.js"></script>
+</body>
+</html>

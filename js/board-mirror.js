@@ -63,6 +63,34 @@ var BoardMirror = (function () {
       return life;
     }
 
+    /*
+     * Another idle animation (js/idles.js), rebuilt the same way from the "anim:<name>:<seed>:<tick>"
+     * the board reported, moved on by one tick per Idles.TICK_MS; without a recent report for this
+     * animation the mirror runs its own, with a new seed every 10 minutes of server time.
+     */
+    var anim = null, animKey = null, animTicks = 0;
+    function animNow(name, serverNow) {
+      var st = view.status, seed, target;
+      var m = st && st.page ? /^anim:([a-z]+):(\d+):(\d+)$/.exec(st.page) : null;
+      var since = m && m[1] === name && st.lastSeen && st.pageAge != null ? serverNow - (Date.parse(st.lastSeen) - st.pageAge) : -1;
+      if (since >= 0 && since < 15 * 60000) {
+        seed = Number(m[2]);
+        target = Number(m[3]) + Math.floor(since / Idles.TICK_MS);
+      } else {
+        var slot = Math.floor(serverNow / 600000);
+        seed = (slot % 4294967295) + 1;
+        target = Math.floor((serverNow - slot * 600000) / Idles.TICK_MS);
+      }
+      var key = name + ":" + seed;
+      if (!anim || animKey !== key || animTicks > target + 50) {
+        anim = Idles.make(name, seed);
+        animKey = key;
+        animTicks = 0;
+      }
+      if (target > animTicks) { anim.advance(target - animTicks); animTicks = target; }
+      return anim;
+    }
+
     /* The album cover the song names, downloaded once per album (like the board); none while it loads. */
     var cover = null, coverBusy = null, coverFailed = null;
     function coverFor(sp) {
@@ -126,7 +154,7 @@ var BoardMirror = (function () {
       if (!view) return;
       frame++;
       fb.clear();
-      var d = view.display, at = null, screen, shownLife = null;
+      var d = view.display, at = null, screen, shownLife = null, shownAnim = null;
       fb.brightness = d.brightness;
       if (!d.on) screen = "off";
       else {
@@ -156,6 +184,10 @@ var BoardMirror = (function () {
             var serverNow = Date.now() + clockOffset;
             shownLife = lifeNow(serverNow);
             Life.draw(fb, shownLife, Life.clockText(serverNow, d.utcOffset), d.lifeColor);
+          } else if (typeof Idles !== "undefined" && Idles.NAMES.indexOf(d.idle) !== -1 && typeof Life !== "undefined") {
+            var serverNow2 = Date.now() + clockOffset;
+            shownAnim = animNow(d.idle, serverNow2);
+            Idles.draw(fb, shownAnim, Life.clockText(serverNow2, d.utcOffset));
           } else {
             Screens.drawIdle(fb, view.snapshot, frame);
           }
@@ -172,6 +204,7 @@ var BoardMirror = (function () {
           spotify: screen === "spotify" ? view.spotify.item : null,
           transit: screen === "transit" ? Screens.transitRows(view.transit, Date.now() + clockOffset - Date.parse(view.serverTime)) : null,
           life: shownLife ? { seed: shownLife.seed, tick: shownLife.tick, gen: shownLife.gen, fading: shownLife.fade >= 0 } : null,
+          anim: shownAnim ? { name: d.idle, seed: shownAnim.seed, tick: shownAnim.tick } : null,
           index: at ? at.index : -1, page: at ? pages[at.index] : null,
           nextInMs: at ? at.nextInMs : null, following: at ? at.following : false
         });

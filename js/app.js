@@ -152,12 +152,29 @@
     if (now - state.lifeAt >= 2000) state.lifeAt = now;
   }
 
+  /* Another idle animation (js/idles.js), the same way. */
+  function stepAnim(now) {
+    var name = idleScreen();
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || Idles.NAMES.indexOf(name) === -1) {
+      state.anim = null;
+      return;
+    }
+    if (!state.anim || state.animName !== name) { state.anim = Idles.make(name, now); state.animName = name; state.animAt = now; return; }
+    for (var done = 0; now - state.animAt >= Idles.TICK_MS && done < 3; done++) {
+      state.anim.step();
+      state.animAt += Idles.TICK_MS;
+    }
+    if (now - state.animAt >= 2000) state.animAt = now;
+  }
+
   function render() {
     stepLife(Date.now());
+    stepAnim(Date.now());
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: leave the board dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
     else if (state.life) Life.draw(fb, state.life, Life.clockText(Date.now(), -new Date().getTimezoneOffset()), state.display && state.display.lifeColor);
+    else if (state.anim) Idles.draw(fb, state.anim, Life.clockText(Date.now(), -new Date().getTimezoneOffset()));
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     led.draw(Boolean(state.life));

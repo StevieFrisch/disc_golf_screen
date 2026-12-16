@@ -21,7 +21,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?layout=events|highlights|list|results, ?idle=basket|life, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner
+ * ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner
  * (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
@@ -31,7 +31,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v13";
+  var FIRMWARE = "web-v14";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
@@ -82,7 +82,7 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
+      life: null, lifeAt: 0, anim: null, animName: null, animAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
     fb.brightness = 1;
   }
 
@@ -102,6 +102,7 @@
     if (spotifyShown()) return { page: "spotify", age: Date.now() - state.spotify.base };
     if (transitShown(Date.now())) return { page: "transit", age: Date.now() - state.transit.base };
     if (state.life) return { page: "life:" + state.life.seed + ":" + state.life.tick, age: Date.now() - state.lifeAt };
+    if (state.anim) return { page: "anim:" + state.animName + ":" + state.anim.seed + ":" + state.anim.tick, age: Date.now() - state.animAt };
     return null;
   }
 
@@ -121,7 +122,7 @@
   /* Idle screen: what the phone picked (sample data: ?idle=). */
   function idleScreen() {
     var asked = state.display ? state.display.idle : mode === "sample" ? params.get("idle") : null;
-    return asked === "life" ? "life" : "basket";
+    return asked === "life" || Idles.NAMES.indexOf(asked) !== -1 ? asked : "basket";
   }
 
   /* Spotify state: the song, with the board time at which its position was progressMs (like the board). */
@@ -161,6 +162,21 @@
   }
 
   /* The clock: the server's time moved on (sample data: this computer's time and zone). */
+  /* Another idle animation (js/idles.js): one tick per Idles.TICK_MS while it is on screen (like the board). */
+  function stepAnim(now) {
+    var name = idleScreen();
+    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || spotifyShown() || transitShown(now) || Idles.NAMES.indexOf(name) === -1) {
+      state.anim = null;
+      return;
+    }
+    if (!state.anim || state.animName !== name) { state.anim = Idles.make(name, now); state.animName = name; state.animAt = now; return; }
+    for (var done = 0; now - state.animAt >= Idles.TICK_MS && done < 3; done++) {
+      state.anim.step();
+      state.animAt += Idles.TICK_MS;
+    }
+    if (now - state.animAt >= 2000) state.animAt = now;
+  }
+
   function lifeClock(now) {
     if (state.timeBase) return Life.clockText(state.timeBase[0] + now - state.timeBase[1], state.display ? state.display.utcOffset : 0);
     return mode === "sample" ? Life.clockText(now, -new Date().getTimezoneOffset()) : "";
@@ -280,6 +296,7 @@
       state.pageStarted = now - state.pageStarted >= 2 * pageMs() ? now : state.pageStarted + pageMs();
     }
     stepLife(now);
+    stepAnim(now);
     fb.clear();
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
@@ -292,6 +309,7 @@
       Screens.drawTransit(fb, tr, el, lifeClock(now), state.oneMem);
     }
     else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
+    else if (state.anim) Idles.draw(fb, state.anim, lifeClock(now));
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     toPanelColors();
@@ -402,6 +420,7 @@
       : st.screen === "spotify" ? spotifyText(py.status.reply && py.status.reply.spotify && py.status.reply.spotify.item)
       : st.screen === "transit" ? "MBTA arrivals (Transit state)"
       : st.screen === "clock" ? "the clock (Clock state)"
+      : st.screen === "anim" ? "idle animation: " + (st.anim ? st.anim[0] + ", step " + st.anim[2] : "")
       : page ? describe(page) : st.pageKey;
     fillKv("dbg-page", [
       ["Layout", st.layout],
@@ -418,7 +437,7 @@
     var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
     fillKv("dbg-board", [
       ["Software", FIRMWARE + " (browser version of the S3 code)"],
-      ["Layouts it has", "Scores, Highlights, One list, Results, idle (disc and basket, Game of Life), loading"],
+      ["Layouts it has", "Scores, Highlights, One list, Results, idle (disc and basket, Game of Life, night sky, digital rain, warp, aquarium, campfire, snake, maze, ants), loading"],
       ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
       ["Demo mode", dbg.raw && dbg.raw.demo ? "on: made-up rounds" : "off", dbg.raw && dbg.raw.demo ? "warn" : ""],
       ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],
@@ -500,6 +519,7 @@
     else if (f.screen === "clock" && f.clock) Screens.drawClock(ref, f.clock[0], f.clock[1], f.clock[2]);
     else if (f.screen === "transit" && f.transit) Screens.drawTransit(ref, f.transit[0], f.transit[1], f.transit[2], f.transit.length > 3 ? f.transit[3] : undefined);
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
+    else if (f.screen === "anim" && f.anim) Idles.draw(ref, Idles.make(f.anim[0], f.anim[1]).advance(f.anim[2]), f.anim[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {
       var pages = Screens.buildPages(snap, Screens.rowsPerPage(ref.height), py.status ? py.status.status.layout : "events");

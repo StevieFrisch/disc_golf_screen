@@ -370,13 +370,8 @@
     .swatches input:disabled + .chip { opacity: 0.18; }
     .swatches input:disabled { cursor: not-allowed; }
 
-    /* ---------- Dot Matrix look (owner's pick, 2026-12-16: direction F of the design canvas) ----------
-       Styles only: the page's controls and code are the same as before. Headings in Doto, a dot font
-       served by this server (/fonts/doto-latin.woff2, SIL Open Font License, fonts/Doto-OFL.txt). */
-    @font-face {
-      font-family: "Doto"; font-style: normal; font-weight: 100 900; font-display: swap;
-      src: url("/fonts/doto-latin.woff2") format("woff2");
-    }
+    /* ---------- Dot Matrix colors (owner's pick, 2026-12-16: direction F of the design canvas) ----------
+       Colors only: the owner kept the page's own font everywhere for readability (2026-12-16). */
     :root {
       --bg: #0a0908;
       --card: #13110e;
@@ -388,23 +383,11 @@
       --accent: #ffb547;
       --on-accent: #14110d;
       --radius: 18px;
-      --dots: "Doto", ui-monospace, monospace;
     }
-    h1 { font-family: var(--dots); font-size: 2.875rem; font-weight: 900; line-height: 1; letter-spacing: 0; color: var(--accent); text-shadow: 0 0 18px rgba(255, 181, 71, 0.35); }
-    section > h2, .section-head > h2 {
-      font-family: var(--dots); font-size: 1.875rem; font-weight: 900; letter-spacing: 0;
-      color: var(--text); margin: 0 2px 10px;
-    }
-    .section-head > h2 { margin: 0; }
-    .group-caption { font-family: var(--dots); font-size: 1.25rem; font-weight: 900; letter-spacing: 0; color: var(--muted); margin: 18px 2px 8px; }
-    .page-title { font-family: var(--dots); font-size: 2.25rem; font-weight: 900; line-height: 1.05; color: var(--text); }
+    h1 { color: var(--accent); text-shadow: 0 0 18px rgba(255, 181, 71, 0.35); }
     .back { color: var(--accent); }
-    .credit-title { font-family: var(--dots); font-size: 1.375rem; font-weight: 900; }
-    .tag-head h3 { font-family: var(--dots); font-size: 1.125rem; font-weight: 900; letter-spacing: 0; color: var(--text); }
-    .tag-head h3 span.count { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.8125rem; font-weight: 400; color: var(--muted); }
-    #brightness-value, #quiet-dim-value { font-family: var(--dots); font-weight: 900; font-size: 1.5rem; color: var(--accent); }
-    input.num { font-family: var(--dots); font-weight: 900; font-size: 1.5rem; color: var(--accent); width: 4.2em; min-height: 44px; border-radius: 12px; }
-    .card-name { font-family: var(--dots); font-weight: 900; font-size: 1.375rem; }
+    #brightness-value, #quiet-dim-value { color: var(--accent); }
+    input.num { color: var(--accent); }
     .banner { background: #241d10; color: #f3d98b; }
 
     /* Switches: amber when on, a dark knob. */
@@ -422,18 +405,18 @@
     .state-card:has(input:checked) .thumb { opacity: 1; }
     .state-card .card-title {
       order: 2; margin: 10px 0 0; padding: 0 56px 4px 4px; min-height: 44px; flex-wrap: wrap; align-items: center; gap: 2px 10px;
-      font-family: var(--dots); font-size: 1.5rem; font-weight: 900; line-height: 1.05;
     }
     .state-card:has(input:checked) .card-title { color: var(--accent); }
-    .state-card .card-title .on-mark { margin-left: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 0.6875rem; letter-spacing: 0.04em; }
+    .state-card .card-title .on-mark { margin-left: 0; }
     .state-card .card-why { order: 3; padding: 0 56px 0 4px; }
     .cog { right: 10px; bottom: 10px; border-radius: 50%; background: var(--raised); color: var(--text); }
     .state-card:has(input:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; }
 
     /* Thumbnails elsewhere and the choice lists with pictures. */
     canvas.thumb { border-radius: 10px; }
-    .options.thumbs label > span strong { font-family: var(--dots); font-size: 1.25rem; font-weight: 900; }
     .options input { accent-color: var(--accent); }
+    .options input[type="checkbox"] { width: 51px; height: 31px; }
+    #idle-picks { margin-top: 6px; }
     .segmented label:has(input:checked) { color: var(--on-accent); }
     dialog { background: var(--card); border: 1px solid var(--raised); }
   </style>
@@ -574,15 +557,24 @@
             <label for="cooldown-event">Transition buffer</label>
             <select id="cooldown-event" data-cooldown="cooldownEvent"></select>
           </div>
-          <div class="cell stack">
+          <div class="cell">
+            <label for="after-keep-on">Keep for</label>
+            <input type="checkbox" id="after-keep-on">
+          </div>
+          <div class="cell" id="after-keep-row">
+            <label for="after-keep-hours">Hours</label>
+            <input type="number" id="after-keep-hours" class="num" inputmode="numeric" min="1" max="72" step="1">
+          </div>
+          <div class="cell stack" id="after-event-row">
             <label for="after-event">Layout after event</label>
             <select id="after-event">
-              <option value="results">Final results, through the next day</option>
+              <option value="results">Final results</option>
               <option value="idle">Idle animation</option>
             </select>
             <canvas class="thumb" id="thumb-after" aria-hidden="true"></canvas>
           </div>
         </div>
+        <p class="foot" id="after-keep-note"></p>
         <h3 class="group-caption">Between events</h3>
         <div class="group">
           <div class="cell">
@@ -789,11 +781,43 @@
       <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="idle-page-title" tabindex="-1">Idle Animation</h2></div>
       <section aria-labelledby="idle-title">
         <h2 id="idle-title">Layout</h2>
-        <fieldset>
+        <div class="group">
+          <div class="cell">
+            <label for="idle-shuffle">Shuffle</label>
+            <input type="checkbox" id="idle-shuffle">
+          </div>
+          <div class="cell" id="idle-every-row">
+            <label for="idle-every">Change every (minutes)</label>
+            <input type="number" id="idle-every" class="num" inputmode="numeric" min="1" max="240" step="1">
+          </div>
+        </div>
+        <p class="foot" id="idle-shuffle-note"></p>
+        <fieldset id="idle-single">
           <legend class="sr-legend">Idle animation</legend>
           <div class="group options thumbs">
-            <label><input type="radio" name="idle-screen" value="basket"> <span><strong>Disc and basket</strong><canvas class="thumb" data-thumb="idle:basket" aria-hidden="true"></canvas></span></label>
             <label><input type="radio" name="idle-screen" value="life"> <span><strong>Game of Life</strong><canvas class="thumb" data-thumb="idle:life" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="night"> <span><strong>Night sky</strong><canvas class="thumb" data-thumb="idle:night" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="rain"> <span><strong>Digital rain</strong><canvas class="thumb" data-thumb="idle:rain" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="warp"> <span><strong>Warp</strong><canvas class="thumb" data-thumb="idle:warp" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="fish"> <span><strong>Aquarium</strong><canvas class="thumb" data-thumb="idle:fish" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="fire"> <span><strong>Campfire</strong><canvas class="thumb" data-thumb="idle:fire" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="snake"> <span><strong>Snake</strong><canvas class="thumb" data-thumb="idle:snake" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="maze"> <span><strong>Maze</strong><canvas class="thumb" data-thumb="idle:maze" aria-hidden="true"></canvas></span></label>
+            <label><input type="radio" name="idle-screen" value="ants"> <span><strong>Ants</strong><canvas class="thumb" data-thumb="idle:ants" aria-hidden="true"></canvas></span></label>
+          </div>
+        </fieldset>
+        <fieldset id="idle-picks">
+          <legend class="group-caption">Shuffle between</legend>
+          <div class="group options thumbs">
+            <label><input type="checkbox" name="idle-pick" value="life"> <span><strong>Game of Life</strong><canvas class="thumb" data-thumb="idle:life" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="night"> <span><strong>Night sky</strong><canvas class="thumb" data-thumb="idle:night" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="rain"> <span><strong>Digital rain</strong><canvas class="thumb" data-thumb="idle:rain" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="warp"> <span><strong>Warp</strong><canvas class="thumb" data-thumb="idle:warp" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="fish"> <span><strong>Aquarium</strong><canvas class="thumb" data-thumb="idle:fish" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="fire"> <span><strong>Campfire</strong><canvas class="thumb" data-thumb="idle:fire" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="snake"> <span><strong>Snake</strong><canvas class="thumb" data-thumb="idle:snake" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="maze"> <span><strong>Maze</strong><canvas class="thumb" data-thumb="idle:maze" aria-hidden="true"></canvas></span></label>
+            <label><input type="checkbox" name="idle-pick" value="ants"> <span><strong>Ants</strong><canvas class="thumb" data-thumb="idle:ants" aria-hidden="true"></canvas></span></label>
           </div>
         </fieldset>
         <p class="foot">Also shown when the PDGA Leaderboard has nothing live, Spotify plays nothing, or no trains are coming.</p>
@@ -896,7 +920,7 @@
         { id: "clock", name: "Clock", page: "clock" },
         { id: "idle", name: "Idle Animation", page: "idle" }
       ];
-      var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", idle: "Idle Animation", results: "Results so far, round by round" };
+      var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", idle: "Idle Animation", nextup: "No live rounds, next event", results: "Results so far, round by round" };
       var COG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
 
@@ -1012,6 +1036,12 @@
           c.setAttribute("data-drawn", kind + "@" + pitch);
         });
       }
+      var IDLE_NAMES = { life: "Game of Life", night: "Night sky", rain: "Digital rain", warp: "Warp", fish: "Aquarium", fire: "Campfire", snake: "Snake", maze: "Maze", ants: "Ants" };
+      /* The idle animation's picture: the one chosen, or with shuffle on the first one picked. */
+      function idleThumb() {
+        var s = data.settings, sh = s.idleShuffle || {}, id = sh.on && sh.pick && sh.pick.length ? sh.pick[0] : s.idleScreen || "life";
+        return id === "life" ? lifeThumb() : "idle:" + id;
+      }
       function lifeThumb() {
         var c = (data.options.lifeColors || []).filter(function (x) { return x.id === data.settings.lifeColor; })[0];
         return "idle:life" + (c ? ":" + c.rgb.join(".") : "");
@@ -1022,7 +1052,8 @@
         if (id === "golf") return "golf:" + (s.layout || "events");
         if (id === "transit") return s.transit && s.transit.one && s.transit.one.on ? "one:" + (s.transit.one.view || "strip") : "transit";
         if (id === "clock") return "clock:" + (s.clockStyle || "digits");
-        if (id === "idle") return s.idleScreen === "life" ? lifeThumb() : "idle:basket";
+        if (id === "idle") return idleThumb();
+        if (id === "nextup") return "idle:basket";
         return id;
       }
 
@@ -1127,11 +1158,17 @@
         fillStates($("between-rounds"), data.options.betweenRounds || ["results", "idle"], s.betweenRounds);
         setThumb($("thumb-between"), choiceThumb(s.betweenRounds));
         $("after-event").value = s.afterEvent;
+        var ak = s.afterKeep || { on: true, hours: 24 };
+        $("after-keep-on").checked = ak.on !== false;
+        $("after-keep-row").hidden = $("after-event-row").hidden = ak.on === false;
+        if (document.activeElement !== $("after-keep-hours")) $("after-keep-hours").value = ak.hours;
+        $("after-keep-note").textContent = ak.on === false ? "Off: after the transition buffer the board goes straight to the between events layout."
+          : "Hours from when the event finished, 1 to 72. Then the between events layout.";
         setThumb($("thumb-after"), choiceThumb(s.afterEvent));
-        var be = s.betweenEvents || { on: true, show: "idle" };
+        var be = s.betweenEvents || { on: true, show: "nextup" };
         $("between-events-on").checked = be.on !== false;
         $("between-events-row").hidden = be.on === false;
-        fillStates($("between-events"), data.options.betweenEvents || ["idle"], be.show);
+        fillStates($("between-events"), data.options.betweenEvents || ["nextup"], be.show);
         setThumb($("thumb-between-events"), choiceThumb(be.show));
       }
 
@@ -1810,9 +1847,19 @@
         $("sample-banner").hidden = data.source !== "sample";
         $("power").checked = data.settings.power !== false;
         renderStates();
-        document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) { r.checked = r.value === (data.settings.idleScreen || "basket"); });
-        $("life-color-section").hidden = (data.settings.idleScreen || "basket") !== "life";
-        setThumb(document.querySelector('#page-idle canvas[data-thumb^="idle:life"]'), lifeThumb());
+        var sh = data.settings.idleShuffle || { on: false, minutes: 10, pick: [] };
+        document.querySelectorAll('input[name="idle-screen"]').forEach(function (r) { r.checked = r.value === (data.settings.idleScreen || "life"); });
+        document.querySelectorAll('input[name="idle-pick"]').forEach(function (r) { r.checked = sh.pick.indexOf(r.value) !== -1; });
+        $("idle-shuffle").checked = sh.on;
+        $("idle-every-row").hidden = !sh.on;
+        $("idle-single").hidden = sh.on;
+        $("idle-picks").hidden = !sh.on;
+        if (document.activeElement !== $("idle-every")) $("idle-every").value = sh.minutes;
+        $("idle-shuffle-note").textContent = !sh.on ? "On: the board changes between the animations you pick, in a random order."
+          : sh.pick.length ? "Changes every " + sh.minutes + (sh.minutes === 1 ? " minute" : " minutes") + " between the " + sh.pick.length + " picked below, in a random order."
+          : "Pick at least one below. Until then the board shows " + (IDLE_NAMES[data.settings.idleScreen] || "Game of Life") + ".";
+        $("life-color-section").hidden = sh.on ? sh.pick.indexOf("life") === -1 : (data.settings.idleScreen || "life") !== "life";
+        document.querySelectorAll('#page-idle canvas[data-thumb^="idle:life"]').forEach(function (c) { setThumb(c, lifeThumb()); });
         renderLifeColors();
         renderDisplay();
         renderQuiet();
@@ -2514,6 +2561,17 @@
         save({ betweenEvents: { on: this.checked } });
       });
       $("between-events").addEventListener("change", function () { save({ betweenEvents: { show: this.value } }); });
+      $("after-keep-on").addEventListener("change", function () {
+        $("after-keep-row").hidden = $("after-event-row").hidden = !this.checked;
+        save({ afterKeep: { on: this.checked } });
+      });
+      $("after-keep-hours").addEventListener("change", function () {
+        var n = Math.round(Number(this.value)), was = (data.settings.afterKeep || {}).hours || 24;
+        if (!isFinite(n) || this.value === "") { this.value = was; return; }
+        n = Math.min(72, Math.max(1, n));
+        this.value = n;
+        if (n !== was) save({ afterKeep: { hours: n } });
+      });
       $("quiet-dim").addEventListener("input", function () {
         $("quiet-dim-value").textContent = this.value + "%";
         saveSoon({ quiet: { dim: Number(this.value) } });
@@ -2541,12 +2599,28 @@
           save({ idleScreen: this.value }).then(function () { me.focus(); });
         });
       });
+      $("idle-shuffle").addEventListener("change", function () { save({ idleShuffle: { on: this.checked } }); });
+      document.querySelectorAll('input[name="idle-pick"]').forEach(function (r) {
+        r.addEventListener("change", function () {
+          var pick = [];
+          document.querySelectorAll('input[name="idle-pick"]').forEach(function (c) { if (c.checked) pick.push(c.value); });
+          var me = this;
+          save({ idleShuffle: { pick: pick } }).then(function () { me.focus(); });
+        });
+      });
+      $("idle-every").addEventListener("change", function () {
+        var n = Math.round(Number(this.value)), was = (data.settings.idleShuffle || {}).minutes || 10;
+        if (!isFinite(n) || this.value === "") { this.value = was; return; }
+        n = Math.min(240, Math.max(1, n));
+        this.value = n;
+        if (n !== was) save({ idleShuffle: { minutes: n } });
+      });
 
       /* The full-size live mirror of the board (its own page). */
       $("mirror-link").href = BASE + "/board";
 
       /* The board's drawing code for the thumbnails (served as text like the mirror's). */
-      ["font.js", "display.js", "screens.js", "life.js", "thumbs.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "screens.js", "life.js", "idles.js", "thumbs.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var s = document.createElement("script");

@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
 
 import board_app  # noqa: E402
 import checkin  # noqa: E402
+import idles  # noqa: E402
 import life  # noqa: E402
 import pixels  # noqa: E402
 import screens  # noqa: E402
@@ -291,6 +292,44 @@ def game_of_life_matches_the_life_module():
     fb.brightness = 0.7
     ref.draw(fb, b.screen(4900)[3], None, full=True)  # default red
     assert fb.canvas.pixels == b.fb.canvas.pixels
+
+
+@test
+def idle_animations_tick_every_100_ms_and_match_the_idles_module():
+    for name in idles.NAMES:
+        b, s = make()
+        r = reply([], events=UPCOMING, idle=name, utcOffset=-300, brightness=0.6)
+        r["serverTime"] = "2026-12-15T20:41:30.000Z"
+        s.answer = (200, r)
+        run(b, 0, 100)
+        assert b.screen(0)[0] == "anim" and b.screen(0)[1] == name, b.screen(0)
+        run(b, 100, 3100)   # drawn by changes only, every tick
+        assert b.anim.tick == 30, (name, b.anim.tick)
+        ref = idles.make(name, b.anim.seed).advance(b.anim.tick)
+        fb = pixels.Framebuffer(128, 64)
+        fb.brightness = 0.6
+        ref.draw(fb, b.screen(3000)[4], full=True)
+        assert b.screen(3000)[4] == "3:41 PM", b.screen(3000)
+        assert fb.canvas.pixels == b.fb.canvas.pixels, name
+        assert b.status(3000)["anim"] == [name, b.anim.seed, 30]
+
+
+@test
+def idle_animation_reported_and_switched_by_the_server():
+    b, s = make()
+    r = reply([], events=UPCOMING, idle="fish", utcOffset=-300)
+    r["serverTime"] = "2026-12-15T20:41:30.000Z"
+    s.answer = (200, r)
+    run(b, 0, 60100)
+    page = lambda: s.requests[-1][0].split("&page=")[1].split("&")[0]  # noqa: E731
+    assert page().startswith(checkin._quote("anim:fish:")), page()
+    r2 = dict(r, display=dict(r["display"], idle="maze"))
+    s.answer = (200, r2)
+    run(b, 60100, 121000)
+    assert b.anim_name == "maze" and page().startswith(checkin._quote("anim:fish:")), (b.anim_name, page())
+    s.answer = (200, dict(r, display=dict(r["display"], idle="spinning-top")))
+    run(b, 121000, 181000)
+    assert b.anim is None and b.screen(181000)[0] == "idle"   # unknown: the basket screen
 
 
 @test
@@ -690,7 +729,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v13"
+    assert board_app.FIRMWARE == "py-v14"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))

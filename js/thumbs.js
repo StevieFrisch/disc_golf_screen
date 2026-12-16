@@ -1,12 +1,12 @@
 /*
  * Thumbnails for the phone settings page: one still picture of each board screen, drawn once by
- * the board's own code (screens.js, life.js) from fixed made-up data, so they always look like
+ * the board's own code (screens.js, life.js, idles.js) from fixed made-up data, so they always look like
  * the board. Cheap on purpose: a 128 x 64 framebuffer painted as dots, `pitch` canvas pixels each
  * (default 3; the phone passes its own pixel size so nothing shimmers), drawn only when its page
  * opens. Nothing here fetches anything.
  *
  * Thumbs.draw(canvas, kind, pitch): kinds are golf:events, golf:highlights, golf:list, golf:results,
- * idle:basket, idle:life[:r.g.b], spotify, transit, one:strip, one:platform, clock:<style>.
+ * idle:basket, idle:life[:r.g.b], idle:<one of Idles.NAMES>, spotify, transit, one:strip, one:platform, clock:<style>.
  */
 var Thumbs = (function () {
   var W = 128, H = 64;
@@ -55,6 +55,9 @@ var Thumbs = (function () {
       var layout = part[1] || "events";
       var pages = Screens.buildPages(layout === "results" ? DONE : GOLF, Screens.rowsPerPage(H), layout);
       if (pages.length) Screens.drawPage(fb, pages[0], 0, pages.length);
+    } else if (part[0] === "idle" && typeof Idles !== "undefined" && Idles.NAMES.indexOf(part[1]) !== -1) {
+      /* A moment a few seconds in, when each one has something going on. */
+      Idles.draw(fb, Idles.make(part[1], 7).advance({ snake: 400, maze: 90, ants: 300, fire: 60 }[part[1]] || 120), "3:42 PM");
     } else if (kind === "idle:basket") Screens.drawIdle(fb, { updatedAt: GOLF.updatedAt, events: [NEXT_UP], players: [] }, 8);
     else if (part[0] === "idle" && part[1] === "life" && typeof Life !== "undefined") {
       var rgb = part[2] ? part[2].split(".").map(Number) : [255, 0, 0];

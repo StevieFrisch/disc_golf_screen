@@ -7,8 +7,11 @@
  *             chosen minutes (one setting after a round, another after the event)
  *   between   an event is still going but none of his players is on the course: the round
  *             results page ("AFTER R2/4") or the idle screen
- *   after     every event is over: the final results page or the idle screen, until midnight
- *             (his time zone) the day after the event finished
+ *   after     every event is over: the final results page or the idle screen, for the hours he
+ *             chose ("Keep for", settings.afterKeep, owner 2026-12-16), counted from when the event
+ *             was first seen finished; with Keep for off this phase is skipped (straight to between
+ *             events). Settings without afterKeep keep the old rule: until midnight (his time zone)
+ *             the day after the event finished
  *   none      nothing live or just finished: the idle screen
  *
  * Live wins: while anyone plays, finished events wait. Between rounds only when nothing is
@@ -24,8 +27,12 @@ export const COOLDOWNS = [0, 5, 10, 15, 30, 60, 90, 120];
 /* Between rounds: the round results, or another board screen while nobody plays. */
 export const BETWEEN_CHOICES = ["results", "idle", "transit", "clock", "spotify"];
 export const AFTER_CHOICES = ["results", "idle"];
-/* Between events (nothing live, nothing just finished), until the next event starts: another board screen, or dark. */
-export const BETWEEN_EVENT_CHOICES = ["idle", "transit", "clock", "spotify"];
+/* "Keep for" after an event, in whole hours. Finished events are remembered at least this long. */
+export const AFTER_KEEP_HOURS = [1, 72];
+const HOUR = 60 * 60 * 1000;
+/* Between events (nothing live, nothing just finished), until the next event starts: another board screen, or dark.
+   "nextup" is the disc golf screen with no live rounds and the next event (the basket screen, owner 2026-12-16). */
+export const BETWEEN_EVENT_CHOICES = ["nextup", "idle", "transit", "clock", "spotify"];
 
 /*
  * In the Disc golf state, the board state shown in this phase: "golf" for the round layouts and
@@ -36,7 +43,7 @@ export function golfShows(settings, phase) {
   if (phase === "none") {
     const be = settings.betweenEvents || {};
     if (be.on === false) return "dark";
-    return BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "idle";
+    return BETWEEN_EVENT_CHOICES.includes(be.show) ? be.show : "nextup";
   }
   return "golf";
 }
@@ -84,12 +91,16 @@ export function notePhase(memo, snapshot, timeZone, now) {
     if (isFinished(ev, players)) {
       /* The newest copy (scores can still be corrected), dated by the first day it was seen finished. */
       const was = m.finished[ev.id];
-      m.finished[ev.id] = { day: was ? was.day : today, event: { ...ev, status: "complete" }, players: here };
+      m.finished[ev.id] = { day: was ? was.day : today, at: was ? was.at || now : now, event: { ...ev, status: "complete" }, players: here };
     } else if (ev.status === "live") {
       delete m.finished[ev.id];  // started again (demo restarts its rounds)
     }
   });
-  Object.keys(m.finished).forEach((id) => { if (today > nextDay(m.finished[id].day)) delete m.finished[id]; });
+  /* Forgotten after midnight the day after, and not before the longest Keep for. */
+  Object.keys(m.finished).forEach((id) => {
+    const f = m.finished[id];
+    if (today > nextDay(f.day) && (!f.at || now - f.at > AFTER_KEEP_HOURS[1] * HOUR)) delete m.finished[id];
+  });
   return m;
 }
 
@@ -124,15 +135,21 @@ export function boardView(snapshot, settings, memo, now, onBoard) {
   }
 
   const done = Object.values(m.finished || {})
-    .map((d) => ({ event: d.event, players: d.players.filter(keep) }))
+    .map((d) => ({ event: d.event, day: d.day, at: d.at, players: d.players.filter(keep) }))
     .filter((d) => d.players.length);
   if (done.length) {
     const donePlayers = [].concat(...done.map((d) => d.players));
     const until = (m.lastPlayingAt || 0) + (settings.cooldownEvent || 0) * MINUTE;
     /* The round layouts show live events only, so the finished ones are marked live for the cooldown. */
     if (now < until) return view("cooldown", roundLayout, done.map((d) => ({ ...d.event, status: "live" })), donePlayers, until);
-    if (settings.afterEvent === "idle") return view("after", roundLayout, [], []);
-    return view("after", "results", done.map((d) => d.event), donePlayers);
+    const ak = settings.afterKeep;
+    const kept = !ak ? done.filter((d) => dayIn(settings.timeZone, now) <= nextDay(d.day))
+      : ak.on === false ? [] : done.filter((d) => now < (d.at || 0) + ak.hours * HOUR);
+    if (kept.length) {
+      const keptUntil = ak ? Math.max(...kept.map((d) => (d.at || 0) + ak.hours * HOUR)) : null;
+      if (settings.afterEvent === "idle") return view("after", roundLayout, [], [], keptUntil);
+      return view("after", "results", kept.map((d) => d.event), [].concat(...kept.map((d) => d.players)), keptUntil);
+    }
   }
 
   return view("none", roundLayout, [], []);

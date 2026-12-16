@@ -15,16 +15,18 @@ Rules (same as board-sim.html):
   restart: on the S3 a full reset; by default (laptop, tests) scores are dropped and the
   loading screen shows until a check-in works, like board-sim.html.
 - Pages change every pageSeconds; after a check-in the page on screen stays if it still exists.
-- Screens: event pages, idle (no live rounds, animated at 10 frames a second), loading, dark.
+- Screens: event pages, idle (no live rounds, animated at 10 frames a second), the idle animations
+  (Game of Life, and idles.py: night, rain, warp, fish, fire, snake, maze, ants), loading, dark.
 
 Unlike the browser, the board only redraws when what is on screen changes, because drawing
 in Python on the S3 is slow: event pages are drawn once, the idle animation every frame.
 """
 
+import idles
 import life
 import screens
 
-FIRMWARE = "py-v13"
+FIRMWARE = "py-v14"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -86,6 +88,10 @@ class Board:
         self.one_mem = None     # one train, platform view: the train it is drawing (screens.transit_one_step)
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
+        self.anim = None        # another idle animation (idles.py), while it is on screen
+        self.anim_name = None
+        self.anim_at = None     # when its last tick was due
+        self._anim_drawn = None  # the animation last drawn (a new one is drawn in full)
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
 
     # ---------- settings from the server ----------
@@ -118,6 +124,8 @@ class Board:
             report = {"page": "transit", "age": now - self.transit[1]}
         elif self.life is not None:
             report = {"page": "life:%d:%d" % (self.life.seed, self.life.tick), "age": now - self.life_at}
+        elif self.anim is not None:
+            report = {"page": "anim:%s:%d:%d" % (self.anim_name, self.anim.seed, self.anim.tick), "age": now - self.anim_at}
         try:
             reply = self.checkin(self.rssi() if self.rssi else None, report)
         except Exception as err:  # noqa: BLE001 - every failure counts the same
@@ -259,6 +267,7 @@ class Board:
             self.do_checkin(now, clock)
         self.frame += 1
         self.step_life(now)
+        self.step_anim(now)
         if len(self.pages) > 1 and now - self.page_started >= self.page_ms():
             self.page_index = (self.page_index + 1) % len(self.pages)
             # A fixed schedule: no drift, so the phone's mirror stays in step. After a long stall, start fresh.
@@ -269,7 +278,32 @@ class Board:
         return self.draw(clock, now)
 
     def idle_screen(self):
-        return "life" if self.display and self.display.get("idle") == "life" else "basket"
+        asked = self.display.get("idle") if self.display else None
+        return asked if asked == "life" or asked in idles.NAMES else "basket"
+
+    def idle_shown(self, now):
+        """The idle screen is on screen (no pages, nothing else showing)."""
+        return (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
+                and not self.transit_shown(now))
+
+    def step_anim(self, now):
+        """Another idle animation: one tick per idles.TICK_MS while it is on screen (a few at most per frame)."""
+        name = self.idle_screen()
+        if not (name in idles.NAMES and self.idle_shown(now)):
+            self.anim = None
+            return
+        if self.anim is None or self.anim_name != name:
+            self.anim = idles.make(name, now)
+            self.anim_name = name
+            self.anim_at = now
+            return
+        done = 0
+        while now - self.anim_at >= idles.TICK_MS and done < 3:
+            self.anim.step()
+            self.anim_at += idles.TICK_MS
+            done += 1
+        if now - self.anim_at >= 2000:  # far behind (slow drawing): drop the backlog
+            self.anim_at = now
 
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
@@ -332,6 +366,8 @@ class Board:
             return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"], r["live"], r["icon"], r["label2"], r["live2"], r["soon2"]) for r in rows),
                     self.clock_text(t), self.fb.brightness)
         self.one_mem = None
+        if not self.pages and self.anim is not None:
+            return ("anim", self.anim_name, self.anim.seed, self.anim.tick, self.clock_text(now if now is not None else self.anim_at), self.fb.brightness)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -346,6 +382,16 @@ class Board:
         started = clock() if clock else None
         fb = self.fb
         kind = want[0]
+        if kind == "anim":
+            # Only the pixels that changed, unless something else was on screen or the brightness changed.
+            before = self._drawn
+            full = not (before and before[0] == "anim" and self._anim_drawn is self.anim and before[5] == want[5])
+            self.anim.draw(fb, want[4], full)
+            self._anim_drawn = self.anim
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
         if kind == "life":
             # Only the cells that changed, unless something else was on screen or the brightness changed.
             before = self._drawn
@@ -447,6 +493,7 @@ class Board:
             "screen": kind,
             "frame": self.frame,
             "life": [self.life.seed, self.life.tick, self.life.gen] if self.life is not None else None,
+            "anim": [self.anim_name, self.anim.seed, self.anim.tick] if self.anim is not None else None,
             "pageIndex": self.page_index if page else None,
             "pageCount": len(self.pages),
             "pageKey": page["key"] if page else None,

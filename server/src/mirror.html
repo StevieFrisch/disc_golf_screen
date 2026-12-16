@@ -69,7 +69,7 @@
   <script>
     (function () {
       var BASE = location.pathname.replace(/\/board\/?$/, "");
-      var CURRENT = ["py-v13", "web-v13"];
+      var CURRENT = ["py-v14", "web-v14"];
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
       var $ = function (id) { return document.getElementById(id); };
       $("settings-link").href = BASE;
@@ -156,7 +156,7 @@
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
           ["Board state", ({ golf: "PDGA Leaderboard", idle: "Idle Animation", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock" }[d.chosen || d.state] || "PDGA Leaderboard") +
-            (d.chosen && d.state !== d.chosen ? " (showing " + ({ idle: "Idle Animation", spotify: "Spotify", transit: "MBTA Tracker", clock: "Clock" }[d.state] || d.state) + " for now)" : "") + (d.power === false ? ", power off" : ""), d.power === false ? "warn" : ""],
+            (d.chosen && d.state !== d.chosen ? " (showing " + (d.state === "idle" && d.idle === "basket" ? "No live rounds" : { idle: "Idle Animation", spotify: "Spotify", transit: "MBTA Tracker", clock: "Clock" }[d.state] || d.state) + " for now)" : "") + (d.power === false ? ", power off" : ""), d.power === false ? "warn" : ""],
           ["Phase", ({ round: "On the course", cooldown: "Cooldown", between: "Between rounds", after: "After the event", none: "Nothing live", idle: "Idle state" }[d.phase] || "-") +
             (d.phaseUntil ? " until " + new Date(d.phaseUntil).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""), ""],
           ["Board", d.on ? "on" : d.state === "off" ? "off (board state)" : "off (quiet hours)", d.on ? "ok" : "warn"],
@@ -206,8 +206,9 @@ function spotifyLine(sp) {
         else if (info.screen === "transit") line = transitLine(info.transit);
         else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits") +
           (d.clock.rise != null ? " (sunrise " + Math.floor(d.clock.rise / 60) + ":" + String(d.clock.rise % 60).padStart(2, "0") + ", sunset " + Math.floor(d.clock.set / 60) + ":" + String(d.clock.set % 60).padStart(2, "0") + ")" : "");
-        else if (info.screen === "idle") line = (d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen") +
-          (info.life ? ": Game of Life, generation " + info.life.gen + (info.life.fading ? ", fading for a fresh start" : "") + " (run " + info.life.seed + ")" : "");
+        else if (info.screen === "idle") line = (d.state === "idle" && d.idle === "basket" ? "No live rounds: the next event" : d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen") +
+          (info.life ? ": Game of Life, generation " + info.life.gen + (info.life.fading ? ", fading for a fresh start" : "") + " (run " + info.life.seed + ")" : "") +
+          (info.anim ? ": " + ({ night: "Night sky", rain: "Digital rain", warp: "Warp", fish: "Aquarium", fire: "Campfire", snake: "Snake", maze: "Maze", ants: "Ants" }[info.anim.name] || info.anim.name) + ", step " + info.anim.tick + " (run " + info.anim.seed + ")" : "");
         else line = "Page " + (info.index + 1) + " of " + info.pages.length + ": " + BoardMirror.describe(info.page);
         if (line !== lastLine) {
           lastLine = line;
@@ -226,7 +227,7 @@ function spotifyLine(sp) {
         ]);
       }
 
-      ["font.js", "display.js", "screens.js", "life.js", "mirror.js"].reduce(function (p, name) {
+      ["font.js", "display.js", "screens.js", "life.js", "idles.js", "mirror.js"].reduce(function (p, name) {
         return p.then(function () {
           return new Promise(function (resolve, reject) {
             var el = document.createElement("script");

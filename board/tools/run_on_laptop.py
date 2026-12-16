@@ -143,6 +143,7 @@ def main():
                                     "screen": s["screen"], "frame": app.frame, "pageKey": s["pageKey"],
                                     "pageIndex": s["pageIndex"], "pageCount": s["pageCount"], "brightness": s["brightness"],
                                     "life": list(shown["life"]) if shown.get("life") else None,
+                                    "anim": list(shown["anim"]) if shown.get("anim") else None,
                                     "spotify": shown.get("spotify"), "transit": shown.get("transit"), "clock": shown.get("clock")})
                 elif self.path.startswith("/art"):
                     art = app.art
@@ -185,6 +186,7 @@ def main():
                     shown["seq"] += 1
                     d = app._drawn
                     shown["life"] = (d[1], d[2], d[3], list(d[5])) if d and d[0] == "life" else None  # seed, tick, clock, color
+                    shown["anim"] = (d[1], d[2], d[3], d[4]) if d and d[0] == "anim" else None  # name, seed, tick, clock
                     art = app.shown_art() if d and d[0] == "spotify" else None
                     # song, position drawn, cover id (the cover itself from GET /art)
                     shown["spotify"] = [app.spotify[0], app._spotify_pos, art["id"] if art else None] if d and d[0] == "spotify" else None

@@ -57,7 +57,7 @@ const shown = (v) => v.snapshot.events.map((e) => e.id + ":" + e.status).join(",
   check("next round not started: between", view(morning, m2, T0 + 18 * 60 * MIN).phase, "between");
 }
 
-/* 3. The last round finishes: cooldown 30 (finished event shown as live), then final results until midnight the next day. */
+/* 3. The last round finishes: cooldown 30 (finished event shown as live), then final results until midnight the next day (or for Keep for hours). */
 {
   const playing = snap([ev("a", "live", 3, 3)], [pl("p1", "a", "playing", [-3, -2])]);
   const done = snap([ev("a", "live", 3, 3)], [pl("p1", "a", "finished", [-3, -2, -4])]);
@@ -77,7 +77,18 @@ const shown = (v) => v.snapshot.events.map((e) => e.id + ":" + e.status).join(",
   check("next day: still final results", view(gone, m2, nextDay).phase, "after");
   const later = Date.parse("2027-03-08T05:30:00Z");  // 00:30 Monday in New York
   const m3 = notePhase(m2, gone, TZ, later);
-  check("midnight after the next day: gone", [Object.keys(m3.finished).length, view(gone, m3, later).phase], [0, "none"]);
+  check("midnight after the next day: off the board (remembered for Keep for)", [Object.keys(m3.finished).length, view(gone, m3, later).phase], [1, "none"]);
+  const m4 = notePhase(m3, gone, TZ, t + 73 * 60 * MIN);
+  check("forgotten after the longest Keep for", Object.keys(m4.finished).length, 0);
+  /* Keep for (owner 2026-12-16): hours from when the event was first seen finished; off skips straight to between events. */
+  const keep = (on, hours) => ({ ...settings, afterKeep: { on, hours } });
+  check("finished time noted", m.finished.a.at, t);
+  check("keep 2 hours: results", view(done, m, t + 119 * MIN, keep(true, 2)).phase, "after");
+  check("keep 2 hours: until", view(done, m, t + 60 * MIN, keep(true, 2)).until, new Date(t + 120 * MIN).toISOString());
+  check("keep 2 hours: then between events", view(done, m, t + 121 * MIN, keep(true, 2)).phase, "none");
+  check("keep 48 hours: past the next midnight", view(gone, m3, later, keep(true, 48)).phase, "after");
+  check("keep for off: cooldown still, then between events", [view(done, m, t + 20 * MIN, keep(false, 24)).phase, view(done, m, t + 40 * MIN, keep(false, 24)).phase], ["cooldown", "none"]);
+  check("keep for: idle choice", view(done, m, t + 40 * MIN, { ...keep(true, 2), afterEvent: "idle" }).phase, "after");
   /* A player switched off the board drops from the kept copy. */
   const off = view(gone, m2, nextDay, null, (p) => p.id !== "p1");
   check("player switched off", off.phase, "none");
