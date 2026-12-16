@@ -82,6 +82,7 @@ class Board:
         self._spotify_pos = 0     # song position for the screen being drawn
         self.transit = None     # (the reply's transit, board ms of that reply) in the Transit state
         self._transit = None    # (rows, elapsed ms) of the Transit screen being drawn
+        self.one_mem = None     # one train, platform view: the train it is drawing (screens.transit_one_step)
         self.life = None        # Game of Life idle screen, while it is on screen
         self.life_at = None     # when its last tick was due
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
@@ -302,10 +303,17 @@ class Board:
             rows = self.transit_rows(t)
             self._transit = (rows, t - self.transit[1])
             if self.transit[0].get("one"):
-                # One train: the whole screen again whenever a time, a train's place or the platform changes.
-                return ("transit1", screens.transit_one_state(self.transit[0], t - self.transit[1]), self.fb.brightness)
+                # One train: the whole screen again whenever a time, a train's place, the platform or the minute changes.
+                el = t - self.transit[1]
+                if (self.transit[0]["one"] or {}).get("view") == "platform":
+                    if now is not None:  # one step per frame, on the board's clock
+                        self.one_mem = screens.transit_one_step(self.one_mem, self.transit[0], el, t)
+                else:
+                    self.one_mem = None
+                return ("transit1", screens.transit_one_state(self.transit[0], el, self.one_mem), self.clock_text(t), self.fb.brightness)
             return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"], r["live"], r["icon"], r["label2"], r["live2"], r["soon2"]) for r in rows),
                     self.clock_text(t), self.fb.brightness)
+        self.one_mem = None
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -331,7 +339,7 @@ class Board:
             return True
         if kind == "transit1":
             fb.clear()
-            screens.draw_transit(fb, self.transit[0], self._transit[1], "")
+            screens.draw_transit(fb, self.transit[0], self._transit[1], want[2], self.one_mem)
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started
@@ -392,6 +400,7 @@ class Board:
     def status(self, now):
         page = self.pages[self.page_index] if self.pages else None
         kind = self.screen()[0]
+        kind = "transit" if kind == "transit1" else kind
         return {
             "firmware": FIRMWARE,
             "uptimeMs": now - self.started_at if self.started_at is not None else 0,

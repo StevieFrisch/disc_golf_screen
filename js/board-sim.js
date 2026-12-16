@@ -269,7 +269,12 @@
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (!state.snapshot) Screens.drawLoading(fb);
     else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Screens.spotifyPosition(state.spotify.item, state.spotify.base, now), shownArt());
-    else if (transitShown(now)) Screens.drawTransit(fb, state.transit.data, now - state.transit.base, lifeClock(now));
+    else if (transitShown(now)) {
+      var tr = state.transit.data, el = now - state.transit.base;
+      /* One train, platform: the train it is drawing, kept from frame to frame like the board. */
+      state.oneMem = tr.one && tr.one.view === "platform" ? Screens.transitOneStep(state.oneMem || null, tr, el, now) : null;
+      Screens.drawTransit(fb, tr, el, lifeClock(now), state.oneMem);
+    }
     else if (state.life) Life.draw(fb, state.life, lifeClock(now), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
@@ -475,7 +480,7 @@
       if (f.spotify[2] && (!py.art || py.art.id !== f.spotify[2])) { loadPyArt(); return; }  /* cover not here yet */
       Screens.drawSpotify(ref, f.spotify[0], f.spotify[1], f.spotify[2] ? py.art : null);
     }
-    else if (f.screen === "transit" && f.transit) Screens.drawTransit(ref, f.transit[0], f.transit[1], f.transit[2]);
+    else if (f.screen === "transit" && f.transit) Screens.drawTransit(ref, f.transit[0], f.transit[1], f.transit[2], f.transit.length > 3 ? f.transit[3] : undefined);
     else if (f.screen === "life" && f.life) Life.draw(ref, Life.advance(Life.start(f.life[0]), f.life[1]), f.life[2], f.life[3]);
     else if (f.screen === "idle") Screens.drawIdle(ref, snap, f.frame);
     else if (f.screen === "page") {

@@ -520,6 +520,49 @@ One train (owner, 2026-12-16; board version 12, "py-v12" / "web-v12"):
   `test_mbta.mjs` 36 rules. Speed on the S3 not measured: the platform redraws the whole screen
   about 4 times a second while a train pulls in.
 
+One train, round 2 (owner, same day, still version 12):
+- Its own list: `transit.one.list` (up to 10 directions, apart from Following), `key` picks the one
+  shown, `on` is the mode (on with an empty list: the board shows his rows until he adds one).
+  Phone: in One train mode the tab shows "Your trains" (a radio per train, a trash can each) and
+  the view; Following and its switches hide; the stop card's + adds to the list of the mode shown.
+  While it is on, only that direction is read from the MBTA (`boardFollow`), and the phone's Next
+  departures shows it.
+- Platform: three cars (the front one still stops at x 70, fully on screen; the last is cut by the
+  left edge), the tunnel and its headlight glow removed (tiles fill the wall), the clock bottom
+  right instead of "THEN ...", "MIND THE GAP" centered while the doors are open.
+- No rolling back: the board remembers the train (`transitOneStep` / `transit_one_step`, by trip
+  id; timetable departures by their time): once it started to pull in it never moves back (a later
+  prediction holds it where it is until the curve catches up), and once at the platform it stays
+  with open doors and "BOARDING" until that trip is gone from the departures, then pulls out. The
+  server keeps a subway train still standing at his platform after its departure time listed as
+  boarding (a minute ahead each reading) until the MBTA shows it has left. Board, simulator and
+  mirror each keep this memory.
+- Line view going north (the last station shown is further north than the first): drawn right to
+  left, trains facing left (`one.flip`), so Alewife stays on the left both ways.
+- Checked with real data: a late Braintree train (its prediction slipped from 34 to 21 s over half
+  a minute) pulled in, boarded with "MIND THE GAP" and the clock, and stayed until the MBTA dropped
+  it. `test_screens.py` 3,329 screens (with 484 frame-by-frame memory steps compared between the
+  browser and Python), `test_mbta.mjs` 37 rules.
+- Then (owner): no "MIND THE GAP" on the platform and no "THEN ..." on the line view; both show
+  only the clock (bottom right).
+- Then (owner): short names, never the word "station" (`shortName` in `mbta.js`, for `one.stop`
+  and `one.to`): a bus stop's street only (before " @ ", " opp ", " before ", " after ", " at ",
+  " near "), Massachusetts as MASS, Avenue as AVE, Street as ST, no "Station"/"Sta", no " via ..."
+  tail. The platform header has no "TO": "MASS AVE" left, "HARVARD" right (checked with the real
+  77 at Massachusetts Ave opp Beech St toward Harvard Station). North Station reads "NORTH".
+
+ARR rolling back to "1 MIN" (owner saw it often on All rows, 2026-12-16):
+- Recorded 6 minutes of real Red Line predictions (Porter, Harvard, Downtown Crossing, both ways,
+  every 5 s) and replayed them the way the board shows them. Cause: as a train nears the platform
+  it slows, and the MBTA's predicted arrival slips later, about 1 s every 5 s; the board reads every
+  20 s and counts down at full speed in between, so it reached ARR, then the next reading put it
+  back to "1 MIN" (4 times in 6 minutes; all with the train already incoming, none held at an
+  earlier station).
+- Fix on the server (`keepArriving` in `mbta.js`, so it works for every board version, the mirror
+  and the phone): a trip whose earlier arrival is already within 30 s keeps that time when a new
+  reading says it is later, unless the new time is more than 90 s away (a real delay shows again).
+  Replayed on the same data: 0 roll-backs. `test_mbta.mjs` 38 rules.
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

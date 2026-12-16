@@ -120,6 +120,8 @@ var BoardMirror = (function () {
       };
     }
 
+    var oneMem = null;  /* one train, platform view: the train being drawn (Screens.transitOneStep) */
+
     function draw() {
       if (!view) return;
       frame++;
@@ -140,7 +142,10 @@ var BoardMirror = (function () {
           /* Transit state: the MBTA arrivals counted down from the reply's time, like the board. */
           screen = "transit";
           var nowS = Date.now() + clockOffset;
-          Screens.drawTransit(fb, view.transit, nowS - Date.parse(view.serverTime), typeof Life !== "undefined" ? Life.clockText(nowS, d.utcOffset) : "");
+          var tel = nowS - Date.parse(view.serverTime);
+          /* One train, platform: the train it is drawing, kept from frame to frame like the board. */
+          oneMem = view.transit.one && view.transit.one.view === "platform" && Screens.transitOneStep ? Screens.transitOneStep(oneMem, view.transit, tel, Date.now()) : null;
+          Screens.drawTransit(fb, view.transit, tel, typeof Life !== "undefined" ? Life.clockText(nowS, d.utcOffset) : "", oneMem);
         } else if (!at) {
           screen = "idle";
           if (d.idle === "life" && typeof Life !== "undefined") {

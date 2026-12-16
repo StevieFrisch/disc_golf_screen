@@ -188,8 +188,9 @@ def main():
                     art = app.shown_art() if d and d[0] == "spotify" else None
                     # song, position drawn, cover id (the cover itself from GET /art)
                     shown["spotify"] = [app.spotify[0], app._spotify_pos, art["id"] if art else None] if d and d[0] == "spotify" else None
-                    # arrivals, ms since their reply, clock: what the browser needs to draw the same screen
-                    shown["transit"] = [app.transit[0], app._transit[1], d[2]] if d and d[0] == "transit" else None
+                    # arrivals, ms since their reply, clock (and the one-train memory): what the browser needs to draw the same screen
+                    shown["transit"] = ([app.transit[0], app._transit[1], d[2]] if d and d[0] == "transit"
+                                        else [app.transit[0], app._transit[1], d[2], app.one_mem] if d and d[0] == "transit1" else None)
                 s = app.status(t)
             if t - last_report >= 60000:
                 last_report = t

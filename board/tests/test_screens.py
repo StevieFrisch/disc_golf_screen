@@ -87,7 +87,14 @@ def main():
     transit_failures = 0
     for case in js["transit"]:
         fb = fresh()
-        screens.draw_transit(fb, case["t"], case["el"], case["clock"])
+        if "now" in case:
+            mem = screens.transit_one_step(case["memBefore"], case["t"], case["el"], case["now"])
+            if mem != case["memAfter"]:
+                transit_failures += 1
+                print("FAIL  transit %s: memory browser %r, Python %r" % (case["name"], case["memAfter"], mem))
+            screens.draw_transit(fb, case["t"], case["el"], case["clock"], mem)
+        else:
+            screens.draw_transit(fb, case["t"], case["el"], case["clock"])
         screens_checked += 1
         if hexof(fb) != case["pixels"]:
             transit_failures += 1

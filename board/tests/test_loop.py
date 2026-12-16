@@ -735,10 +735,12 @@ def one_train_redraws_as_the_train_comes_and_matches_a_full_drawing():
                 redraws += 1
                 if b._drawn[0] == "transit1":
                     fb = pixels.Framebuffer(128, 64)
-                    screens.draw_transit(fb, r["transit"], t - b.transit[1], "")
+                    screens.draw_transit(fb, r["transit"], t - b.transit[1], b.clock_text(t), b.one_mem)
                     assert b.fb.canvas.pixels == fb.canvas.pixels, (view, t)
             t += board_app.FRAME_MS
         assert b._drawn[0] == "transit1", b._drawn
+        if view == "platform":
+            assert b.one_mem is None, b.one_mem  # pulled in, boarded, left
         # Platform: the train pulls in over 30 s (a redraw for each step it moves), not every frame.
         assert (60 <= redraws <= 200) if view == "platform" else (10 <= redraws <= 120), (view, redraws)
 

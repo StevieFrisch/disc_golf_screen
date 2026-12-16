@@ -1102,17 +1102,6 @@ def one_big(label):
     return "BOARDING" if label == "BRD" else "ARRIVING" if label == "ARR" else label
 
 
-def one_then(lst):
-    if not lst:
-        return ""
-    last = lst[-1][1]
-    parts = []
-    for i, x in enumerate(lst):
-        l = x[1]
-        parts.append(l[:-4] if i < len(lst) - 1 and l.endswith(" MIN") and last.endswith(" MIN") else l)
-    return "THEN " + ", ".join(parts)
-
-
 def one_train_at(t, here, elapsed_ms):
     goal = here * 100
     p = t.get("p") if _num(t.get("p")) else 0
@@ -1127,7 +1116,39 @@ def one_train_at(t, here, elapsed_ms):
     return p + (goal - p) * elapsed_ms // ms
 
 
-def transit_one_state(transit, elapsed_ms):
+def transit_one_step(mem, transit, elapsed_ms, now_ms):
+    """The platform's memory, one step (see transitOneStep in js/screens.js): None or
+    {"trip", "x", "open", "leaveAt"}; the board calls this once per frame and keeps what it returns."""
+    lst = one_next(transit, elapsed_ms)
+    d0 = lst[0] if lst else None
+    # Which train: its trip id, else (timetable) when it leaves on the board's clock, give or take 2 s across replies.
+    trip = None if d0 is None else str(d0[0]["trip"]) if d0[0].get("trip") is not None else now_ms - elapsed_ms + d0[0].get("out", 0) * 1000
+    if mem is not None and mem["leaveAt"] is not None:
+        g = now_ms - mem["leaveAt"]
+        if 0 <= g < 6000:
+            return {"trip": mem["trip"], "x": 70 + 160 * g * g // 36000000, "open": False, "leaveAt": mem["leaveAt"]}
+        mem = None
+    tx, opened = None, False
+    if d0 is not None:
+        come = d0[0].get("in", 0) * 1000 - elapsed_ms
+        if d0[0].get("boarding") is True or come <= 0:
+            tx, opened = 70, True
+        elif come <= 30000:
+            q = 30000 - come
+            tx = -60 + 130 * q * (60000 - q) // 900000000
+    if mem is not None:
+        mt = mem["trip"]
+        same = d0 is not None and (trip == mt if isinstance(trip, str) else
+                                   (isinstance(mt, (int, float)) and not isinstance(mt, bool) and abs(trip - mt) <= 2000))
+        if same:
+            x = mem["x"] if tx is None else max(mem["x"], tx)
+            return {"trip": mem["trip"], "x": x, "open": mem["open"] or (opened and x >= 70), "leaveAt": None}
+        if mem["open"]:
+            return {"trip": mem["trip"], "x": 70, "open": False, "leaveAt": now_ms}
+    return None if tx is None else {"trip": trip, "x": tx, "open": opened, "leaveAt": None}
+
+
+def transit_one_state(transit, elapsed_ms, mem=None):
     """What the one-train screen shows now, as a tuple: the board redraws only when it changes."""
     one = transit.get("one") or {}
     lst = one_next(transit, elapsed_ms)
@@ -1135,23 +1156,7 @@ def transit_one_state(transit, elapsed_ms):
     if one.get("view") != "platform":
         here = one.get("here") or 0
         return ("strip", labels, tuple(one_train_at(t, here, elapsed_ms) for t in (one.get("trains") or [])))
-    train, opened, glow = None, False, 0
-    rows = transit.get("rows") or []
-    for n in (rows[0].get("next") or []) if rows else []:
-        gone = elapsed_ms - n.get("out", 0) * 1000
-        if 0 <= gone < 6000:
-            train = 70 + 160 * gone * gone // 36000000
-            break
-    if train is None and lst:
-        come = lst[0][0].get("in", 0) * 1000 - elapsed_ms
-        if lst[0][0].get("boarding") is True or come <= 0:
-            train, opened = 70, True
-        elif come <= 30000:
-            q = 30000 - come
-            train = -60 + 130 * q * (60000 - q) // 900000000
-        elif come <= 90000:
-            glow = (90000 - come) * 6 // 90000 + 1
-    return ("platform", labels, train, opened, glow)
+    return ("platform", labels, (mem["x"], mem["open"], mem["leaveAt"] is not None) if mem else None)
 
 
 def _one_car(fb, x, y, col, opened, front):
@@ -1176,7 +1181,7 @@ def _one_car(fb, x, y, col, opened, front):
     fb.fill_rect(x + 36, y + 17, 6, 2, ONE["wheel"])
 
 
-def _one_strip(fb, transit, elapsed_ms, st):
+def _one_strip(fb, transit, elapsed_ms, st, clock):
     one = transit.get("one") or {}
     r = transit["rows"][0]
     col = r.get("color") or (120, 120, 120)
@@ -1193,13 +1198,14 @@ def _one_strip(fb, transit, elapsed_ms, st):
         x0 = 6
         last = x0 + (n - 1) * sp
         more = one.get("more") or {}
-        if more.get("before"):
+        flip = one.get("flip") is True
+        if more.get("after") if flip else more.get("before"):
             fb.fill_rect(0, 30, x0, 2, scale(col, 0.4))
         fb.fill_rect(x0, 30, last - x0 + 1, 2, col)
-        if more.get("after"):
+        if more.get("before") if flip else more.get("after"):
             fb.fill_rect(last + 1, 30, fb.width - last - 1, 2, scale(col, 0.4))
         for i in range(n):
-            x = x0 + i * sp
+            x = x0 + (n - 1 - i if flip else i) * sp
             if i == here:
                 fb.fill_rect(x - 2, 28, 5, 6, (255, 255, 255))
                 fb.fill_rect(x - 1, 29, 3, 4, col)
@@ -1208,66 +1214,66 @@ def _one_strip(fb, transit, elapsed_ms, st):
             fb.draw_text(str(codes[i])[:3], x - 5, 37, (255, 255, 255) if i == here else TRANSIT["sched"])
         trains = one.get("trains") or []
         for k in range(len(trains)):
-            tx = x0 + st[2][k] * sp // 100 - 4
+            tp = (n - 1) * 100 - st[2][k] if flip else st[2][k]
+            tx = x0 + tp * sp // 100 - 4
             mine = trains[k].get("mine") is True
             fb.fill_rect(tx, 23, 8, 4, col if mine else scale(col, 0.55))
             for w in (1, 3, 5):
-                fb.set_pixel(tx + w, 24, ONE["trainWin"])
-            fb.set_pixel(tx + 7, 25, TRANSIT["soon"] if mine else ONE["tail"])
+                fb.set_pixel(tx + (w + 1 if flip else w), 24, ONE["trainWin"])
+            fb.set_pixel(tx + (0 if flip else 7), 25, TRANSIT["soon"] if mine else ONE["tail"])
     if lst:
         big = one_big(lst[0][1])
         draw_scaled(fb, big, 2, 46, one_color(lst[0]), 2)
-        left = 2 + scaled_width(fb, big, 2) + 4
-        fb.draw_text_right(fb.fit(one_then(lst[1:3]), fb.width - 2 - left), fb.width - 3, 52, TRANSIT["sched"])
+    if clock:
+        fb.draw_text_right(clock, fb.width - 3, 52, TRANSIT["sched"])
 
 
-def _one_platform(fb, transit, elapsed_ms, st):
+def _one_platform(fb, transit, elapsed_ms, mem, clock):
     one = transit.get("one") or {}
     r = transit["rows"][0]
     col = r.get("color") or (120, 120, 120)
     lst = one_next(transit, elapsed_ms)
-    _, _, train, opened, glow = st
     fb.fill_rect(0, 0, fb.width, 11, ONE["band"])
     fb.fill_rect(0, 11, fb.width, 1, col)
     name = fb.fit(one.get("stop") or "", 60)
     fb.draw_text(name, 3, 3, (255, 255, 255))
     nw = fb.text_width(name)
-    fb.draw_text_right(fb.fit("TO " + (one.get("to") or ""), fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT["sched"])
+    fb.draw_text_right(fb.fit(one.get("to") or "", fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT["sched"])
     row = 0
     while 14 + row * 6 < 46:
         for x in range(0 if row % 2 else 4, fb.width, 8):
             fb.fill_rect(x, 14 + row * 6, 6, 1, ONE["tile"])
         row += 1
-    fb.fill_rect(0, 20, 10, 26, (0, 0, 0))
-    if glow:
-        for k in range(10):
-            fb.fill_rect(k, 41, 1, 3, scale(ONE["lamp"], (k + 1) * glow / 60))
-    if lst:
-        big = one_big(lst[0][1])
-        draw_scaled(fb, big, (fb.width - scaled_width(fb, big, 2)) // 2, 15, one_color(lst[0]), 2)
-    if train is not None:
-        _one_car(fb, train - 50, 27, col, opened, False)
-        _one_car(fb, train, 27, col, opened, True)
+    here = mem is not None and mem["leaveAt"] is None
+    if here or lst:
+        big = ("BOARDING" if mem["open"] else "ARRIVING") if here else one_big(lst[0][1])
+        draw_scaled(fb, big, (fb.width - scaled_width(fb, big, 2)) // 2, 15, TRANSIT["soon"] if here else one_color(lst[0]), 2)
+    if mem is not None:
+        _one_car(fb, mem["x"] - 100, 27, col, mem["open"], False)
+        _one_car(fb, mem["x"] - 50, 27, col, mem["open"], False)
+        _one_car(fb, mem["x"], 27, col, mem["open"], True)
     fb.fill_rect(0, 46, fb.width, 2, ONE["edge"])
     fb.fill_rect(0, 50, fb.width, 14, ONE["floor"])
     for dx in range(0, fb.width, 4):
         fb.fill_rect(dx, 50, 2, 2, TRANSIT["soon"])
-    foot = "MIND THE GAP" if opened else one_then(lst[1:3])
-    if foot:
-        fb.draw_text_center(fb.fit(foot, fb.width - 4), 56, (204, 204, 204) if opened else (200, 200, 200))
+    if clock:
+        fb.draw_text_right(clock, fb.width - 3, 56, (200, 200, 200))
 
 
-def draw_transit_one(fb, transit, elapsed_ms):
-    st = transit_one_state(transit, elapsed_ms)
-    if st[0] == "platform":
-        _one_platform(fb, transit, elapsed_ms, st)
+_NO_MEM = object()
+
+
+def draw_transit_one(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
+    """mem: the platform's memory after this frame's transit_one_step (left out: worked out with no memory)."""
+    if (transit.get("one") or {}).get("view") == "platform":
+        _one_platform(fb, transit, elapsed_ms, transit_one_step(None, transit, elapsed_ms, 0) if mem is _NO_MEM else mem, clock)
     else:
-        _one_strip(fb, transit, elapsed_ms, st)
+        _one_strip(fb, transit, elapsed_ms, transit_one_state(transit, elapsed_ms), clock)
 
 
-def draw_transit(fb, transit, elapsed_ms, clock):
+def draw_transit(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
     if transit and transit.get("one") and transit.get("rows"):
-        draw_transit_one(fb, transit, elapsed_ms)
+        draw_transit_one(fb, transit, elapsed_ms, clock, mem)
         return
     rows = transit_rows(transit, elapsed_ms)
     draw_transit_band(fb, clock)

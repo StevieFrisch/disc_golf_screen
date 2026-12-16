@@ -258,7 +258,8 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   }
   for (const el of [0, 300000, 1000000]) tcase("one, platform waiting at " + el, one("platform", OR, [nx(130, 150, "Oak Grove", true), nx(700, 720, "Oak Grove", false)]), el, "");
   tcase("one, platform boarding", one("platform", RED, [nx(-5, 15, "Braintree", true, { boarding: true }), nx(500, 520, "Ashmont", true)]), 0, "");
-  tcase("one, strip boarding", one("strip", RED, [nx(-5, 15, "Braintree", true, { boarding: true })], [{ p: 200, go: 0, mine: true }]), 0, "");
+  tcase("one, strip boarding", one("strip", RED, [nx(-5, 15, "Braintree", true, { boarding: true })], [{ p: 200, go: 0, mine: true }]), 0, "11:42 AM");
+  tcase("one, strip with clock", one("strip", RED, arrNext, arrTrains), 5000, "12:05 PM");
   tcase("one, bus strip", one("strip", B77, [nx(300, 300, "Harvard", false), nx(4000, 4000, "Harvard", true)], [{ p: 50, go: 300, mine: true }],
     { stations: ["MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS", "MAS"], here: 6, more: { before: true, after: false }, to: "HARVARD STATION VIA MASSACHUSETTS AVE" }), 120000, "");
   tcase("one, bus platform", one("platform", B77, [nx(20, 20, "Harvard", true)], [], { stop: "MASSACHUSETTS AVE @ PORTER RED LINE STA", to: "HARVARD" }), 0, "");
@@ -268,6 +269,34 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   tcase("one, odd trains", one("strip", RED, arrNext, [{ p: "x", go: "y" }, { go: 10 }, { p: 99999, go: null, mine: true }, { p: -400, go: 5, mine: false }]), 2000, "");
   tcase("one, nothing left", one("platform", RED, [nx(-100, -50, "Braintree", true)]), 0, "");
   tcase("one, no row", { order: "fixed", rows: [], one: { ...oneBase, view: "platform" } }, 0, "1:00 PM");
+  /* The platform's memory, frame by frame: each frame records the memory before it, so Python checks the step and the drawing. */
+  const tseq = (name, frames) => {
+    let mem = null;
+    for (const f of frames) {
+      const before = mem;
+      mem = Screens.transitOneStep(mem, f.t, f.el, f.now);
+      const fb = fresh();
+      Screens.drawTransit(fb, f.t, f.el, f.clock, mem);
+      transitCases.push({ name: name + " at " + f.now, t: f.t, el: f.el, clock: f.clock, now: f.now, memBefore: before, memAfter: mem, pixels: hex(fb) });
+    }
+  };
+  const trip = (id, sIn, sOut, extra) => ({ ...nx(sIn, sOut, "Braintree", true, extra), trip: id });
+  const plat = (next) => one("platform", RED, next);
+  const fr = (t, base, from, to, stepMs) => { const out = []; for (let n = from; n <= to; n += stepMs) out.push({ t, el: n - base, now: n, clock: "11:42 AM" }); return out; };
+  const A = plat([trip("t1", 40, 60), trip("t2", 400, 420)]);
+  tseq("platform arrival", fr(A, 0, 0, 72000, 500));
+  const late = plat([trip("t1", 50, 70), trip("t2", 400, 420)]);   // at 20 s the next reply says t1 is 30 s later
+  tseq("platform no roll back", fr(A, 0, 0, 20000, 1000).concat(fr(late, 20000, 20500, 100000, 500)));
+  const held = plat([trip("t1", -20, 60, { boarding: true }), trip("t2", 400, 420)]);
+  const gone = plat([trip("t2", 340, 360)]);
+  tseq("platform held until it leaves", fr(A, 0, 0, 59000, 1000).concat(fr(held, 59500, 59500, 79000, 1000), fr(gone, 79500, 79500, 90000, 500)));
+  const sched = plat([nx(25, 25, "Braintree", false), nx(600, 600, "Braintree", false)]);
+  tseq("platform timetable (no trips)", fr(sched, 0, 0, 40000, 1000));
+  const cancelled = plat([trip("t9", 600, 620)]);
+  tseq("platform train dropped while pulling in", fr(A, 0, 15000, 20000, 1000).concat(fr(cancelled, 20500, 20500, 23000, 500)));
+  tcase("one, platform no clock", plat([trip("t1", 10, 30)]), 0, "");
+  tcase("one, strip going north", one("strip", RED, arrNext, arrTrains, { flip: true, stations: ["DOW", "PAR", "CHA", "KEN", "CEN", "HAR", "POR"], here: 6, more: { before: true, after: false } }), 20000, "");
+  tcase("one, strip going north, more after", one("strip", OR, arrNext, [{ p: 30, go: 40, mine: true }, { p: 250, go: null }], { flip: true, more: { before: false, after: true } }), 10000, "");
   tcase("odd data", odd, 0, "12:05 PM");
   tcase("odd data, later", odd, 21000, "");
   tcase("odd data, soonest", { ...odd, order: "soonest" }, 0, "");

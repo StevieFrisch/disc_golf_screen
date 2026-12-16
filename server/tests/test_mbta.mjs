@@ -145,13 +145,13 @@ await check("following: rows of directions; at most 10 directions in all, each o
 await check("settings: Transit is a board state; following and the row order are cleaned and kept; old stops start empty", async () => {
   eq(BOARD_STATES.includes("transit"), true);
   const d = defaultSettings();
-  eq(d.transit, { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip" } });
+  eq(d.transit, { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } });
   const s = cleanSettings({ state: "transit", transit: { follow: [RED1, fol("bad id", "Red", 0)], order: "soonest" } }, d);
   eq([s.state, s.transit.follow.map((r) => r.dirs[0].to), s.transit.order], ["transit", ["Alewife"], "soonest"]);
   eq(cleanSettings({ layout: "events" }, s).transit, s.transit, "other changes keep them");
   eq(cleanSettings({ transit: { order: "fixed" } }, s).transit.follow.length, 1, "changing the order keeps what he follows");
-  eq(cleanSettings({ transit: { follow: [] } }, s).transit, { follow: [], order: "soonest", two: false, liveIcon: true, one: { on: false, key: null, view: "strip" } }, "all removed, order kept");
-  eq(cleanSettings({}, { ...d, transit: { stops: [{ id: "place-portr", name: "Porter" }] } }).transit, { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip" } }, "older stops");
+  eq(cleanSettings({ transit: { follow: [] } }, s).transit, { follow: [], order: "soonest", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } }, "all removed, order kept");
+  eq(cleanSettings({}, { ...d, transit: { stops: [{ id: "place-portr", name: "Porter" }] } }).transit, { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } }, "older stops");
   const off = cleanSettings({ transit: { liveIcon: false } }, s);
   eq([off.transit.liveIcon, cleanSettings({ transit: { two: true } }, off).transit.liveIcon, cleanSettings({ transit: { liveIcon: "no" } }, off).transit.liveIcon], [false, false, true],
     "the live icon: off only when false, kept when other transit settings change");
@@ -623,13 +623,20 @@ function linePatterns(stops) {
 const vehicles = (list) => ({ data: list.map(([id, stop, status, lat, lon]) => ({ type: "vehicle", id, attributes: { current_status: status, latitude: lat, longitude: lon },
   relationships: { stop: { data: { type: "stop", id: stop } } } })) });
 
-await check("one train: the setting is a direction he follows (else his first), off with nothing followed; strip or platform", async () => {
-  const s = cleanSettings({ state: "transit", transit: { follow: [{ dirs: [RED1] }, { dirs: [PORTER] }], one: { on: true, key: "place-portr|Red|0", view: "platform" } } }, defaultSettings());
-  eq(s.transit.one, { on: true, key: "place-portr|Red|0", view: "platform" });
-  eq(cleanSettings({ transit: { one: { key: "nope|Red|0", view: "map" } } }, s).transit.one, { on: true, key: "place-dwnxg|Red|1", view: "strip" }, "unknown: his first, strip");
-  eq(cleanSettings({ transit: { follow: [{ dirs: [RED1] }] } }, s).transit.one.key, "place-dwnxg|Red|1", "unfollowed: his first");
-  eq(cleanSettings({ transit: { follow: [] } }, s).transit.one, { on: false, key: null, view: "platform" }, "nothing followed");
-  eq(cleanSettings({ transit: { one: { on: false } } }, s).transit.one, { on: false, key: "place-portr|Red|0", view: "platform" }, "off keeps the choice");
+await check("one train: its own list (apart from his rows), the one shown from it (else the first); strip or platform", async () => {
+  const s = cleanSettings({ state: "transit", transit: { follow: [{ dirs: [RED1] }], one: { on: true, list: [PORTER, RED1, PORTER, fol("bad id", "Red", 0)], key: "place-dwnxg|Red|1", view: "platform" } } }, defaultSettings());
+  eq([s.transit.one.on, s.transit.one.key, s.transit.one.view, s.transit.one.list.map((d) => d.to)], [true, "place-dwnxg|Red|1", "platform", ["Ashmont/Braintree", "Alewife"]], "each once, bad ones dropped");
+  eq(s.transit.follow.length, 1, "his rows are their own list");
+  eq(cleanSettings({ transit: { one: { key: "nope|Red|0", view: "map" } } }, s).transit.one.key, "place-portr|Red|0", "unknown: the first");
+  eq(cleanSettings({ transit: { one: { view: "map" } } }, s).transit.one.view, "strip");
+  eq(cleanSettings({ transit: { follow: [] } }, s).transit.one.list.length, 2, "removing his rows keeps the train list");
+  eq(cleanSettings({ transit: { one: { list: [] } } }, s).transit.one, { on: true, key: null, view: "platform", list: [] }, "empty list: still on (he adds trains), nothing chosen");
+  eq(mbta.boardFollow(cleanSettings({ transit: { one: { list: [] } } }, s).transit).length, 1, "and the board shows his rows until he adds one");
+  eq(cleanSettings({ transit: { one: { on: false } } }, s).transit.one.key, "place-dwnxg|Red|1", "off keeps the choice");
+  eq(cleanSettings({}, { ...defaultSettings(), transit: { follow: [], one: { on: true, key: "x|Red|0", view: "strip" } } }).transit.one, { on: true, key: null, view: "strip", list: [] }, "older settings: an empty list");
+  eq(cleanSettings({ transit: { one: { list: Array.from({ length: 12 }, (_, n) => fol("s" + n, "Red", 0)) } } }, s).transit.one.list.length, mbta.MAX_ONE);
+  eq(mbta.boardFollow(s.transit).map((r) => r.dirs.map((d) => d.to)), [["Alewife"]], "only the train shown is read");
+  eq(mbta.boardFollow({ ...s.transit, one: { ...s.transit.one, on: false } }).length, 1, "off: his rows");
 });
 
 await check("one train: stations from the most typical pattern through his stop; a train placed between stations by its position", async () => {
@@ -652,15 +659,16 @@ await check("one train: the board gets its direction as the single row, 7 statio
   fake.state.body = answer([{ route: "Red", dir: 0, stop: "70065", arr: T0 + 120 * S, dep: T0 + 140 * S, headsign: "Braintree", vehicle: ["IN_TRANSIT_TO", "70063"] },
     { route: "Red", dir: 0, stop: "70065", arr: T0 + 500 * S, dep: T0 + 520 * S, headsign: "Ashmont" }]);
   fake.state.body.included.push({ type: "stop", id: "70065", attributes: { name: "Porter" }, relationships: { parent_station: { data: { type: "stop", id: "place-portr" } } } });
-  const follow = [{ dirs: [RED1] }, { dirs: [PORTER] }], one = { on: true, key: "place-portr|Red|0", view: "strip" };
+  const one = { on: true, key: "place-portr|Red|0", view: "strip", list: [PORTER] }, follow = mbta.boardFollow({ follow: [{ dirs: [RED1] }], one });
   fake.state.body.data[0].relationships.vehicle.data.id = "v1";
   fake.state.body.included.find((x) => x.type === "vehicle").id = "v1";
   await mbta.poll(env, follow, T0, one);
   eq(fake.log.map((x) => x.path).sort(), ["/predictions", "/route_patterns", "/schedules", "/vehicles"]);
   eq([fake.log.find((x) => x.path === "/vehicles").query["filter[route]"], fake.log.find((x) => x.path === "/vehicles").query["filter[direction_id]"]], ["Red", "0"]);
-  const b = await mbta.forBoardOne(env, follow, one, T0 + 20 * S);
+  const b = await mbta.forBoardOne(env, one, T0 + 20 * S);
   eq(b.rows.length, 1);
-  eq([b.rows[0].badge, b.rows[0].next.map((x) => x.in)], ["RED", [100, 480]]);
+  eq([b.rows[0].badge, b.rows[0].next.map((x) => x.in), b.rows[0].next.map((x) => x.trip)], ["RED", [100, 480], ["trip-0", "trip-1"]]);
+  eq(b.one.flip, undefined, "going south: left to right");
   eq([b.one.view, b.one.stop, b.one.to, b.one.stations, b.one.here, b.one.more], ["strip", "PORTER", "ASHMONT/BRAINTREE",
     ["ALE", "DAV", "POR", "HAR", "CEN", "KEN", "CHA"], 2, { before: false, after: true }]);
   eq(b.one.trains, [{ p: 0, go: null, mine: false }, { p: 50, go: 100, mine: true }, { p: 400, go: null, mine: false }], "v3 beyond the strip, v5 elsewhere");
@@ -669,10 +677,53 @@ await check("one train: the board gets its direction as the single row, 7 statio
   eq(fake.log.filter((x) => x.path === "/vehicles").length, 2, "trains with every reading");
   await mbta.poll(env, follow, T0 + 60 * S, { ...one, on: false });
   eq(fake.log.filter((x) => x.path === "/vehicles").length, 2, "none when one train is off");
-  eq(await mbta.forBoardOne(env, follow, { ...one, on: false }, T0), null);
+  eq(await mbta.forBoardOne(env, { ...one, on: false }, T0), null);
   const empty = env0();
   globalThis.fetch = fakeMbta();
-  eq((await mbta.forBoardOne(empty, follow, one, T0)).one.stations, [], "not read yet: no stations");
+  eq((await mbta.forBoardOne(empty, one, T0)).one.stations, [], "not read yet: no stations");
+  const north = { ...one, key: "place-portr|Red|1", list: [{ ...PORTER, dir: 1, to: "Alewife" }] };
+  fake.state.paths["/route_patterns"] = () => linePatterns(RED_STOPS.slice().reverse());
+  globalThis.fetch = fake;
+  await mbta.poll(env, mbta.boardFollow({ follow: [], one: north }), T0 + 90 * S, north);
+  const n = await mbta.forBoardOne(env, north, T0 + 90 * S);
+  eq([n.one.flip, n.one.stations, n.one.here], [true, ["CHA", "KEN", "CEN", "HAR", "POR", "DAV", "ALE"], 4], "going north: drawn right to left");
+});
+
+await check("a subway train still standing at the platform after its departure time stays listed (boarding) until it has left", async () => {
+  const body = answer([
+    { route: "Red", dir: 0, arr: T0 - 60 * S, dep: T0 - 10 * S, headsign: "Ashmont", vehicle: ["STOPPED_AT", "70077"] },
+    { route: "Red", dir: 0, arr: T0 - 90 * S, dep: T0 - 20 * S, headsign: "Braintree", vehicle: ["IN_TRANSIT_TO", "70080"] },
+    { route: "39", dir: 1, stop: "1234", arr: T0 - 30 * S, dep: T0 - 5 * S, headsign: "Back Bay", vehicle: ["STOPPED_AT", "1234"] }
+  ]);
+  const got = mbta.mapPredictions(body, [RED0, B39], T0);
+  eq(got.map((x) => [x.headsign, x.boarding, x.dep - T0, x.at - T0]), [["Ashmont", true, 60 * S, -60 * S]], "held a minute; the one that left and the bus are gone");
+});
+
+await check("an arriving train stays arriving when the next reading says it is a little later (no ARR back to 1 MIN); a real delay shows", async () => {
+  const x = (trip, atS, extra = {}) => ({ f: "a|Red|0", at: T0 + atS * S, dep: T0 + atS * S + 20 * S, headsign: "Ashmont", boarding: false, live: true, trip, ...extra });
+  const before = [x("t1", 25), x("t2", 50), x("t3", 20), x("t4", 28, { live: false }), x("t5", 10)];
+  const now = [x("t1", 41), x("t2", 70), x("t3", 140), x("t4", 45, { live: false }), x("t5", 5), x("t6", 30)];
+  const got = mbta.keepArriving(now, before, T0);
+  eq(got.map((y) => [y.trip, (y.at - T0) / S]), [["t5", 5], ["t1", 25], ["t6", 30], ["t4", 45], ["t2", 70], ["t3", 140]],
+    "t1 keeps 25 s; t2 was not arriving; t3 is really delayed; timetable ones and earlier times are left alone");
+  eq(mbta.keepArriving(now, [], T0).length, 6);
+  /* Through poll: the second reading says 41 s but the first said 25 s, 20 s ago: the board still gets ARR. */
+  const env = env0(), fake = (globalThis.fetch = fakeMbta());
+  fake.state.body = answer([{ route: "Red", dir: 0, arr: T0 + 45 * S, dep: T0 + 70 * S, headsign: "Ashmont" }]);
+  await mbta.poll(env, [RED0], T0);
+  fake.state.lastModified = "Wed, 16 Dec 2026 13:00:20 GMT";
+  fake.state.body = answer([{ route: "Red", dir: 0, arr: T0 + 61 * S, dep: T0 + 80 * S, headsign: "Ashmont" }]);
+  await mbta.poll(env, [RED0], T0 + 20 * S);
+  const b = await mbta.forBoard(env, [RED0], "fixed", T0 + 20 * S);
+  eq(b.rows[0].next[0].in, 25, "kept from the first reading (45 s then, 25 s now), not 41");
+});
+
+await check("one train: short names, never the word station: Mass Ave, the part before @, no via tail", async () => {
+  eq([mbta.shortName("Massachusetts Ave @ Porter Red Line Sta", true), mbta.shortName("Harvard Station", false), mbta.shortName("Harvard Station via Massachusetts Avenue", false),
+    mbta.shortName("Porter", true), mbta.shortName("Ashmont/Braintree", false), mbta.shortName("North Station", false), mbta.shortName("South Station", true),
+    mbta.shortName("Washington Street @ Temple Pl", true), mbta.shortName("Station", false), mbta.shortName("Statler Park", false),
+    mbta.shortName("Massachusetts Ave opp Beech St", true), mbta.shortName("Massachusetts Ave before Mt Auburn St", true)],
+    ["MASS AVE", "HARVARD", "HARVARD", "PORTER", "ASHMONT/BRAINTREE", "NORTH", "SOUTH", "WASHINGTON ST", "STATION", "STATLER PARK", "MASS AVE", "MASS AVE"]);
 });
 
 console.log(count + " MBTA rules: " + (failures ? failures + " FAILED" : "all passed"));

@@ -308,6 +308,11 @@
     .icon-btn.trash { background: none; color: #ff6b6b; }
     .tr-follow-text .text-btn { display: inline-block; min-height: 32px; padding: 0; font-size: 0.875rem; margin-top: 2px; }
     .dir-picks { list-style: none; margin: 0; padding: 0; }
+    .sub-head { margin-top: 18px; }
+    .train-pick { display: flex; align-items: center; padding-left: 4px; }
+    .train-pick + .train-pick { border-top: 1px solid var(--line); }
+    .train-pick label { flex: 1; min-width: 0; }
+    .train-pick .line-badge { margin-right: 6px; }
     .dir-pick { display: flex; align-items: center; gap: 10px; min-height: 52px; }
     .dir-pick + .dir-pick { border-top: 1px solid var(--line); }
     .dir-pick .grow { flex: 1; min-width: 0; color: var(--text); }
@@ -619,7 +624,7 @@
 
     <!-- ================= Transit ================= -->
     <div role="tabpanel" id="panel-transit" aria-labelledby="tab-transit" tabindex="-1" hidden>
-      <section aria-labelledby="tr-mode-title" id="tr-mode-section" hidden>
+      <section aria-labelledby="tr-mode-title" id="tr-mode-section">
         <h2 id="tr-mode-title">What the board shows</h2>
         <fieldset>
           <legend class="sr-legend">What the board shows</legend>
@@ -629,9 +634,10 @@
           </div>
         </fieldset>
         <div id="tr-one" hidden>
+          <h2 id="tr-trains-title" class="sub-head">Your trains</h2>
           <fieldset>
-            <legend class="sr-legend">Which direction to follow</legend>
-            <div class="group options" id="tr-one-pick" style="margin-top: 12px"></div>
+            <legend class="sr-legend">Which train the board follows</legend>
+            <div class="group options" id="tr-one-pick"></div>
           </fieldset>
           <fieldset>
             <legend class="sr-legend">How it looks</legend>
@@ -644,7 +650,7 @@
         <p class="foot" id="tr-mode-note"></p>
       </section>
 
-      <section aria-labelledby="tr-follow-title">
+      <section aria-labelledby="tr-follow-title" id="tr-follow-section">
         <div class="section-head">
           <h2 id="tr-follow-title" tabindex="-1">Following</h2>
           <button type="button" class="text-btn" id="tr-edit" aria-pressed="false" hidden>Edit</button>
@@ -1654,6 +1660,8 @@
       function follow() { return (data.settings.transit && data.settings.transit.follow) || []; }
       function dirKey(d) { return d.stop + "|" + d.route + "|" + d.dir; }
       function rowKey(r) { return dirKey(r.dirs[0]); }
+      /* The directions the stop card adds to: his trains in One train mode, else Following. */
+      function targetDirs() { return oneMode() ? (oneSet().list || []) : follow().reduce(function (a, r) { return a.concat(r.dirs); }, []); }
       function dirCount() { return follow().reduce(function (n, r) { return n + r.dirs.length; }, 0); }
       function unique(list) { return list.filter(function (x, i) { return list.indexOf(x) === i; }); }
       function rowTitle(r) { return unique(r.dirs.map(function (d) { return d.to || d.route; })).join(" / "); }
@@ -1747,7 +1755,7 @@
           ? "Drag a row by its handle to move it. Drop it onto another row to combine them: the board row then shows whichever leaves next. With a keyboard: arrow keys on the handle move a row; Shift and an arrow combine it with the row above or below."
           : n + " of " + MAX_FOLLOW + " directions. The board has 6 rows: when more than 6 have something coming, starred ones (up to " + MAX_STARS + ") get a row first, then the soonest of the rest.";
 
-        renderOne(list);
+        renderOne();
         $("tr-two").checked = Boolean(data.settings.transit && data.settings.transit.two);
         $("tr-icon").checked = !(data.settings.transit && data.settings.transit.liveIcon === false);
         $("tr-live-note").hidden = !$("tr-icon").checked;
@@ -1857,37 +1865,50 @@
       $("tr-two").addEventListener("change", function () { save({ transit: { two: this.checked } }); });
       $("tr-icon").addEventListener("change", function () { save({ transit: { liveIcon: this.checked } }); });
 
-      /* One train: which of his directions, and the view (Line or Platform). */
-      function renderOne(list) {
-        var one = (data.settings.transit && data.settings.transit.one) || { on: false, key: null, view: "strip" };
-        var on = Boolean(one.on && list.length);
-        $("tr-mode-section").hidden = !list.length;
+      /* One train: its own list of directions (apart from Following), the one shown, and the view (Line or Platform). */
+      function oneSet() { return (data.settings.transit && data.settings.transit.one) || { on: false, key: null, view: "strip", list: [] }; }
+      function oneMode() { return oneSet().on === true; }
+      var MAX_ONE = 10;
+      function renderOne() {
+        var one = oneSet(), on = one.on === true, list = one.list || [];
+        $("tr-follow-section").hidden = on;
         $("tr-rows-section").hidden = on;
         $("tr-one").hidden = !on;
         $("tr-mode").querySelectorAll("input").forEach(function (x) { x.checked = x.value === (on ? "one" : "rows"); });
         $("tr-view").querySelectorAll("input").forEach(function (x) { x.checked = x.value === one.view; });
         var box = $("tr-one-pick");
         box.textContent = "";
-        list.forEach(function (r) {
-          r.dirs.forEach(function (d) {
-            var label = el("label"), input = el("input");
-            input.type = "radio";
-            input.name = "tr-one";
-            input.value = dirKey(d);
-            input.checked = input.value === one.key;
-            label.appendChild(input);
-            label.appendChild(document.createTextNode(" "));
-            var span = el("span"), strong = el("strong");
-            strong.appendChild(badgeEl(d));
-            strong.appendChild(document.createTextNode(" " + (d.to ? "to " + d.to : "")));
-            span.appendChild(strong);
-            span.appendChild(el("span", null, d.stopName));
-            label.appendChild(span);
-            box.appendChild(label);
+        if (!list.length) box.appendChild(el("div", "cell", "No trains yet. Find a stop below and tap + next to a direction."));
+        list.forEach(function (d, i) {
+          var k = dirKey(d), row = el("div", "train-pick"), label = el("label"), input = el("input");
+          input.type = "radio";
+          input.name = "tr-one";
+          input.value = k;
+          input.checked = k === one.key;
+          var span = el("span"), strong = el("strong");
+          strong.appendChild(badgeEl(d));
+          strong.appendChild(document.createTextNode(d.to ? "to " + d.to : d.badge));
+          span.appendChild(strong);
+          span.appendChild(el("span", null, d.stopName));
+          label.appendChild(span);
+          label.appendChild(input);
+          row.appendChild(label);
+          var del = iconBtn(TRASH_SVG, "Delete " + d.badge + " toward " + d.to + " from " + d.stopName, "one-del-" + k, "trash");
+          del.addEventListener("click", function () {
+            var next = list.slice();
+            next.splice(i, 1);
+            var after = next[i] || next[i - 1];
+            save({ transit: { one: { list: next } } }).then(function () {
+              var x = after && document.querySelector('[data-id="one-del-' + dirKey(after) + '"]');
+              (x || $("tr-trains-title")).focus();
+            });
           });
+          row.appendChild(del);
+          box.appendChild(row);
         });
         $("tr-mode-note").textContent = !on ? "One row for each row you follow below, up to 6 at a time."
-          : one.view === "platform" ? "Your platform: a train pulls in as it arrives, opens its doors while it boards, and pulls out again. The next times are on the wall."
+          : !list.length ? "Add a train below. Until then the board shows your rows."
+          : one.view === "platform" ? "Your platform: a train pulls in as it arrives, stands with its doors open while it boards, and pulls out once it has left. The clock is at the bottom."
           : "The line around your stop, with its trains moving along it (the next one lit), and the next departures underneath.";
       }
       function saveOne(part, focusSel) {
@@ -1989,7 +2010,7 @@
         ul.textContent = "";
         if (!places.length) { $("tr-error").textContent = emptyText; ul.hidden = true; return; }
         var have = {};
-        follow().forEach(function (r) { r.dirs.forEach(function (d) { have[d.stop] = (have[d.stop] || 0) + 1; }); });
+        targetDirs().forEach(function (d) { have[d.stop] = (have[d.stop] || 0) + 1; });
         places.forEach(function (p) {
           var li = el("li");
           var b = el("button", "pick");
@@ -1998,7 +2019,7 @@
           b.appendChild(el("strong", null, p.name));
           var facts = [p.detail];
           if (p.distance != null) facts.push(p.distance < 1000 ? p.distance + " m away" : (p.distance / 1000).toFixed(1) + " km away");
-          if (have[p.id]) facts.push("following " + have[p.id]);
+          if (have[p.id]) facts.push((oneMode() ? "trains: " : "following ") + have[p.id]);
           b.appendChild(el("span", null, facts.join(" · ")));
           b.addEventListener("click", function () { openStop({ id: p.id, name: p.name, detail: p.detail }, b); });
           li.appendChild(b);
@@ -2074,8 +2095,8 @@
       function fillCard() {
         if (!trCard || !trCard.dirs) return;
         var place = trCard.place, box = $("tr-lines"), had = document.activeElement && document.activeElement.getAttribute("data-id");
-        var have = {}, n = dirCount();
-        follow().forEach(function (r) { r.dirs.forEach(function (d) { have[dirKey(d)] = true; }); });
+        var have = {}, one = oneMode(), n = one ? (oneSet().list || []).length : dirCount(), most = one ? MAX_ONE : MAX_FOLLOW;
+        targetDirs().forEach(function (d) { have[dirKey(d)] = true; });
         box.textContent = "";
         trCard.dirs.forEach(function (d) {
           var k = place.id + "|" + d.route + "|" + d.dir, on = Boolean(have[k]);
@@ -2085,14 +2106,21 @@
           var b = el("button", "icon-btn add-btn" + (on ? " added" : ""), on ? "✓" : "+");
           b.type = "button";
           b.setAttribute("data-id", "add-" + k);
-          b.setAttribute("aria-label", on ? "Following " + d.name + " toward " + d.to : "Follow " + d.name + " toward " + d.to);
-          b.disabled = on || n >= MAX_FOLLOW;
+          b.setAttribute("aria-label", (on ? (one ? "In your trains: " : "Following ") : (one ? "Add to your trains: " : "Follow ")) + d.name + " toward " + d.to);
+          b.disabled = on || n >= most;
           b.addEventListener("click", function () {
-            var next = copyRows();
-            next.push({ star: false, dirs: [{ stop: place.id, stopName: place.name, route: d.route, dir: d.dir, badge: d.badge,
-              color: d.color, textColor: d.textColor, to: d.to, bus: d.bus }] });
+            var dir = { stop: place.id, stopName: place.name, route: d.route, dir: d.dir, badge: d.badge, color: d.color, textColor: d.textColor, to: d.to, bus: d.bus };
+            var change;
+            if (one) {
+              var list = (oneSet().list || []).slice();
+              change = { one: { list: list.concat([dir]), key: list.length ? oneSet().key : dirKey(dir) } };
+            } else {
+              var next = copyRows();
+              next.push({ star: false, dirs: [dir] });
+              change = { follow: next };
+            }
             b.disabled = true;
-            save({ transit: { follow: next } }).then(function () {
+            save({ transit: change }).then(function () {
               var nextBtn = $("tr-lines").querySelector("button:not(:disabled)");
               (nextBtn || $("tr-card-done")).focus();
             });
@@ -2101,9 +2129,10 @@
           box.appendChild(li);
         });
         if (!trCard.dirs.length) $("tr-card-facts").textContent = "No subway, commuter rail or bus lines stop here.";
-        else $("tr-card-facts").textContent = (place.detail ? place.detail + " · " : "") + (n >= MAX_FOLLOW
-          ? "You follow " + MAX_FOLLOW + " directions, the most. Delete one (Edit on the Following list) to add another."
-          : "Tap + to follow a direction. Following " + n + " of " + MAX_FOLLOW + ".");
+        else $("tr-card-facts").textContent = (place.detail ? place.detail + " · " : "") + (one
+          ? (n >= most ? "Your trains list is full (" + most + "). Delete one to add another." : "Tap + to add a direction to your trains (" + n + " of " + most + "). It is not added to Following.")
+          : n >= most ? "You follow " + most + " directions, the most. Delete one (Edit on the Following list) to add another."
+          : "Tap + to follow a direction. Following " + n + " of " + most + ".");
         var again = had && box.querySelector('[data-id="' + had + '"]:not(:disabled)');
         if (again) again.focus();
       }
