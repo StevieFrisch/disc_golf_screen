@@ -108,6 +108,19 @@
     .onboard { display: flex; align-items: center; gap: 8px; min-height: 44px; margin: 0; color: var(--text); font-size: 0.92rem; white-space: nowrap; }
     .onboard input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 
+    /* ---------- search results ---------- */
+    .results { list-style: none; margin: 10px 0 0; padding: 0; }
+    .results li { display: flex; align-items: stretch; gap: 8px; border-bottom: 1px solid var(--line); }
+    .results button.pick {
+      flex: 1; min-width: 0; text-align: left; background: transparent; color: var(--text);
+      border: 0; border-radius: 8px; padding: 10px 6px; min-height: 44px; font: inherit; cursor: pointer;
+    }
+    .results button.pick:disabled { color: var(--muted); cursor: default; }
+    .results button.pick strong { display: block; overflow-wrap: anywhere; }
+    .results button.pick span { display: block; color: var(--muted); font-size: 0.85rem; }
+    .results a { align-self: center; font-size: 0.85rem; white-space: nowrap; padding: 12px 4px; }
+    .results-note { font-size: 0.85rem; margin: 8px 0 0; }
+
     /* ---------- popup card ---------- */
     dialog {
       width: min(480px, calc(100% - 24px)); max-height: calc(100% - 24px);
@@ -353,8 +366,8 @@
           <div id="add-pdga" hidden>
             <div class="row">
               <div class="field">
-                <label for="pdga-number">Add a player by PDGA number</label>
-                <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" pattern="[0-9]*" maxlength="9">
+                <label for="pdga-number" id="pdga-number-label">Add a player by PDGA number</label>
+                <input type="text" id="pdga-number" inputmode="numeric" autocomplete="off" maxlength="9" spellcheck="false">
               </div>
               <button type="submit" id="lookup">Search</button>
             </div>
@@ -370,6 +383,11 @@
           </div>
           <p class="muted" id="add-error" role="alert"></p>
         </form>
+        <div id="search-area" hidden>
+          <p class="muted results-note" id="search-summary" aria-live="polite"></p>
+          <ul class="results" id="search-results"></ul>
+          <p class="muted results-note" id="search-credit" hidden>Player data provided by <a href="https://www.pdga.com" rel="noopener">PDGA</a>.</p>
+        </div>
         <p class="count" id="active-count" aria-live="polite"></p>
         <div id="favorites"></div>
       </section>
@@ -410,6 +428,7 @@
     <form id="card-form" novalidate>
       <p class="card-name" id="card-name" tabindex="-1"></p>
       <p class="muted card-facts" id="card-facts"></p>
+      <p class="card-facts" id="card-pdga" hidden><a id="card-pdga-link" href="https://www.pdga.com" target="_blank" rel="noopener">Player page on pdga.com</a></p>
       <div class="field" id="card-name-field" hidden>
         <label for="card-typed-name">Name to show</label>
         <input type="text" id="card-typed-name" autocomplete="off" maxlength="40">
@@ -861,6 +880,11 @@
         var sample = data.source === "sample";
         $("add-sample").hidden = !sample;
         $("add-pdga").hidden = sample;
+        var byName = Boolean(data.nameSearch);
+        $("pdga-number-label").textContent = byName ? "Find a player: name or PDGA number" : "Add a player by PDGA number";
+        $("pdga-number").setAttribute("inputmode", byName ? "text" : "numeric");
+        $("pdga-number").maxLength = byName ? 60 : 9;
+        if (sample) $("search-area").hidden = true;
         if (sample) {
           var pick = $("sample-pick");
           var keep = pick.value;
@@ -892,7 +916,10 @@
           if (line) facts.push(line.text);
           $("card-facts").textContent = facts.join(" · ");
           $("card-name-field").hidden = true;
+          $("card-pdga").hidden = Boolean(player.sample);
+          $("card-pdga-link").href = "https://www.pdga.com/player/" + encodeURIComponent(player.id);
         } else {
+          $("card-pdga").hidden = true;
           $("card-name").textContent = "No recent events found for #" + player.id;
           $("card-facts").textContent = "You can still add this player with a name of your choice. PDGA's name replaces it once they play.";
           $("card-name-field").hidden = false;
@@ -910,6 +937,7 @@
         if ($("card").open) $("card").close();
         if (added) {
           $("pdga-number").value = "";
+          clearResults();
           if (data.source !== "sample") $("pdga-number").focus();
           else if (!$("sample-pick").disabled) $("sample-pick").focus();
           else $("fav-title").focus();
@@ -927,33 +955,113 @@
           if (p) openCard({ id: p.id, name: p.name, found: true, sample: true, now: (playerFor(p.id) || {}).now }, $("sample-choose"));
           return;
         }
-        var num = $("pdga-number").value.trim();
-        if (!/^[0-9]{1,9}$/.test(num)) {
+        var text = $("pdga-number").value.trim();
+        var num = text.replace(/^#/, "");
+        if (/^[0-9]{1,9}$/.test(num)) {
+          clearResults();
+          lookUp(num, $("lookup"));
+          return;
+        }
+        if (!data.nameSearch) {
           $("add-error").textContent = "Enter the player's PDGA number (digits only).";
           $("pdga-number").focus();
           return;
         }
+        if (text.length < 2) {
+          $("add-error").textContent = "Type a name (like Paul McBeth) or a PDGA number.";
+          $("pdga-number").focus();
+          return;
+        }
+        search(text);
+      });
+
+      function busy(btn, on) {
+        btn.disabled = on;
+        if (btn.id === "lookup") btn.textContent = on ? "Searching..." : "Search";
+      }
+
+      function getJson(path) {
+        return fetch(BASE + path, { cache: "no-store" })
+          .then(function (res) { return res.json().then(function (body) { return { ok: res.ok, body: body }; }); })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.body && r.body.error || "Something went wrong.");
+            return r.body;
+          });
+      }
+
+      function failText(err) {
+        return err.message && !/fetch|network/i.test(err.message) ? err.message : "Could not reach the server. Check your connection.";
+      }
+
+      /* One PDGA number: the player's events (now or next), then the add card. */
+      function lookUp(num, btn) {
         if (data.settings.favorites.some(function (f) { return f.id === num; })) {
           $("add-error").textContent = "That player is already in your list.";
           return;
         }
+        busy(btn, true);
+        getJson("/api/lookup?pdga=" + encodeURIComponent(num))
+          .then(function (body) { busy(btn, false); openCard(body, btn); })
+          .catch(function (err) {
+            $("add-error").textContent = failText(err);
+            busy(btn, false);
+            btn.focus();
+          });
+      }
+
+      function clearResults() {
+        $("search-area").hidden = true;
+        $("search-results").textContent = "";
+        $("search-summary").textContent = "";
+      }
+
+      /* A name: PDGA's matching players as a list; picking one looks them up and opens the card. */
+      function search(text) {
         var btn = $("lookup");
-        btn.disabled = true;
-        btn.textContent = "Searching...";
-        fetch(BASE + "/api/lookup?pdga=" + num, { cache: "no-store" })
-          .then(function (res) { return res.json().then(function (body) { return { ok: res.ok, body: body }; }); })
-          .then(function (r) {
-            if (!r.ok) throw new Error(r.body && r.body.error || "Could not look up that number.");
-            btn.disabled = false;
-            btn.textContent = "Search";
-            openCard(r.body, btn);
+        busy(btn, true);
+        clearResults();
+        getJson("/api/search?q=" + encodeURIComponent(text))
+          .then(function (body) {
+            busy(btn, false);
+            var list = $("search-results");
+            var players = body.players || [];
+            $("search-area").hidden = false;
+            $("search-credit").hidden = !players.length;
+            $("search-summary").textContent = !players.length ? "No PDGA players match \u201c" + text + "\u201d. Try the last name only, or the PDGA number."
+              : players.length + (players.length === 1 ? " player" : " players") + (body.more ? " shown, more match: add a first name to narrow it." : " found.") + " Pick one to add.";
+            players.forEach(function (p) {
+              var li = el("li");
+              var b = el("button", "pick");
+              b.type = "button";
+              var have = data.settings.favorites.some(function (f) { return f.id === p.id; });
+              b.appendChild(el("strong", null, p.name));
+              var bits = ["#" + p.id];
+              if (p.place) bits.push(p.place);
+              if (p.rating) bits.push("rating " + p.rating);
+              if (p.classification) bits.push(p.classification);
+              if (!p.current) bits.push("membership expired");
+              if (have) bits.push("already in your list");
+              b.appendChild(el("span", null, bits.join(" \u00b7 ")));
+              b.disabled = have;
+              b.addEventListener("click", function () { $("add-error").textContent = ""; lookUp(p.id, b); });
+              var a = el("a", null, "PDGA page");
+              a.href = "https://www.pdga.com/player/" + encodeURIComponent(p.id);
+              a.target = "_blank";
+              a.rel = "noopener";
+              a.setAttribute("aria-label", "PDGA page for " + p.name);
+              li.appendChild(b);
+              li.appendChild(a);
+              list.appendChild(li);
+            });
+            var first = list.querySelector("button.pick:not(:disabled)");
+            if (first) first.focus(); else $("pdga-number").focus();
           })
           .catch(function (err) {
-            $("add-error").textContent = err.message && !/fetch|network/i.test(err.message) ? err.message : "Could not reach the server. Check your connection.";
-            btn.disabled = false;
-            btn.textContent = "Search";
+            $("add-error").textContent = failText(err);
+            busy(btn, false);
+            $("pdga-number").focus();
           });
-      });
+      }
 
       $("card-cancel").addEventListener("click", function () { closeCard(false); });
       $("card").addEventListener("cancel", function (e) { e.preventDefault(); closeCard(false); });  // Escape

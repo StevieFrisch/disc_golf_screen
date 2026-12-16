@@ -10,6 +10,7 @@
  *   GET  /s/<SETTINGS_TOKEN>/api/settings   settings, board status, source info
  *   PUT  /s/<SETTINGS_TOKEN>/api/settings   save settings (JSON body, partial is fine)
  *   GET  /s/<SETTINGS_TOKEN>/api/lookup?pdga=<number>   look up a player by PDGA number (name, now or next event)
+ *   GET  /s/<SETTINGS_TOKEN>/api/search?q=<name or number>   find players (PDGA REST API, needs PDGA_USERNAME/PASSWORD)
  *   GET  /s/<SETTINGS_TOKEN>/api/view       live mirror: the board's reply plus where it last said it was
  *   GET  /s/<SETTINGS_TOKEN>/board          full-size live mirror of the real board, with a debug panel
  *   GET  /s/<SETTINGS_TOKEN>/js/<file>      font.js, display.js, screens.js, mirror.js (js/board-mirror.js) for the mirror (as text)
@@ -237,6 +238,7 @@ async function boardReply(env, settings, snapshot, now) {
  * and the event they are playing now or next. From the real source's lookups plus the board data.
  */
 const LOOKUPS_PER_HOUR = 30;
+const SEARCHES_PER_HOUR = 60;  // name searches (PDGA REST API), counted apart from lookups
 
 function todayUtc(now) {
   return now.toISOString().slice(0, 10);
@@ -277,14 +279,36 @@ async function playersPayload(env, settings, now) {
   });
 }
 
-/* At most LOOKUPS_PER_HOUR phone lookups, so a stuck page can never flood PDGA. */
-async function allowLookup(env, now) {
+/* At most LOOKUPS_PER_HOUR phone lookups (and SEARCHES_PER_HOUR searches), so a stuck page can never flood PDGA. */
+async function allowLookup(env, now, key = "lookup_count", limit = LOOKUPS_PER_HOUR) {
   const hour = now.toISOString().slice(0, 13);
-  const used = (await getValue(env, "lookup_count")) || {};
+  const used = (await getValue(env, key)) || {};
   const count = used.hour === hour ? used.count : 0;
-  if (count >= LOOKUPS_PER_HOUR) return false;
-  await putValue(env, "lookup_count", { hour, count: count + 1 });
+  if (count >= limit) return false;
+  await putValue(env, key, { hour, count: count + 1 });
   return true;
+}
+
+const SEARCH_ERRORS = {
+  login: "The PDGA login stored on the server did not work. Check it, then try again in 10 minutes.",
+  busy: "PDGA is busy. Try again in a minute.",
+  bad: "Type a name or a PDGA number.",
+  down: "PDGA did not answer. Try again in a minute."
+};
+
+/* The phone's player search by name or number (PDGA REST API). Results are not stored. */
+async function handleSearch(env, url) {
+  const text = (url.searchParams.get("q") || "").trim();
+  if (sourceFor(env) !== pdga || !pdga.restReady(env)) return json({ error: "Searching by name needs the PDGA login on the server." }, 400);
+  if (!pdga.searchTries(text)) return json({ error: "Type a name (like Paul McBeth) or a PDGA number." }, 400);
+  const now = new Date();
+  if (!(await allowLookup(env, now, "search_count", SEARCHES_PER_HOUR))) return json({ error: "Too many searches this hour. Try again later." }, 429);
+  try {
+    return json(await pdga.searchPlayers(env, text, now.getTime()));
+  } catch (err) {
+    console.warn("search failed:", err.message);
+    return json({ error: SEARCH_ERRORS[err.kind] || SEARCH_ERRORS.down }, err.kind === "bad" ? 400 : err.kind === "busy" ? 429 : 502);
+  }
 }
 
 async function handleLookup(env, url) {
@@ -296,6 +320,15 @@ async function handleLookup(env, url) {
   if (!(await allowLookup(env, now))) return json({ error: "Too many lookups this hour. Try again later." }, 429);
   try {
     const found = await source.lookUpOne(env, id);
+    /* No recent events, so no name from the Live API: ask the REST API for it when the login is there. */
+    if (!found.found && source.restReady && source.restReady(env)) {
+      try {
+        const p = await source.restName(env, id, now.getTime());
+        if (p) { found.found = true; found.name = p.name; }
+      } catch (err) {
+        console.warn("name lookup failed:", err.message);
+      }
+    }
     return json({ id, found: found.found, name: found.name, division: found.division, ...nowAndNext(id, found.events, null, todayUtc(now)) });
   } catch (err) {
     console.warn("lookup failed:", err.message);
@@ -315,6 +348,7 @@ async function settingsPayload(env) {
     players: await playersPayload(env, settings, now),
     patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
     roster: source.roster,
+    nameSearch: source === pdga && pdga.restReady(env),
     options: { pageSeconds: PAGE_SECONDS, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, lifeColors: LIFE_COLORS },
     display: (await boardReply(env, settings, await currentSnapshot(env, settings), now)).display
   };
@@ -352,6 +386,11 @@ async function handleSettings(request, env, url, token) {
       return json(await settingsPayload(env));
     }
     return json({ error: "Method not allowed" }, 405);
+  }
+
+  if (rest === "/api/search") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    return handleSearch(env, url);
   }
 
   if (rest === "/api/lookup") {

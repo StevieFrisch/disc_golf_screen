@@ -18,7 +18,8 @@
  *
  * Settings (env): PDGA_PLAYER_EVENTS_URL (private, with {pdga} for the PDGA number; never
  * commit it), PDGA_USER_AGENT (optional).
- * Local testing only (needs DEV=1): PDGA_TEST_EVENT=<TournID> treats that one event as live
+ * Local testing only (needs DEV=1): PDGA_REST_BASE=<url> sends the player search to a fake PDGA.
+ * PDGA_TEST_EVENT=<TournID> treats that one event as live
  * for every favorite, whatever its dates, and skips the player events lookups. Use it with a
  * finished event to try the whole flow without waiting for a live round.
  */
@@ -391,6 +392,157 @@ export async function lookUpOne(env, id) {
   state.players[id] = entry;
   await putValue(env, "pdga_state", state);
   return { found: Boolean(entry.name), name: entry.name, division: entry.division, events: entry.events };
+}
+
+/* ---------- PDGA REST API: player search for the phone ---------- */
+/*
+ * https://api.pdga.com/services/json (PDGA Developer Program, owner cleared with PDGA 2026-12-15).
+ * Needs the owner's PDGA login as Cloudflare secrets PDGA_USERNAME and PDGA_PASSWORD (he stores
+ * them himself with `wrangler secret put`; never in the repo). One session is kept in D1
+ * ("pdga_rest_session") and reused; a new login only when PDGA rejects it. After a failed login
+ * no new try for LOGIN_RETRY_AFTER, so a wrong password can never hammer his account.
+ * PDGA limit: 70 requests every 10 s per IP; the phone is held far below that (index.js).
+ * Search results are shown, never stored.
+ */
+const REST_BASE = "https://api.pdga.com/services/json";
+
+/* Local testing only (needs DEV=1): PDGA_REST_BASE points the search at a fake PDGA. */
+function restBase(env) {
+  return env.DEV === "1" && env.PDGA_REST_BASE ? env.PDGA_REST_BASE : REST_BASE;
+}
+const LOGIN_RETRY_AFTER = 10 * MINUTE;
+export const SEARCH_LIMIT = 20;
+
+export function restReady(env) {
+  return Boolean(env.PDGA_USERNAME && env.PDGA_PASSWORD);
+}
+
+/*
+ * What the phone typed, as PDGA queries to try in order (the second only if the first finds
+ * nobody): a number; "Last" (then as a first name); "First Last" (then "Last First");
+ * "First Middle Last" (then "First Middle" + "Last"); "Last, First". null if unusable.
+ */
+export function searchTries(text) {
+  const first = searchParams(text);
+  if (!first) return null;
+  const t = String(text).trim().replace(/\s+/g, " ");
+  const words = t.split(" ");
+  if (first.pdga_number || t.includes(",")) return [first];
+  if (words.length === 1) return [first, { first_name: words[0] }];
+  if (words.length === 2) return [first, { first_name: words[1], last_name: words[0] }];
+  return [first, { first_name: words.slice(0, -1).join(" "), last_name: words[words.length - 1] }];
+}
+
+function searchParams(text) {
+  const t = String(text || "").trim().replace(/\s+/g, " ");
+  if (/^#?\d{1,9}$/.test(t)) return { pdga_number: t.replace("#", "") };
+  if (!t || t.length > 60 || /[^\p{L}\p{M}' .,-]/u.test(t)) return null;
+  const comma = t.indexOf(",");
+  if (comma !== -1) {
+    const last = t.slice(0, comma).trim(), first = t.slice(comma + 1).trim();
+    if (!last) return null;
+    return first ? { first_name: first, last_name: last } : { last_name: last };
+  }
+  const words = t.split(" ");
+  if (words.length === 1) return { last_name: words[0] };
+  return { first_name: words[0], last_name: words.slice(1).join(" ") };
+}
+
+/* One player from PDGA's answer, only what the phone shows. */
+export function mapRestPlayer(p) {
+  const name = [p.first_name, p.last_name].map((x) => String(x || "").trim()).filter(Boolean).join(" ");
+  const place = [p.city, p.state_prov, p.country].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+  const expires = p.membership_expiration_date || null;
+  return {
+    id: String(p.pdga_number || "").trim(),
+    name,
+    place: place || null,
+    rating: num(p.rating),
+    classification: p.classification === "P" ? "Pro" : p.classification === "A" ? "Am" : null,
+    current: /current/i.test(String(p.membership_status || "")),
+    expires
+  };
+}
+
+class RestError extends Error {
+  constructor(message, kind) {
+    super(message);
+    this.kind = kind;  // "login", "busy", "bad", "down"
+  }
+}
+
+async function restLogin(env, now) {
+  const failed = await getValue(env, "pdga_rest_login_failed");
+  if (failed && now - failed.at < LOGIN_RETRY_AFTER) throw new RestError("PDGA login failed recently", "login");
+  const res = await fetch(restBase(env) + "/user/login", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", "user-agent": env.PDGA_USER_AGENT || DEFAULT_USER_AGENT },
+    body: JSON.stringify({ username: env.PDGA_USERNAME, password: env.PDGA_PASSWORD })
+  });
+  if (res.status === 429) throw new RestError("PDGA rate limit", "busy");
+  let body = null;
+  try { body = await res.json(); } catch (e) { /* not JSON */ }
+  if (!res.ok || !body || !body.session_name || !body.sessid) {
+    if (res.status >= 500) throw new RestError("PDGA login returned HTTP " + res.status, "down");
+    await putValue(env, "pdga_rest_login_failed", { at: now, status: res.status });
+    throw new RestError("PDGA login was refused (HTTP " + res.status + ")", "login");
+  }
+  const session = { session_name: body.session_name, sessid: body.sessid, token: body.token || null, at: now };
+  await putValue(env, "pdga_rest_session", session);
+  await putValue(env, "pdga_rest_login_failed", null);
+  return session;
+}
+
+/* GET a REST service with the saved session; logs in (once more) when there is none or it was rejected. */
+async function restGet(env, path, params, now) {
+  let session = await getValue(env, "pdga_rest_session");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!session) session = await restLogin(env, now);
+    const headers = {
+      accept: "application/json",
+      "user-agent": env.PDGA_USER_AGENT || DEFAULT_USER_AGENT,
+      cookie: session.session_name + "=" + session.sessid
+    };
+    if (session.token) headers["x-csrf-token"] = session.token;
+    const res = await fetch(restBase(env) + path + "?" + new URLSearchParams(params).toString(), { headers });
+    if (res.status === 401 || res.status === 403) {
+      await putValue(env, "pdga_rest_session", null);
+      session = null;
+      continue;
+    }
+    if (res.status === 429) throw new RestError("PDGA rate limit", "busy");
+    if (res.status === 404) return { players: [] };  // nothing matched
+    if (res.status === 400) throw new RestError("PDGA did not accept the search", "bad");
+    if (!res.ok) throw new RestError("PDGA search returned HTTP " + res.status, "down");
+    return res.json();
+  }
+  throw new RestError("PDGA kept rejecting the session", "login");
+}
+
+/*
+ * The phone's search: up to SEARCH_LIMIT players for a name or number, best known first
+ * (current members, then by rating). One request, or two when the first reading of the name
+ * finds nobody (see searchTries). Returns { players, more }.
+ */
+export async function searchPlayers(env, text, now = Date.now()) {
+  const tries = searchTries(text);
+  if (!tries) throw new RestError("Type a name or a PDGA number.", "bad");
+  let list = [];
+  for (const params of tries) {
+    const body = await restGet(env, "/players", { ...params, limit: SEARCH_LIMIT + 1 }, now);
+    list = Array.isArray(body && body.players) ? body.players : [];
+    if (list.length) break;
+  }
+  const players = list.map(mapRestPlayer).filter((p) => /^\d+$/.test(p.id) && p.name);
+  players.sort((a, b) => (b.current - a.current) || ((b.rating || 0) - (a.rating || 0)) || a.name.localeCompare(b.name));
+  return { players: players.slice(0, SEARCH_LIMIT), more: players.length > SEARCH_LIMIT };
+}
+
+/* PDGA's name for one number (for the add card when the player has no recent events), or null. */
+export async function restName(env, id, now = Date.now()) {
+  const body = await restGet(env, "/players", { pdga_number: id }, now);
+  const p = Array.isArray(body && body.players) ? body.players.map(mapRestPlayer).find((x) => x.id === String(id)) : null;
+  return p && p.name ? p : null;
 }
 
 /* What the phone shows about each saved player: PDGA's name and their events, from the lookups. */
