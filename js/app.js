@@ -160,7 +160,7 @@
     else if (state.life) Life.draw(fb, state.life, Life.clockText(Date.now(), -new Date().getTimezoneOffset()), state.display && state.display.lifeColor);
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
-    led.draw();
+    led.draw(Boolean(state.life));
     updatePower();
   }
 

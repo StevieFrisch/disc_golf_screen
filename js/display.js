@@ -90,8 +90,15 @@ function LedRenderer(canvas, fb) {
   this.buildBase();
 }
 
-/* The unlit panel is drawn once and reused every frame. */
+/* The unlit panel is drawn once and reused every frame (plus a plain black one, for screens that hide unlit LEDs). */
 LedRenderer.prototype.buildBase = function () {
+  var blank = document.createElement("canvas");
+  blank.width = this.canvas.width;
+  blank.height = this.canvas.height;
+  var bctx = blank.getContext("2d");
+  bctx.fillStyle = "#000";
+  bctx.fillRect(0, 0, blank.width, blank.height);
+  this.blank = blank;
   var base = document.createElement("canvas");
   base.width = this.canvas.width;
   base.height = this.canvas.height;
@@ -117,9 +124,10 @@ LedRenderer.prototype.setLook = function (look) {
   this.buildBase();
 };
 
-LedRenderer.prototype.draw = function () {
+/* hideUnlit: unlit LEDs stay plain black instead of faint gray dots (the Game of Life, owner's choice). */
+LedRenderer.prototype.draw = function (hideUnlit) {
   var ctx = this.ctx, p = this.pitch, px = this.fb.pixels, w = this.fb.width;
-  ctx.drawImage(this.base, 0, 0);
+  ctx.drawImage(hideUnlit ? this.blank : this.base, 0, 0);
   for (var y = 0; y < this.fb.height; y++) {
     for (var x = 0; x < w; x++) {
       var i = (y * w + x) * 3;

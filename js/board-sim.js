@@ -185,7 +185,7 @@
     else if (!state.pages.length) Screens.drawIdle(fb, state.snapshot, state.frame);
     else Screens.drawPage(fb, state.pages[state.pageIndex], state.pageIndex, state.pages.length);
     toPanelColors();
-    led.draw();
+    led.draw(Boolean(state.life));
   }
 
   /* ---------- debug panel ---------- */
@@ -411,7 +411,7 @@
       if (f.seq !== py.seq) { py.seq = f.seq; compareFrame(f, got); }
       fb.pixels.set(got);
       toPanelColors();
-      led.draw();
+      led.draw(f.screen === "life");
     }, function () { py.busy = false; unreachable(); });
   }
 

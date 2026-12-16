@@ -124,7 +124,7 @@ var BoardMirror = (function () {
         }
       }
       toPanelColors(fb.pixels);
-      led.draw();
+      led.draw(Boolean(shownLife));
       if (opts.onFrame) {
         opts.onFrame({
           view: view, pages: pages, screen: screen,
