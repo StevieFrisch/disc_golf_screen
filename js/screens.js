@@ -627,7 +627,9 @@ var Screens = (function () {
    *            "PAUSED ON SPOTIFY" at x 2, y 1
    *   y 11-20  title at 2x, x 2-125
    *   y 25     artists (joined by ", "), y 32 album, x 2-125
-   *   y 50-52  progress bar x 2-125; y 57 time so far (left) and length (right edge x 125)
+   *   y 50-52  progress bar x 2-125; y 57 time so far (left) and length (right edge x 113)
+   *   x 117-125, y 54-62  a small record turning at 33 rpm (owner, 2026-12-16), one of 8 steps
+   *            by the song position (spotifyRecordStep), so it stands still while paused
    * With a cover (owner's layout A):
    *   y 0-6    the same band
    *   x 0-47, y 10-57  the cover
@@ -641,6 +643,30 @@ var Screens = (function () {
     album: [90, 90, 90], bar: [40, 40, 40], time: [170, 170, 170]
   };
   var SCROLL_STEP_MS = 100, SCROLL_PAUSE_MS = 2000;
+  /* The record: 9 x 9, a dark disc with one groove, a green label, the hole, and a glint that goes
+     round clockwise in 8 steps (33 1/3 turns a minute: 1800 ms a turn, 225 ms a step). */
+  var RECORD_STEP_MS = 225, RECORD = { disc: [45, 45, 45], groove: [80, 80, 80], label: [30, 215, 96], glint: [210, 210, 210] };
+  var RECORD_GLINT = [[0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2]];
+
+  function spotifyRecordStep(positionMs) {
+    return Math.floor(Math.max(0, positionMs || 0) / RECORD_STEP_MS) % 8;
+  }
+
+  /* The record at its step for this position: its 9 x 9 square cleared, then drawn. */
+  function drawSpotifyRecord(fb, lay, positionMs) {
+    if (!lay.record) return;
+    var cx = lay.record.x + 4, cy = lay.record.y + 4, g = RECORD_GLINT[spotifyRecordStep(positionMs)];
+    fb.fillRect(lay.record.x, lay.record.y, 9, 9, [0, 0, 0]);
+    for (var dy = -4; dy <= 4; dy++) {
+      for (var dx = -4; dx <= 4; dx++) {
+        var d = dx * dx + dy * dy;
+        if (d > 20) continue;
+        var c = d === 0 ? [0, 0, 0] : d <= 2 ? RECORD.label : d >= 9 && d <= 10 ? RECORD.groove : RECORD.disc;
+        if (dx === g[0] && dy === g[1]) c = RECORD.glint;
+        fb.setPixel(cx + dx, cy + dy, c);
+      }
+    }
+  }
 
   function clockTime(ms) {
     var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
@@ -698,7 +724,7 @@ var Screens = (function () {
     if (sp.title) lines.push({ text: String(sp.title), x: 2, y: 11, w: W - 4, s: 2, c: SPOTIFY.title });
     if (artists) lines.push({ text: artists, x: 2, y: 25, w: W - 4, s: 1, c: SPOTIFY.artist });
     if (sp.album) lines.push({ text: String(sp.album), x: 2, y: 32, w: W - 4, s: 1, c: SPOTIFY.album });
-    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 3 };
+    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 15, record: { x: W - 11, y: 54 } };
   }
 
   function lineWidth(fb, line) { return scaledWidth(fb, line.text, line.s); }
@@ -720,7 +746,7 @@ var Screens = (function () {
     var paused = !sp.playing;
     positionMs = Math.floor(Math.max(0, positionMs || 0) / 1000) * 1000;
     fb.fillRect(lay.barX, lay.barY, lay.barW, 3, SPOTIFY.bar);
-    fb.fillRect(lay.barX, lay.timeY, lay.barW, 5, [0, 0, 0]);
+    fb.fillRect(lay.barX, lay.timeY, lay.right - lay.barX + 1, 5, [0, 0, 0]);
     var dur = sp.durationMs || 0, pos = Math.max(0, Math.min(positionMs || 0, dur || Infinity));
     if (dur > 0) {
       var w = Math.round(lay.barW * pos / dur);
@@ -747,6 +773,7 @@ var Screens = (function () {
     var lay = spotifyLayout(fb, sp, Boolean(art));
     lay.lines.forEach(function (l) { drawSpotifyLine(fb, l, positionMs); });
     drawSpotifyProgress(fb, sp, positionMs, lay);
+    drawSpotifyRecord(fb, lay, positionMs);
   }
 
   return {
@@ -757,6 +784,8 @@ var Screens = (function () {
     spotifyLayout: spotifyLayout,
     drawSpotifyLine: drawSpotifyLine,
     drawSpotifyProgress: drawSpotifyProgress,
+    drawSpotifyRecord: drawSpotifyRecord,
+    spotifyRecordStep: spotifyRecordStep,
     buildPages: buildPages,
     drawPage: drawPage,
     drawLeaderboard: drawLeaderboard,

@@ -24,7 +24,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import life
 import screens
 
-FIRMWARE = "py-v6"
+FIRMWARE = "py-v7"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -276,7 +276,8 @@ class Board:
             pos = screens.spotify_position(sp, self.spotify[1], t)
             key, lay = self.spotify_layout(sp, self.shown_art())
             self._spotify_pos = pos
-            return ("spotify", key, pos // 1000, screens.spotify_scrolls(self.fb, lay, pos), self.fb.brightness)
+            step = screens.spotify_record_step(pos) if lay.get("record") else None
+            return ("spotify", key, pos // 1000, screens.spotify_scrolls(self.fb, lay, pos), self.fb.brightness, step)
         if not self.pages and self.life is not None:
             return ("life", self.life.seed, self.life.tick, self.clock_text(now if now is not None else self.life_at), self.fb.brightness,
                     life.clean_color(self.display.get("lifeColor") if self.display else None))
@@ -311,6 +312,8 @@ class Board:
                         screens.draw_spotify_line(fb, line, pos)
                 if before[2] != want[2]:
                     screens.draw_spotify_progress(fb, sp, pos, lay)
+                if before[5] != want[5]:
+                    screens.draw_spotify_record(fb, lay, pos)
             else:
                 fb.clear()
                 screens.draw_spotify(fb, sp, pos, self.shown_art())

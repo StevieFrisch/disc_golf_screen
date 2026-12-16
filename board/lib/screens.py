@@ -767,6 +767,42 @@ SCROLL_PAUSE_MS = 2000
 BLACK = (0, 0, 0)
 
 
+# The record (9 x 9, bottom right without a cover): 8 steps a turn, 225 ms a step (33 1/3 rpm).
+RECORD_STEP_MS = 225
+RECORD = {"disc": (45, 45, 45), "groove": (80, 80, 80), "label": (30, 215, 96), "glint": (210, 210, 210)}
+RECORD_GLINT = ((0, -3), (2, -2), (3, 0), (2, 2), (0, 3), (-2, 2), (-3, 0), (-2, -2))
+
+
+def spotify_record_step(position_ms):
+    return (int(max(0, position_ms or 0)) // RECORD_STEP_MS) % 8
+
+
+def draw_spotify_record(fb, lay, position_ms):
+    """The record at its step for this position: its square cleared, then drawn."""
+    rec = lay.get("record")
+    if not rec:
+        return
+    cx, cy = rec["x"] + 4, rec["y"] + 4
+    g = RECORD_GLINT[spotify_record_step(position_ms)]
+    fb.fill_rect(rec["x"], rec["y"], 9, 9, (0, 0, 0))
+    for dy in range(-4, 5):
+        for dx in range(-4, 5):
+            d = dx * dx + dy * dy
+            if d > 20:
+                continue
+            if d == 0:
+                c = (0, 0, 0)
+            elif d <= 2:
+                c = RECORD["label"]
+            elif 9 <= d <= 10:
+                c = RECORD["groove"]
+            else:
+                c = RECORD["disc"]
+            if dx == g[0] and dy == g[1]:
+                c = RECORD["glint"]
+            fb.set_pixel(cx + dx, cy + dy, c)
+
+
 def clock_time(ms):
     s = max(0, int(ms // 1000))
     h, m, sec = s // 3600, (s // 60) % 60, s % 60
@@ -835,7 +871,7 @@ def spotify_layout(fb, sp, has_art):
         lines.append({"text": artists, "x": 2, "y": 25, "w": W - 4, "s": 1, "c": SPOTIFY["artist"]})
     if album:
         lines.append({"text": str(album), "x": 2, "y": 32, "w": W - 4, "s": 1, "c": SPOTIFY["album"]})
-    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 3}
+    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 15, "record": {"x": W - 11, "y": 54}}
 
 
 def _line_width(fb, line):
@@ -858,7 +894,7 @@ def draw_spotify_progress(fb, sp, position_ms, lay):
     paused = not sp.get("playing")
     position_ms = (int(max(0, position_ms or 0)) // 1000) * 1000
     fb.fill_rect(lay["barX"], lay["barY"], lay["barW"], 3, SPOTIFY["bar"])
-    fb.fill_rect(lay["barX"], lay["timeY"], lay["barW"], 5, BLACK)
+    fb.fill_rect(lay["barX"], lay["timeY"], lay["right"] - lay["barX"] + 1, 5, BLACK)
     dur = sp.get("durationMs") or 0
     pos = max(0, min(position_ms or 0, dur if dur else float("inf")))
     if dur > 0:
@@ -896,3 +932,4 @@ def draw_spotify(fb, sp, position_ms, art=None):
     for line in lay["lines"]:
         draw_spotify_line(fb, line, position_ms)
     draw_spotify_progress(fb, sp, position_ms, lay)
+    draw_spotify_record(fb, lay, position_ms)

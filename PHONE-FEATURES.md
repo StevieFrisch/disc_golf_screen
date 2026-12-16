@@ -297,6 +297,8 @@ and text too long for its space scrolls instead of being cut: still for 2 s, one
 board and the mirror scroll alike and paused text stands still. Without a cover the title is now
 always 2x (scrolling when long) instead of two lines at 1x. Board version 6 redraws only the parts
 that change (a scrolled line, the bar and times once a second); the cover is drawn once per album.
+Without a cover, a small record (9 x 9) turns in the bottom right corner next to the song length
+(owner, 2026-12-16, board version 7), timed by the song position, so it stands still when paused.
 Still to check on hardware day: drawing time on the S3 (the cover is 2,304 pixels; a scrolled line
 about 380).
 

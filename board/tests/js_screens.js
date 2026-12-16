@@ -157,7 +157,8 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["no length", { ...song, durationMs: 0 }, 5000],
     ["podcast over an hour", { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 4 * 3600000 + 5000, progressMs: 0, playing: true }, 3 * 3600000 + 61000],
     ["accents and symbols", { ...song, title: "Café Déjà Vu!", artists: ["Beyoncé", "Sigur Rós"], album: "Ægæan; [Live] 100% ~" }, 12345],
-    ["negative position", song, -500]
+    ["negative position", song, -500],
+    ["record, long time", { ...song, durationMs: 3 * 3600000 }, 2 * 3600000 + 59 * 60000 + 59000]
   ];
   /* A made-up 48 x 48 cover: 180 colors in bands and a circle (drawing test only; the server makes real ones). */
   const art = { size: 48, palette: [], index: [] };
@@ -176,6 +177,12 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
         spotifyCases.push({ name: name + (withArt ? ", cover" : "") + (at !== pos ? " at " + at : ""), sp, pos: at, art: withArt ? art : null, pixels: hex(fb) });
       }
     }
+  }
+  /* The record's 8 steps, and the edges between them (no cover only; with a cover it is not drawn). */
+  for (const at of [0, 224, 225, 449, 450, 675, 900, 1125, 1350, 1575, 1799, 1800, 123456]) {
+    const fb = fresh();
+    Screens.drawSpotify(fb, song, at, null);
+    spotifyCases.push({ name: "record at " + at, sp: song, pos: at, art: null, pixels: hex(fb) });
   }
   const scrolls = [[100, 74, 0], [100, 74, 2000], [100, 74, 2550], [100, 74, 4700], [100, 74, 6700], [74, 74, 5000], [300, 124, 123456.7], [80, 74, -5]]
     .map(([tw, aw, p]) => ({ tw, aw, p, want: Screens.spotifyScroll(tw, aw, p) }));
