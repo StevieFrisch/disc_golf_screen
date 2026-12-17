@@ -1066,7 +1066,9 @@
         return e;
       }
 
-      function say(text, isError) {
+      /* The message at the bottom. quiet: shown but not announced (the countdown's every second). */
+      function say(text, isError, quiet) {
+        $("saved").setAttribute("aria-live", quiet ? "off" : "polite");
         $("saved").textContent = text;
         $("saved").classList.toggle("error", Boolean(isError));
       }
@@ -1100,6 +1102,7 @@
       function save(partial, savedNote) {
         say("Saving...");
         clearTimeout(sayTimer);
+        stopPickup();
         var focus = whereFocus();
         return request("PUT", partial).then(function (next) {
           data = next;
@@ -1109,8 +1112,10 @@
             var again = document.querySelector(focus);
             if (again && !again.disabled) again.focus();
           }
-          say(savedNote || boardWhen());
-          sayTimer = setTimeout(function () { say(""); }, 4000);
+          if (savedNote || !startPickup()) {
+            say(savedNote || boardWhen());
+            sayTimer = setTimeout(function () { say(""); }, 4000);
+          }
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
         });
@@ -1248,7 +1253,59 @@
       }
       setInterval(function () { if (data && data.status) renderStatus(); }, 1000);
 
-      /* After a save: when the board will have it (its next check-in). */
+      /*
+       * After a save (owner, 2026-12-17: "not a guessing game"): the message stays and counts down to the
+       * board's next check-in (the server's nextIn), then asks the server every 2 s until the board has
+       * checked in after the save (its lastSeen at or after the save, on the server's clock), says
+       * "Board updated." and goes. Board offline or never seen: boardWhen's message for 4 s instead.
+       */
+      var pickup = null, pickupTimer = null;
+      function stopPickup() {
+        clearInterval(pickupTimer);
+        pickupTimer = null;
+        pickup = null;
+      }
+      function startPickup() {
+        var st = data && data.status;
+        if (!st || st.state !== "online" || st.nextIn == null || !st.lastSeen) return false;
+        var now = Date.now();
+        pickup = { due: now + st.nextIn * 1000, savedAt: Date.parse(st.lastSeen) + (st.secondsAgo || 0) * 1000, asked: 0, polls: 0 };
+        say(countdownText(st.nextIn));
+        pickupTimer = setInterval(stepPickup, 1000);
+        return true;
+      }
+      function countdownText(left) {
+        return left > 1 ? "Saved. Board updating in " + left + " sec." : "Saved. Board updating now\u2026";
+      }
+      function stepPickup() {
+        if (!pickup) return;
+        var left = Math.ceil((pickup.due - Date.now()) / 1000);
+        if (left > 0) { say(countdownText(left), false, true); return; }
+        say(countdownText(0), false, true);
+        if (pickup.asked || Date.now() - pickup.due < (pickup.polls ? 2000 * pickup.polls : 0)) return;
+        if (pickup.polls >= 20) {  // about 40 s past its check-in: it missed one (Wi-Fi?)
+          stopPickup();
+          say("Saved. The board did not check in on time; it picks this up at its next check-in.");
+          sayTimer = setTimeout(function () { say(""); }, 6000);
+          return;
+        }
+        pickup.asked = 1;
+        pickup.polls++;
+        var mine = pickup;
+        request("GET").then(function (fresh) {
+          if (pickup !== mine) return;  // saved again meanwhile: that one is tracked now
+          mine.asked = 0;
+          if (data && fresh.status) { data.status = fresh.status; renderStatus(); }
+          var seen = fresh.status && fresh.status.lastSeen ? Date.parse(fresh.status.lastSeen) : NaN;
+          if (seen >= mine.savedAt) {
+            stopPickup();
+            say("Board updated.");
+            sayTimer = setTimeout(function () { say(""); }, 3000);
+          }
+        }).catch(function () { if (pickup === mine) mine.asked = 0; });
+      }
+
+      /* After a save, when the board is offline or not known yet: when it will have the change. */
       function boardWhen() {
         var st = data && data.status;
         if (!st || st.state === "never") return "Saved. The board picks this up when it first connects.";
