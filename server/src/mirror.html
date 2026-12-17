@@ -152,7 +152,13 @@
             st.state === "online" ? "ok" : "bad"],
           ["Software", st.fw ? st.fw + (fwOld ? " (older than this mirror: pixels may differ)" : "") : "-", fwOld ? "warn" : ""],
           ["Wi-Fi signal", st.rssi == null ? "-" : st.rssi + " dBm (" + (st.rssi > -60 ? "strong" : st.rssi > -72 ? "fine" : "weak") + ")", st.rssi != null && st.rssi <= -72 ? "warn" : ""],
-          ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"]
+          ["Page it reported", st.page ? st.page + ", up " + Math.round((st.pageAge || 0) / 1000) + " s at that check-in" : "none yet"],
+          ["Running for", typeof st.upt === "number" ? (st.upt < 120 ? st.upt + " s" : st.upt < 7200 ? Math.round(st.upt / 60) + " min" : Math.round(st.upt / 3600) + " h") +
+            " at that check-in, started after " + (st.rr || "?").toLowerCase().replace(/_/g, " ") : "- (board older than version 17)",
+            st.rr === "BROWNOUT" || st.rr === "WATCHDOG" ? "warn" : ""],
+          ["Restarts", (v.boots || []).length ? (v.boots || []).slice(-5).reverse().map(function (b) {
+            return new Date(b.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" }) + " " + (b.rr || "?").toLowerCase().replace(/_/g, " ") + " (release " + (b.rel == null ? "-" : b.rel) + ")";
+          }).join(", ") : "none recorded", ""]
         ].concat(updateRows(v.updates)));
         fillKv("dbg-display", [
           ["Board state", ({ golf: "PDGA Leaderboard", idle: "Idle Animation", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", weather: "Weather" }[d.chosen || d.state] || "PDGA Leaderboard") +

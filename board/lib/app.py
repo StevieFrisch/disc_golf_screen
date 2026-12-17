@@ -38,6 +38,16 @@ HEIGHT = 64
 WATCHDOG_S = 120  # resets the board if the loop hangs (for example a stuck network call)
 
 
+def reset_reason():
+    """Why the chip last started: POWER_ON, SOFTWARE, BROWNOUT, WATCHDOG, RESET_PIN or UNKNOWN.
+    Sent with every check-in (rr), with the seconds since then (upt), so the server can list the
+    board's restarts (added 2026-12-16 after an update loop on the real board)."""
+    try:
+        return str(microcontroller.cpu.reset_reason).split(".")[-1]
+    except Exception:  # noqa: BLE001 - not on every build
+        return "?"
+
+
 
 
 def live_round(reply):
@@ -107,6 +117,16 @@ def main(up):
     def now_ms():
         return time.monotonic_ns() // 1000000
 
+    started_ms = now_ms()
+    why = reset_reason()
+    print("Started after", why)
+
+    def checkin_extra():
+        q = dict(up.query())
+        q["rr"] = why
+        q["upt"] = (now_ms() - started_ms) // 1000
+        return q
+
 
     def show():
         display.refresh(minimum_frames_per_second=0)
@@ -130,7 +150,7 @@ def main(up):
     if adafruit_requests:
         pool = socketpool.SocketPool(wifi.radio)
         session = adafruit_requests.Session(pool, ssl.create_default_context())
-        ask_server = Checkin(session, setting("SCOREBOARD_URL", ""), setting("BOARD_TOKEN", ""), FIRMWARE, extra=up.query)
+        ask_server = Checkin(session, setting("SCOREBOARD_URL", ""), setting("BOARD_TOKEN", ""), FIRMWARE, extra=checkin_extra)
     else:
         ask_server = None
 

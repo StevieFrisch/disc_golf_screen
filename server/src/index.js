@@ -192,10 +192,26 @@ async function handleBoard(request, env, url) {
   const age = Number(url.searchParams.get("age"));
   const rel = url.searchParams.has("rel") && /^\d{1,6}$/.test(url.searchParams.get("rel")) ? Number(url.searchParams.get("rel")) : null;
   await releases.noteBoardReport(env, rel, (url.searchParams.get("upd") || "").slice(0, 100), now);
+  /* Why the chip last started (rr) and the seconds since (upt), from board version 17: a restart is
+     a check-in whose uptime went down; the last 20 are kept in board_boots for the debug views. */
+  const fw = (url.searchParams.get("fw") || "").slice(0, 20) || null;
+  const uptRaw = Number(url.searchParams.get("upt"));
+  const upt = url.searchParams.has("upt") && Number.isFinite(uptRaw) ? Math.max(0, Math.round(uptRaw)) : null;
+  const rr = (url.searchParams.get("rr") || "").replace(/[^A-Z_?]/g, "").slice(0, 20) || null;
+  if (upt !== null) {
+    const before = await getValue(env, "board_status");
+    if (!before || typeof before.upt !== "number" || upt < before.upt) {
+      const boots = (await getValue(env, "board_boots")) || [];
+      boots.push({ at: new Date(now.getTime() - upt * 1000).toISOString(), rr, rel, fw });
+      await putValue(env, "board_boots", boots.slice(-20));
+    }
+  }
   await putValue(env, "board_status", {
     rel,
     lastSeen: now.toISOString(),
-    fw: (url.searchParams.get("fw") || "").slice(0, 20) || null,
+    fw,
+    rr,
+    upt,
     rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
@@ -284,7 +300,9 @@ async function handleAdmin(request, env, url) {
   const status = async () => {
     const board = boardStatus(await getValue(env, "board_status"), now);
     return {
-      board: { state: board.state, lastSeen: board.lastSeen, fw: board.fw || null, rel: board.rel != null ? board.rel : null },
+      board: { state: board.state, lastSeen: board.lastSeen, fw: board.fw || null, rel: board.rel != null ? board.rel : null,
+        rr: board.rr || null, upt: typeof board.upt === "number" ? board.upt : null },
+      boots: ((await getValue(env, "board_boots")) || []).slice(-10),
       updates: await releases.updateStatus(env, board),
       releases: (await releases.listReleases(env)).map((r) => ({ version: r.version, mode: r.mode, title: r.title, publishedAt: r.publishedAt, files: r.files.length }))
     };
@@ -602,6 +620,7 @@ async function handleSettings(request, env, url, token) {
     return json({
       ...(await boardReply(env, settings, snapshot, now)),
       status,
+      boots: ((await getValue(env, "board_boots")) || []).slice(-10),
       updates: await releases.updateStatus(env, status)
     });
   }

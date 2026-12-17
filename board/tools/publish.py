@@ -115,6 +115,12 @@ def print_status(st):
     b, u = st["board"], st["updates"]
     print("Board:     %s, last check-in %s, release %s (software %s)" % (
         b["state"], b["lastSeen"] or "never", "-" if b["rel"] is None else b["rel"], b["fw"] or "-"))
+    if b.get("upt") is not None:
+        print("           running %s s at that check-in, started after %s" % (b["upt"], b.get("rr") or "?"))
+    boots = st.get("boots") or []
+    if boots:
+        print("Restarts:  " + ", ".join("%s %s (release %s)" % (x["at"][11:19], x.get("rr") or "?", "-" if x.get("rel") is None else x["rel"])
+                                         for x in boots[-8:]))
     if u["offer"]:
         o = u["offer"]
         print("Offered:   release %s (%s)%s: %s" % (o["version"], "when idle" if o["mode"] == "idle" else "now",
