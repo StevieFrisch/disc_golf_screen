@@ -283,6 +283,13 @@ def main(up):
             s = board_app_ref[0]
             if s.last_checkin_ms is not None:
                 q["ck"] = s.last_checkin_ms
+            # Where it went (2026-12-17): ms until the server's answer, ms reading it, 1 for a new connection.
+            tm = getattr(ask_server, "timing", None) if ask_server else None
+            if tm:
+                q["ckw"] = tm["wait"]
+                q["ckr"] = tm["read"]
+                if tm["new"] is not None:
+                    q["ckn"] = tm["new"]
             if s.last_draw_ms is not None:
                 q["dr"] = s.last_draw_ms
             q["fl"] = s.failures

@@ -1318,6 +1318,23 @@ def the_sunrise_plays_once_and_each_start_gets_its_own():
     assert len(seeds) == 4, seeds
 
 
+@test
+def spotify_check_ins_start_while_the_scrolling_lines_rest():
+    """Owner, 2026-12-17: a check-in pauses the drawing; with a scrolling line the board starts it while
+    every line rests (looking ahead up to SCROLL_WAIT_MS), still just after a tick and still every ~5 s."""
+    song = {"kind": "track", "title": "Bohemian Rhapsody", "artists": ["Queen"], "album": "A Night at the Opera (2011 Remaster)",
+            "durationMs": 354000, "progressMs": 0, "playing": True}
+    b, frames, starts = play_with_slow_checkins(minutes=2.0, block_ms=600, song=song)
+    lay = screens.spotify_layout(b.fb, song, False)
+    assert any(screens._line_width(b.fb, l) > l["w"] for l in lay["lines"]), "the album should scroll"
+    timed = [(at, pos) for at, pos in starts[2:] if pos is not None]
+    resting = [at for at, pos in timed if screens.spotify_still_for(b.fb, lay, pos) >= board_app.STILL_GUARD_MS]
+    assert len(resting) >= 0.7 * len(timed), (len(resting), len(timed))
+    steady_ticks(frames, starts)
+    gaps = [b2 - a for (a, _), (b2, _) in zip(timed, timed[1:])]
+    assert max(gaps) <= 5000 + 600 + board_app.SCROLL_WAIT_MS + board_app.TICK_WAIT_MS, gaps
+
+
 def main():
     failed = 0
     for fn in TESTS:

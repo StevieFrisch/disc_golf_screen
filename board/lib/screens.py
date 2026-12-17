@@ -967,6 +967,27 @@ def _line_width(fb, line):
     return scaled_width(fb, line["text"], line["s"])
 
 
+def spotify_still_for(fb, lay, position_ms):
+    """Ms until any line of the Spotify screen next moves (0: one is moving now; a large number: none
+    scrolls). Board timing only (owner, 2026-12-17): a check-in pauses the drawing about half a second,
+    so the board starts one while every line holds still (spotify_scroll's rests). A line's rest at its
+    end runs into its rest at the start (the jump back is one redraw, not motion): 4 s still a cycle."""
+    soonest = 10 ** 9
+    pos = int(math.floor(max(0, position_ms)))
+    for l in lay["lines"]:
+        over = _line_width(fb, l) - l["w"]
+        if over <= 0:
+            continue
+        travel = over * SCROLL_STEP_MS
+        cycle = SCROLL_PAUSE_MS * 2 + travel
+        t = pos % cycle
+        if SCROLL_PAUSE_MS <= t < SCROLL_PAUSE_MS + travel:
+            return 0
+        wait = SCROLL_PAUSE_MS - t if t < SCROLL_PAUSE_MS else cycle - t + SCROLL_PAUSE_MS
+        soonest = min(soonest, wait)
+    return soonest
+
+
 def spotify_scrolls(fb, lay, position_ms):
     """How far each line is scrolled now (a line is redrawn when its number changes)."""
     return tuple(spotify_scroll(_line_width(fb, l), l["w"], position_ms) for l in lay["lines"])

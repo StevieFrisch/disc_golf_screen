@@ -41,6 +41,13 @@ SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, 
 SONG_CLOCK_SLACK_MS = 1500
 TICK_WAIT_MS = 1200
 TICK_WINDOW_MS = 350       # check in while the shown second is at most this old
+# Spotify with a scrolling line (owner, 2026-12-17): a check-in starts only while every line will hold
+# still for STILL_GUARD_MS (a check-in pauses the drawing about half a second), waiting up to
+# SCROLL_WAIT_MS past its time for that (a line rests 4 s of every scroll cycle: with one scrolling line
+# about 4 check-ins in 5 land in a rest; titles that scroll on and on rarely rest, and waiting longer would
+# slow the 5 s song updates), then for the tick as always.
+STILL_GUARD_MS = 1200
+SCROLL_WAIT_MS = 2000
 LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
@@ -292,9 +299,14 @@ class Board:
         """True while a due check-in should wait: a playing song's shown second, or the seconds of a
         clock that shows them (analog, binary, edge: owner 2026-12-17, check-ins every 10 s), has not
         just ticked over (see TICK_WAIT_MS). Never past TICK_WAIT_MS, nor at the end of a song."""
-        if self.next_checkin_at is None or now - self.next_checkin_at > TICK_WAIT_MS:
+        if self.next_checkin_at is None:
+            return False
+        late = now - self.next_checkin_at
+        if late > max(SCROLL_WAIT_MS, TICK_WAIT_MS):
             return False
         if self.clock_shown() and screens.clock_style(self.display["clock"]) in screens.CLOCK_SECONDS_STYLES:
+            if late > TICK_WAIT_MS:
+                return False
             ms = self.clock_ms(now)
             sec = screens.clock_at(ms, self.display.get("utcOffset") or 0)[2]
             drawn = self._drawn
@@ -311,7 +323,28 @@ class Board:
             return False
         drawn = self._drawn
         ticked = drawn is not None and drawn[0] == "spotify" and drawn[2] == pos // 1000 and pos % 1000 <= TICK_WINDOW_MS
+        lay = self._spotify_lay[1] if self._spotify_lay else None
+        if lay is not None and screens.spotify_still_for(self.fb, lay, pos) < 10 ** 9:
+            # Lines scroll: start just after a tick while every line rests for STILL_GUARD_MS. Such a moment
+            # coming within SCROLL_WAIT_MS of the due time is waited for; none coming: the tick rule alone.
+            if ticked and screens.spotify_still_for(self.fb, lay, pos) >= STILL_GUARD_MS:
+                return False
+            if self.rest_coming(lay, pos, SCROLL_WAIT_MS - late):
+                return True
+        if late > TICK_WAIT_MS:
+            return False
         return not ticked
+
+    def rest_coming(self, lay, pos, budget):
+        """A moment within budget ms, just after one of the song's ticks, when every scrolling line rests
+        for STILL_GUARD_MS (the song plays on, so its position then is pos + the wait)."""
+        w = FRAME_MS
+        while w <= budget:
+            p = pos + w
+            if p % 1000 <= TICK_WINDOW_MS and screens.spotify_still_for(self.fb, lay, p) >= STILL_GUARD_MS:
+                return True
+            w += FRAME_MS
+        return False
 
     def clock_shown(self):
         """The Clock state (it needs the server's time to draw)."""

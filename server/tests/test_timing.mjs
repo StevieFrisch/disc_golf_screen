@@ -7,7 +7,7 @@
 import { spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 import path from "path";
-import { nextCheckinAt } from "../src/timing.js";
+import { nextCheckinAt, routineCheckin } from "../src/timing.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 let failures = 0, count = 0;
@@ -66,6 +66,28 @@ print(json.dumps(out))
     const server = nextCheckinAt(r, NOW) - NOW;
     if (Math.abs(board[i] - server) > 50) throw new Error(name + ": board " + board[i] + " ms, server " + server + " ms");
   });
+});
+
+check("screens that hold still check in at least every 10 s; screens that move keep their old rate (owner, 2026-12-17)", () => {
+  const row = (n) => ({ badge: "RED", next: n ? [{ in: 60, out: 80 }] : [] });
+  const cases = [
+    ["leaderboard", { state: "golf" }, {}, 10],
+    ["clock", { state: "clock" }, {}, 10],
+    ["dark board", { state: "golf", on: false }, {}, 10],
+    ["departure list", { state: "transit", checkinSeconds: 20 }, { transit: { rows: [row(1), row(0)] } }, 10],
+    ["weather without the scene", { state: "weather" }, { weather: { ready: true, layouts: ["now", "hours", "precip"] } }, 10],
+    ["Spotify playing", { state: "spotify", checkinSeconds: 5 }, { spotify: { item: { title: "x" } } }, 5],
+    ["color test", { state: "colortest", checkinSeconds: 5 }, {}, 5],
+    ["idle animation", { state: "idle" }, {}, undefined],
+    ["next-up basket", { state: "idle" }, {}, undefined],
+    ["weather with the living scene", { state: "weather" }, { weather: { ready: true, layouts: ["now", "scene"] } }, undefined],
+    ["weather with nothing to show yet", { state: "weather" }, { weather: { ready: false, layouts: ["now"] } }, undefined],
+    ["one train", { state: "transit", checkinSeconds: 20 }, { transit: { one: { view: "platform" }, rows: [row(1)] } }, 20],
+    ["departure list with nothing left (idle animation)", { state: "transit", checkinSeconds: 20 }, { transit: { rows: [row(0)] } }, 20],
+    ["Spotify with nothing playing, signed in", { state: "spotify", checkinSeconds: 5 }, { spotify: { item: null } }, 5],
+    ["Spotify not signed in (idle animation)", { state: "spotify" }, {}, undefined]
+  ];
+  for (const [name, display, extra, want] of cases) eq(routineCheckin(display, extra), want, name);
 });
 
 console.log(failures ? failures + " of " + count + " timing rules FAILED" : count + " timing rules: all passed");

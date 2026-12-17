@@ -18,6 +18,11 @@ Never print or log the token.
 """
 
 import binascii
+import time
+
+
+def _ms():
+    return time.monotonic_ns() // 1000000
 
 TIMEOUT_S = 15
 
@@ -40,6 +45,8 @@ def _quote(text):
 
 class Checkin:
     def __init__(self, session, server_url, token, firmware, extra=None):
+        self.timing = None     # the last check-in: ms until the answer, ms reading it, 1 if a new connection
+        self._last_sock = None
         self.session = session
         self.base = server_url.rstrip("/")
         self.token = token
@@ -108,10 +115,17 @@ class Checkin:
         if self.extra:
             for key, value in self.extra().items():
                 url += "&" + key + "=" + _quote(value)
+        started = _ms()
         try:
             res = self.session.get(url, headers=self._headers(), timeout=TIMEOUT_S)
         except Exception as err:  # noqa: BLE001 - any network problem counts as a failed check-in
             raise CheckinError("Could not reach the server: " + (str(err) or type(err).__name__))
+        # Where a check-in's time goes (owner, 2026-12-17: each one pauses the drawing): until the answer
+        # started, reading it, and whether the connection was the last one's (the library keeps it open).
+        answered = _ms()
+        sock = getattr(res, "socket", None)
+        new_conn = None if sock is None else (0 if self._last_sock is not None and sock is self._last_sock else 1)
+        self._last_sock = sock
         try:
             if res.status_code == 401:
                 raise CheckinError("The server did not accept the board token")
@@ -126,6 +140,7 @@ class Checkin:
                 res.close()
             except Exception:  # noqa: BLE001
                 pass
+        self.timing = {"wait": answered - started, "read": _ms() - answered, "new": new_conn}
         if not isinstance(reply, dict) or not isinstance(reply.get("snapshot"), dict) or not isinstance(reply.get("display"), dict):
             raise CheckinError("The server's reply was not in the expected shape")
         return reply

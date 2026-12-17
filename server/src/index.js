@@ -41,10 +41,10 @@ import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
 import * as mbta from "./mbta.js";
 import * as weather from "./weather.js";
-import { getValue, putValue, deleteValue } from "./store.js";
+import { getValue, putValue, deleteValue, withCache, prefetch } from "./store.js";
 import * as soakTest from "./soak.js";
 import * as palette from "./palette.js";
-import { nextCheckinAt } from "./timing.js";
+import { nextCheckinAt, routineCheckin } from "./timing.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
@@ -184,12 +184,24 @@ function boardStatus(status, now) {
   return { ...status, state: age <= ONLINE_SECONDS ? "online" : "offline", secondsAgo: Math.round(age), nextIn };
 }
 
-async function handleBoard(request, env, url) {
+/* What a check-in reads, in one query at its start (2026-12-17: the reads one after another took most of
+   the 0.45 s the board waited for the server; each check-in pauses the board's drawing). */
+function checkinKeys(now) {
+  return ["settings", "soak", "snapshot", "phase_memo", "board_status", "board_boots", "release_offer", "releases", "update_log",
+    "spotify_now", "spotify_auth", "spotify_backoff", "mbta_now", "mbta_backoff", "mbta_sched", "mbta_line", "mbta_trains",
+    "mbta_stations", "weather_failed", soakTest.healthKey(now.getTime())];
+}
+
+async function handleBoard(request, env, url, ctx) {
   const auth = request.headers.get("authorization") || "";
   if (!sameSecret(auth.replace(/^Bearer\s+/i, ""), env.BOARD_TOKEN)) {
     return json({ error: "unauthorized" }, 401, CORS);
   }
   const now = new Date();
+  await prefetch(env, checkinKeys(now));
+  /* Writes that the reply does not need (the restart list, the health log, the board's status) go after
+     the reply, so the board is not kept waiting for them. */
+  const later = [];
   /* An overnight soak test (soak.js) puts its screen in place of his choice, for the board and the mirror only. */
   const settings = soakTest.settingsFor(await loadSettings(env), await getValue(env, "soak"), now.getTime());
   const snapshot = await currentSnapshot(env, settings);
@@ -214,7 +226,7 @@ async function handleBoard(request, env, url) {
     if (!Number.isFinite(prev) || Math.abs(Date.parse(bootAt) - prev) > 20000) {
       const boots = (await getValue(env, "board_boots")) || [];
       boots.push({ at: bootAt, rr, rel, fw });
-      await putValue(env, "board_boots", boots.slice(-20));
+      later.push(putValue(env, "board_boots", boots.slice(-20)));
     }
   }
   const status = {
@@ -229,7 +241,7 @@ async function handleBoard(request, env, url) {
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   };
-  await noteHealth(env, url, now, { rel, rr, upt, rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null, soak: settings._soak || null });
+  later.push(noteHealth(env, url, now, { rel, rr, upt, rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null, soak: settings._soak || null }));
 
   /* Spotify state: a fresh reading for this check-in (a failed read still answers the board). */
   await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
@@ -241,7 +253,10 @@ async function handleBoard(request, env, url) {
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
   /* Saved once the reply is known: when the board will check in next, for the phone (board version 5 on). */
-  await putValue(env, "board_status", { ...status, nextAt: new Date(nextCheckinAt(reply, now.getTime())).toISOString() });
+  later.push(putValue(env, "board_status", { ...status, nextAt: new Date(nextCheckinAt(reply, now.getTime())).toISOString() }));
+  const writes = Promise.all(later).catch((err) => console.error("check-in writes failed:", err.message));
+  if (ctx && ctx.waitUntil) ctx.waitUntil(writes);
+  else await writes;  // no ctx (tests): finish them first
   return json(reply, 200, CORS);
 }
 
@@ -355,10 +370,6 @@ async function handleAdmin(request, env, url) {
   return new Response("Not found", { status: 404 });
 }
 
-/* The slowest check-in on any screen but the idle screens (seconds). Not exported: the Workers runtime
-   takes every named export of this file for a handler and will not start (checked 2026-12-17). */
-const ROUTINE_CHECKIN_SECONDS = 10;
-
 /* The board's reply; the phone's live mirror gets the same. */
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
@@ -379,10 +390,9 @@ async function boardReply(env, settings, snapshot, now) {
     Object.assign(display, { on: true, state: "colortest", colorTest, brightness: settings.brightness / 100,
       checkinSeconds: palette.COLOR_TEST_CHECKIN_SECONDS });
   }
-  /* Every screen but the idle screens: a check-in at least every ROUTINE_CHECKIN_SECONDS, so a change on
-     the phone reaches the board within that (owner, 2026-12-17). Idle screens keep once a minute: each
-     check-in pauses the board about a second, which shows in an animation. A dark board is quick too. */
-  if (display.state !== "idle") display.checkinSeconds = Math.min(display.checkinSeconds || ROUTINE_CHECKIN_SECONDS, ROUTINE_CHECKIN_SECONDS);
+  /* Screens that hold still check in at least every 10 s; screens that move keep their old rate (timing.js). */
+  const rate = routineCheckin(display, extra);
+  if (rate !== undefined) display.checkinSeconds = rate;
   return {
     ...extra,
     v: 1,
@@ -571,6 +581,8 @@ async function settingsPayload(env) {
 }
 
 async function handleSettings(request, env, url, token) {
+  /* Reading (the page, its settings, the mirror's view): one cache for the request, like a check-in. */
+  if (request.method === "GET") env = withCache(env);
   if (!sameSecret(token, env.SETTINGS_TOKEN)) return new Response("Not found", { status: 404 });
   const rest = url.pathname.slice(("/s/" + token).length);
 
@@ -710,13 +722,13 @@ async function handleDev(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/api/board") {
         if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405, CORS);
-        return await handleBoard(request, env, url);
+        return await handleBoard(request, withCache(env), url, ctx);
       }
       if (url.pathname === "/api/board/art") {
         if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
@@ -774,7 +786,9 @@ async function noteHealth(env, url, now, base) {
     return url.searchParams.has(k) && url.searchParams.get(k) !== "" && Number.isFinite(v) ? Math.round(v) : null;
   };
   const entry = { at: now.toISOString(), ...base, net: num("net"), page: (url.searchParams.get("page") || "").slice(0, 40) || null,
-    mem: num("mem"), tmp: num("tmp"), ck: num("ck"), dr: num("dr"), fmax: num("fmax"), slow: num("slow"), fl: num("fl") };
+    mem: num("mem"), tmp: num("tmp"), ck: num("ck"), dr: num("dr"), fmax: num("fmax"), slow: num("slow"), fl: num("fl"),
+    /* Where the last check-in's time went (board release 25 on): until the answer, reading it, a new connection (1). */
+    ckw: num("ckw"), ckr: num("ckr"), ckn: num("ckn") };
   const key = soakTest.healthKey(now.getTime());
   const list = (await getValue(env, key)) || [];
   if (!list.length) await deleteValue(env, soakTest.oldHealthKey(now.getTime()));
