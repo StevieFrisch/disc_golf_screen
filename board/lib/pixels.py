@@ -12,7 +12,9 @@ Where the pixels go is a "canvas":
   colors between clears show as the last slot's color.
 
 Rounding follows JavaScript on purpose (Math.round and Math.floor), not Python's round(),
-which rounds halves to even and would make some dimmed colors differ by one.
+which rounds halves to even and would make some dimmed colors differ by one. Dimming itself is
+whole-number math in thousandths, halves up, in both (2026-12-17): the S3's CircuitPython floats
+have 30 bits, so c * 0.35 rounded some halves the other way there (found by drawing on the board).
 
 Speed (2026-12-17, measured on the S3: about 140 us a pixel through set_pixel): a color is worked
 out once per brightness (Framebuffer.value), rectangles are filled in one call, and letters fully
@@ -215,7 +217,8 @@ class Framebuffer:
         self.canvas = canvas if canvas is not None else RGBCanvas(width, height)
         self._values = {}
         self._values_b = None
-        # On the board, set_pixel writes the palette index straight into the Bitmap (each extra
+        self._t = 1000  # brightness in thousandths
+        # On the board, set_pixel writes the color value straight into the Bitmap (each extra
         # Python call costs tens of microseconds on the S3).
         self._bm = canvas.bitmap if isinstance(canvas, BitmapCanvas) else None
 
@@ -229,10 +232,14 @@ class Framebuffer:
         if b != self._values_b:
             self._values = {}
             self._values_b = b
+            self._t = js_round(b * 1000)
         key = c if type(c) is tuple else tuple(c)
         v = self._values.get(key)
         if v is None:
-            v = self.canvas.value((js_round(c[0] * b), js_round(c[1] * b), js_round(c[2] * b)))
+            # Whole-number math, halves up, like js/display.js (2026-12-17): the S3's floats are
+            # coarser (30 bits), so c * 0.35 + 0.5 rounded some halves the other way there.
+            t = self._t
+            v = self.canvas.value(((c[0] * t + 500) // 1000, (c[1] * t + 500) // 1000, (c[2] * t + 500) // 1000))
             self._values[key] = v
         return v
 

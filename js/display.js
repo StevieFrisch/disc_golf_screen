@@ -6,6 +6,9 @@
  * brightness (0 to 1) scales every color as it is drawn. On the hardware this is the
  * same idea: multiply each color by the brightness before drawing, since that is what
  * sets how long each LED is on (and so how much current the panels draw).
+ * The scaling is whole-number math in thousandths, halves up (2026-12-17): the board's
+ * CircuitPython floats are coarser than the browser's, and 10 x 0.35 rounded to 3 here and
+ * to 4 on the board. Colors are always whole numbers.
  *
  * LedRenderer: paints a Framebuffer onto a <canvas>, scaled up to look like LEDs.
  */
@@ -24,10 +27,12 @@ Framebuffer.prototype.clear = function () {
 Framebuffer.prototype.setPixel = function (x, y, c) {
   x = Math.floor(x); y = Math.floor(y);
   if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
-  var i = (y * this.width + x) * 3, b = this.brightness;
-  this.pixels[i] = Math.round(c[0] * b);
-  this.pixels[i + 1] = Math.round(c[1] * b);
-  this.pixels[i + 2] = Math.round(c[2] * b);
+  var i = (y * this.width + x) * 3;
+  if (this.brightness !== this._b) { this._b = this.brightness; this._t = Math.round(this.brightness * 1000); }
+  var t = this._t;
+  this.pixels[i] = Math.floor((c[0] * t + 500) / 1000);
+  this.pixels[i + 1] = Math.floor((c[1] * t + 500) / 1000);
+  this.pixels[i + 2] = Math.floor((c[2] * t + 500) / 1000);
 };
 
 Framebuffer.prototype.fillRect = function (x, y, w, h, c) {
