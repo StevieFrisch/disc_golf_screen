@@ -24,6 +24,7 @@ import microcontroller
 import rgbmatrix
 import socketpool
 import ssl
+import supervisor
 import wifi
 from watchdog import WatchDogMode
 
@@ -39,9 +40,15 @@ WATCHDOG_S = 120  # resets the board if the loop hangs (for example a stuck netw
 
 
 def reset_reason():
-    """Why the chip last started: POWER_ON, SOFTWARE, BROWNOUT, WATCHDOG, RESET_PIN or UNKNOWN.
-    Sent with every check-in (rr), with the seconds since then (upt), so the server can list the
-    board's restarts (added 2026-12-16 after an update loop on the real board)."""
+    """Why the program last started: RELOAD (the program restarted itself, see switch_version) or the
+    chip's reset reason (POWER_ON, SOFTWARE, BROWNOUT, WATCHDOG, RESET_PIN or UNKNOWN). Sent with every
+    check-in (rr), with the seconds since then (upt), so the server can list the board's restarts
+    (added 2026-12-16 after an update loop on the real board)."""
+    try:
+        if supervisor.runtime.run_reason == supervisor.RunReason.SUPERVISOR_RELOAD:
+            return "RELOAD"
+    except Exception:  # noqa: BLE001 - not on every build
+        pass
     try:
         return str(microcontroller.cpu.reset_reason).split(".")[-1]
     except Exception:  # noqa: BLE001 - not on every build
@@ -201,6 +208,8 @@ def main(up):
     watchdog.mode = WatchDogMode.RESET
 
 
+    switch = []  # set by a check-in that installed a new version; the main loop then switches to it
+
     def checkin(signal, report=None):
         try:
             connect_wifi()
@@ -208,11 +217,27 @@ def main(up):
             raise Exception("Wi-Fi: " + str(err))
         reply = ask_server(signal, report)
         up.checked_in()  # a new version passes its trial here
-        # Cloud update: download now (the screen keeps its last picture), then restart into it.
+        # Cloud update: download now (the screen keeps its last picture), then switch to it.
         if up.offer(reply.get("update"), not live_round(reply), ask_server.fetch_file, now_ms(), feed=watchdog.feed):
-            time.sleep(1)
-            microcontroller.reset()
+            switch.append("New version downloaded: starting it")
         return reply
+
+
+    def switch_version(why):
+        """Start the program again on the version the updater chose (a new one, or back to the last
+        working one) WITHOUT resetting the chip. On the real board (2026-12-17) the start right after
+        microcontroller.reset() died to a watchdog reset in 2 of 3 installs, one second into the program,
+        while starts after power-on or a watchdog reset were fine. supervisor.reload() restarts only the
+        program (like Control-D): code.py runs again and the updater picks the version; the chip, Wi-Fi
+        and the drive's writable mode from boot.py stay as they are."""
+        print(why)
+        try:
+            watchdog.deinit()
+        except Exception:  # noqa: BLE001 - the reload stops it anyway
+            pass
+        supervisor.reload()
+        time.sleep(5)  # the reload stops the program during this wait
+        microcontroller.reset()  # only if it did not
 
 
     def restart():
@@ -231,8 +256,10 @@ def main(up):
         if app.step(started, now_ms):
             show()
         watchdog.feed()
+        if switch:
+            switch_version(switch[0])
         if up.tick(now_ms(), wifi.radio.connected):  # a new version that cannot check in goes back
-            microcontroller.reset()
+            switch_version("The new version did not check in: back to the last working one")
         if started - last_report >= 60000:
             last_report = started
             s = app.status(started)
