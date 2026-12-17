@@ -16,6 +16,8 @@ Differences from the JavaScript, all on purpose:
 
 import math
 
+import font5x7
+
 HEADER_H = 9
 ROW_H = 9
 EVENT_ROWS = 4
@@ -1025,7 +1027,9 @@ def draw_spotify(fb, sp, position_ms, art=None):
 
 TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "live": (255, 255, 255), "sched": (120, 120, 120),
            "soon": (255, 140, 0)}
-TRANSIT_ROWS = 6
+TRANSIT_ROWS = 5
+TRANSIT_PITCH = 13
+TRANSIT_ABBR = {"STREET": "ST", "STATION": "STA", "SQUARE": "SQ", "CENTER": "CTR", "AVENUE": "AVE", "TERMINAL": "TERM"}
 LIVE_ICON = ("..###", ".#...", "#..##", "#.#..", "#.#.#")
 SOON_LABELS = ("ARR", "BRD", "NOW")
 
@@ -1061,12 +1065,13 @@ def transit_rows(transit, elapsed_ms):
         for n in r.get("next") or []:
             if len(got) >= want:
                 break
+            bus = n["bus"] if "bus" in n else r.get("bus")
             label = transit_label({"in": n.get("in", 0), "out": n.get("out", 0), "boarding": n.get("boarding"),
-                                   "bus": n["bus"] if "bus" in n else r.get("bus")}, elapsed_ms)
+                                   "bus": bus}, elapsed_ms)
             if label is not None:
-                got.append((n, label))
+                got.append((n, label, bool(bus)))
         if got:
-            found.append((i, r, got[0][0], got[0][1], got[1] if len(got) > 1 else None))
+            found.append((i, r, got[0][0], got[0][1], got[1] if len(got) > 1 else None, got[0][2]))
 
     def soonest(x):
         return (x[2].get("in", 0), x[0])
@@ -1077,12 +1082,12 @@ def transit_rows(transit, elapsed_ms):
         found = (starred + rest)[:TRANSIT_ROWS]
     found.sort(key=soonest if transit.get("order") == "soonest" else (lambda x: x[0]))
     rows = []
-    for i, r, n, label, second in found:
+    for i, r, n, label, second, bus in found:
         rows.append({"badge": str(n.get("badge") or r.get("badge") or "?"),
                      "color": _color(n.get("color") or r.get("color"), (120, 120, 120)),
                      "textColor": _color(n.get("textColor") or r.get("textColor"), (255, 255, 255)),
                      "headsign": str(n.get("headsign") or ""),
-                     "label": label, "soon": label in SOON_LABELS, "live": n.get("live") is True,
+                     "label": label, "soon": label in SOON_LABELS, "live": n.get("live") is True, "bus": bus,
                      "icon": n.get("live") is True and transit.get("liveIcon") is not False,
                      "label2": second[1] if second else None, "soon2": bool(second and second[1] in SOON_LABELS),
                      "live2": bool(second and second[0].get("live") is True)})
@@ -1099,45 +1104,82 @@ def badge_color(c):
     return (c[0] * 200 // m, c[1] * 200 // m, c[2] * 200 // m)
 
 
-def draw_transit_band(fb, clock):
-    """The header row, cleared first: the board redraws it alone when the clock's minute changes."""
-    fb.fill_rect(0, 0, fb.width, 7, BLACK)
-    fb.draw_text("NEXT ARRIVALS", 2, 1, TRANSIT["band"])
-    if clock:
-        fb.draw_text_right(clock, fb.width - 3, 1, TRANSIT["band"])
+def medium_text(fb, text, x, y, c):
+    """Text in the medium font (font5x7): the framebuffer's font is swapped in for the call."""
+    f = fb.font
+    fb.font = font5x7
+    try:
+        fb.draw_text(text, x, y, c)
+    finally:
+        fb.font = f
+
+
+def medium_width(text):
+    n = len(str(text))
+    return n * font5x7.ADVANCE - 1 if n else 0
+
+
+def transit_name(name, w):
+    """Where it goes, to fit w pixels in the medium font: common words shortened first, then whole
+    words dropped from the end, then letters (see transitName in js/screens.js)."""
+    t = str(name).upper()
+    if medium_width(t) <= w:
+        return t
+    words = [TRANSIT_ABBR.get(word, word) for word in t.split(" ")]
+    while len(words) > 1 and medium_width(" ".join(words)) > w:
+        words.pop()
+    t = " ".join(words)
+    while t and medium_width(t) > w:
+        t = t[:-1]
+    return t.rstrip()
+
+
+def draw_transit_time(fb, label, right, y, c):
+    """A time with its right edge at right: "4 MIN" as a medium 4 and a small MIN, else the label
+    whole in the medium font. Returns its left x."""
+    if label.endswith(" MIN") and label[:-4].isdigit():
+        fb.draw_text_right("MIN", right, y + 2, c)
+        right -= fb.text_width("MIN") + 2
+        label = label[:-4]
+    left = right - medium_width(label) + 1
+    medium_text(fb, label, left, y, c)
+    return left
 
 
 def draw_transit_row(fb, i, row):
-    """Row i (0 to 5): its 8 rows of pixels cleared, then drawn (row None: left empty)."""
-    y = 9 + i * 9
+    """Row i (0 to 4): its 9 rows of pixels cleared, then drawn (row None: left empty). Layout F
+    (owner, 2026-12-17); pixel map in js/screens.js."""
+    y0 = i * TRANSIT_PITCH
+    y = y0 + 1
     right = fb.width - 2
-    fb.fill_rect(0, y, fb.width, 8, BLACK)
+    fb.fill_rect(0, y0, fb.width, 9, BLACK)
     if not row:
         return
-    b = row["badge"][:3]
-    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, badge_color(row["color"]))
+    fb.fill_rect(0, y0, 2, 9, badge_color(row["color"]))
     c = TRANSIT["soon"] if row["soon"] else TRANSIT["live"] if row.get("live") else TRANSIT["sched"]
     label2 = row.get("label2")
     if label2:
-        w2 = fb.text_width(label2)
-        fb.draw_text_right(label2, right, y + 1,
-                           TRANSIT["soon"] if row.get("soon2") else TRANSIT["live"] if row.get("live2") else TRANSIT["sched"])
+        left2 = draw_transit_time(fb, label2, right, y,
+                                  TRANSIT["soon"] if row.get("soon2") else TRANSIT["live"] if row.get("live2") else TRANSIT["sched"])
         label = row["label"]
         first = (label[:-4] if label.endswith(" MIN") and label2.endswith(" MIN") else label) + ","
-        fb.draw_text_right(first, right - w2 - 4, y + 1, c)
-        time_left = right - w2 - 4 - fb.text_width(first) + 1
+        left = left2 - 4 - medium_width(first) + 1
+        medium_text(fb, first, left, y, c)
     else:
-        fb.draw_text_right(row["label"], right, y + 1, c)
-        time_left = right - fb.text_width(row["label"]) + 1
-    end = time_left
+        left = draw_transit_time(fb, row["label"], right, y, c)
     if row.get("icon"):
-        ix = time_left - 7
+        left -= 7
         for dy in range(5):
             for dx in range(5):
                 if LIVE_ICON[dy][dx] == "#":
-                    fb.set_pixel(ix + dx, y + 1 + dy, c)
-        end = ix + 1
-    fb.draw_text(fb.fit(row["headsign"], end - 4 - 18), 18, y + 1, TRANSIT["head"])
+                    fb.set_pixel(left + dx, y + 1 + dy, c)
+    x = 5
+    badge = row["badge"]
+    pre = badge if row.get("bus") else badge[2] if len(badge) == 3 and badge[:2] == "GL" and "A" <= badge[2] <= "Z" else ""
+    if pre:
+        medium_text(fb, pre, x, y, badge_color(row["color"]))
+        x += medium_width(pre) + 5
+    medium_text(fb, transit_name(row["headsign"], left - 4 - x), x, y, TRANSIT["head"])
 
 
 # One train (port of the one-train part of js/screens.js; pixel map there).
@@ -1333,7 +1375,6 @@ def draw_transit(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
         draw_transit_one(fb, transit, elapsed_ms, clock, mem)
         return
     rows = transit_rows(transit, elapsed_ms)
-    draw_transit_band(fb, clock)
     for i in range(TRANSIT_ROWS):
         draw_transit_row(fb, i, rows[i] if i < len(rows) else None)
 

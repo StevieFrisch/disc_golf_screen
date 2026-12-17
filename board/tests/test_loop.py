@@ -898,16 +898,16 @@ def transit_row_moves_to_its_next_departure_and_live_changes_redraw():
     rows = b._transit[0]
     assert [(r["headsign"], r["label"], r["live"]) for r in rows] == [("Braintree", "4 MIN", False), ("Oak Grove", "3 MIN", True)], rows
     assert b.fb.canvas.pixels == transit_screen(b.transit[0]["rows"], 41000 - b.transit[1], b.clock_text(41000))
-    # Soonest on top, and with more than 6: starred ones first, then the soonest of the rest.
+    # Soonest on top, and with more than 5 (layout F, 2026-12-17): starred ones first, then the soonest of the rest.
     many = [arrival("R%d" % i, 600 - i * 60, 640 - i * 60, "Row %d" % i, star=(i == 0)) for i in range(8)]
     b2, s2 = make()
     s2.answer = (200, transit_reply(many, order="soonest", checkinSeconds=600))
     run(b2, 0, 100)
-    assert [r["badge"] for r in b2._transit[0]] == ["R7", "R6", "R5", "R4", "R3", "R0"], b2._transit[0]
+    assert [r["badge"] for r in b2._transit[0]] == ["R7", "R6", "R5", "R4", "R0"], b2._transit[0]
     b3, s3 = make()
     s3.answer = (200, transit_reply(many, checkinSeconds=600))
     run(b3, 0, 100)
-    assert [r["badge"] for r in b3._transit[0]] == ["R0", "R3", "R4", "R5", "R6", "R7"], b3._transit[0]
+    assert [r["badge"] for r in b3._transit[0]] == ["R0", "R4", "R5", "R6", "R7"], b3._transit[0]
 
 
 # ---------- update screen (owner, 2026-12-17) ----------

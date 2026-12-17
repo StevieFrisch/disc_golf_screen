@@ -319,7 +319,7 @@ class Framebuffer:
             if windowed and (gx > x1 or gx + W * s <= x0):
                 continue
             if whole and gx >= 0 and gx + W * s <= self.width and (not windowed or (gx >= x0 and gx + W * s - 1 <= x1)):
-                blit((ch, s, v), rows, W, H, s, gx, y, v)
+                blit((f.NAME, ch, s, v), rows, W, H, s, gx, y, v)  # the font's name too: two fonts share the cache
                 continue
             for r in range(H):
                 bits = rows[r]

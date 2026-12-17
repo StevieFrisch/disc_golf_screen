@@ -310,6 +310,19 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   tcase("empty", { rows: [] }, 0, "7:42 AM");
   tcase("old reply shape", { arrivals: [{ in: 60, out: 70, badge: "RED", headsign: "Alewife" }] }, 0, "7:42 AM");
   tcase("no transit", null, 0, "");
+  /* Layout F (2026-12-17): branch letters, bus numbers, names shortened (STREET, STATION...), whole words dropped, a long single word. */
+  const GLE = { ...GLB, badge: "GLE" }, SL1 = { ...B77, badge: "SL1" };
+  const longNames = { order: "fixed", rows: [row(GLB, false, [nx(90, 100, "Boston College", true), nx(500, 510, "Boston College", true)]),
+    row(GLE, false, [nx(200, 210, "Heath Street", true), nx(800, 810, "Heath Street", false)]),
+    row(B77, false, [nx(300, 300, "Harvard Station via Massachusetts Avenue", true), nx(1500, 1500, "Harvard Station", false)]),
+    row(SL1, false, [nx(25, 25, "Logan Airport Terminal E", true), nx(700, 700, "South Station", true)]),
+    row(OR, false, [nx(400, 440, "Wonderlandwonderlandwonderland", false), nx(4000, 4040, "Oak Grove", true)]),
+    row(RED, false, [nx(4000, 4040, "Kenmore Square Center Station Avenue Terminal", true)])] };
+  for (const el of [0, 30000]) {
+    tcase("names at " + el, longNames, el, "");
+    tcase("names, two, at " + el, { ...longNames, two: true }, el, "");
+    tcase("names, no icon, two, at " + el, { ...longNames, two: true, liveIcon: false }, el, "");
+  }
   const labels = [];
   for (const sIn of [-100, 0, 29, 30, 31, 89, 90, 91, 149, 150, 3569, 3570, 3600, 7199, 7230])
     for (const el of [0, 500, 1000, 30500]) for (const bus of [false, true]) for (const boarding of [false, true])

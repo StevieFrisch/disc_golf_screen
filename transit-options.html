@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Departure board: bigger text options</title>
+  <link rel="stylesheet" href="css/sim.css">
+</head>
+<body>
+  <main class="ideas">
+    <h1>Departure board: bigger text options</h1>
+    <p class="lead">The MBTA departure list with bigger text, on the real 128 x 64 grid, with the board's colors and its real time labels. The same six departures in every option; the ones with fewer rows show the first rows of the list (starred and soonest first, as now). <a href="index.html">Back to the simulator</a></p>
+    <p class="note">Three text sizes: <strong>small</strong> is the board's font today (3 x 5 pixels); <strong>medium</strong> is a new 5 x 7 font sketched for these options (the classic LED sign size: real shapes for M, W, N, and a zero with a slash so it never reads as O); <strong>big</strong> is today's font doubled (6 x 10). In every option, long names lose common words' endings first (STREET to ST, STATION to STA), then whole words, never half a word.</p>
+
+    <section class="concept" aria-labelledby="t0">
+      <h2 id="t0">Today <span class="tag">6 rows</span></h2>
+      <div class="bezel"><canvas data-option="today" role="img" aria-label="Today: six rows in the small font"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>small everywhere</dd></div>
+        <div><dt>Rows</dt><dd>6, under a header with the clock</dd></div>
+        <div><dt>Names</dt><dd>about 15 letters</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="ta">
+      <h2 id="ta">A. Medium, all six <span class="tag">6 rows</span></h2>
+      <div class="bezel"><canvas data-option="a" role="img" aria-label="Option A: six rows in the medium font, no header"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>medium for the route, name and minutes; "MIN" small</dd></div>
+        <div><dt>Rows</dt><dd>6, none dropped: the header and the clock go to make room</dd></div>
+        <div><dt>Names</dt><dd>about 12 letters</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="tb">
+      <h2 id="tb">B. Medium, header kept <span class="tag">5 rows</span></h2>
+      <div class="bezel"><canvas data-option="b" role="img" aria-label="Option B: five rows in the medium font under the small header"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>medium for the route, name and minutes; header and "MIN" small</dd></div>
+        <div><dt>Rows</dt><dd>5 (one dropped), more space between them than A</dd></div>
+        <div><dt>Names</dt><dd>about 12 letters</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="tc">
+      <h2 id="tc">C. Medium names, big minutes <span class="tag">4 rows</span></h2>
+      <div class="bezel"><canvas data-option="c" role="img" aria-label="Option C: four rows, medium names and big minutes"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>the minutes big (the part you read from across the room), the route and name medium, "MIN" small</dd></div>
+        <div><dt>Rows</dt><dd>4 (two dropped), under the small header</dd></div>
+        <div><dt>Names</dt><dd>about 12 letters</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="td">
+      <h2 id="td">D. Everything big <span class="tag">4 rows</span></h2>
+      <div class="bezel"><canvas data-option="d" role="img" aria-label="Option D: four rows, names and minutes big"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>name and minutes big, route medium; no "MIN" (the number is minutes) and no header</dd></div>
+        <div><dt>Rows</dt><dd>4 (two dropped)</dd></div>
+        <div><dt>Names</dt><dd>about 8 letters: FOREST HILLS becomes FOREST</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="te">
+      <h2 id="te">E. Big, with the next departure <span class="tag">3 rows</span></h2>
+      <div class="bezel"><canvas data-option="e" role="img" aria-label="Option E: three rows, big names and minutes, the next departure under each"></canvas></div>
+      <dl class="facts">
+        <div><dt>Text</dt><dd>name and minutes big, then "THEN 12 MIN" in medium gray under each</dd></div>
+        <div><dt>Rows</dt><dd>3 (three dropped), but each shows its next two departures</dd></div>
+        <div><dt>Names</dt><dd>about 8 letters, no header</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/wxicons.js"></script>
+  <script src="js/screens.js"></script>
+  <script src="js/transit-options.js"></script>
+</body>
+</html>

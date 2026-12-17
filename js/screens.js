@@ -901,27 +901,33 @@ var Screens = (function () {
    * bus, star, next: [{ in, out, headsign, live, boarding, badge?, color?, textColor?, bus? }] }] }
    * in his order (a departure's own badge, colors and bus win: a row can combine lines), with in and out in
    * seconds after the reply's serverTime; elapsedMs = time since that reply; clock = "7:42 AM" or "".
-   * Rows shown: those with a departure that has not left (its first such one), at most 6; with more,
-   * starred rows first, then the soonest of the rest (ties: his order). Then in his order ("fixed")
-   * or soonest on top ("soonest"). Pixel map:
-   *   y 1-5    "NEXT ARRIVALS" gray at x 2; the clock right edge x 125 (no band)
-   *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (the route's text centered at y + 1 in the
-   *            route's color, badgeColor, on black: nothing lit behind text, the owner 2026-12-16
-   *            after seeing the panels; buses yellow), where it goes at x 18, and the time with its
-   *            right edge at x 126
+   * Rows shown: those with a departure that has not left (its first such one), at most TRANSIT_ROWS (5);
+   * with more, starred rows first, then the soonest of the rest (ties: his order). Then in his order
+   * ("fixed") or soonest on top ("soonest").
+   * Layout F (owner, 2026-12-17, transit-options-2.png; before: 6 rows of small text under a
+   * "NEXT ARRIVALS" header with the clock). Text in the medium font (FONT_5X7). Pixel map:
+   *   rows     5 rows 13 px apart from y 0 (no header, no clock): a stripe x 0-1, y 0-8 in the route's
+   *            color (badgeColor; the color is the information: which line), the text on y + 1 to y + 7
+   *   name     where it goes at x 5, white; a bus's number or a Green Line branch's letter first, in the
+   *            route's color, 5 px before it; cut to fit before the time: STREET, STATION, SQUARE,
+   *            CENTER, AVENUE, TERMINAL shortened first (ST, STA, SQ, CTR, AVE, TERM), then whole words
+   *            dropped from the end, then letters (transitName)
+   *   time     right edge x 126: "4 MIN" as a medium 4 and a small MIN (y + 3, 2 px after it);
+   *            ARR, BRD, NOW and "1H 5M" whole in the medium font
    *   live     a real-time prediction: the time in white with the live icon (5 x 5, arcs from its
-   *            bottom right corner) 2 px left of it; a timetable time is gray with no icon
+   *            bottom right corner, y + 2) 2 px left of it; a timetable time is gray with no icon
    *            transit.liveIcon false (phone switch): no icon, live times only by their color
    *   two      transit.two (phone switch "Show the next two departures"): each row shows its next two
    *            departures, "3, 12 MIN" (the first's MIN dropped when both are minutes; "ARR, 6 MIN"),
-   *            each part in its own color; the second at the right edge, the first 5 px left of it
+   *            each part in its own color; the second at the right edge, the first 4 px left of it
    *            with the live icon (if the first is live) before it
    * Time (the MBTA's display guidelines): "BRD" while a subway train boards, else "ARR" (subway) or
    * "NOW" (bus) at 30 s or less (amber), else whole minutes rounded half up ("4 MIN"; "1H 5M" from
    * an hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
    */
   var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], live: [255, 255, 255], sched: [120, 120, 120], soon: [255, 140, 0] };
-  var TRANSIT_ROWS = 6;
+  var TRANSIT_ROWS = 5, TRANSIT_PITCH = 13;
+  var TRANSIT_ABBR = { STREET: "ST", STATION: "STA", SQUARE: "SQ", CENTER: "CTR", AVENUE: "AVE", TERMINAL: "TERM" };
   var LIVE_ICON = ["..###", ".#...", "#..##", "#.#..", "#.#.#"];
   var SOON_LABELS = ["ARR", "BRD", "NOW"];
 
@@ -943,9 +949,9 @@ var Screens = (function () {
       var r = list[i], next = r.next || [], got = [];
       for (var j = 0; j < next.length && got.length < want; j++) {
         var n = next[j], label = transitLabel({ in: n.in, out: n.out, boarding: n.boarding, bus: "bus" in n ? n.bus : r.bus }, elapsedMs);
-        if (label !== null) got.push({ n: n, label: label });
+        if (label !== null) got.push({ n: n, label: label, bus: Boolean("bus" in n ? n.bus : r.bus) });
       }
-      if (got.length) found.push({ i: i, r: r, n: got[0].n, label: got[0].label, second: got[1] || null });
+      if (got.length) found.push({ i: i, r: r, n: got[0].n, label: got[0].label, bus: got[0].bus, second: got[1] || null });
     }
     var soonest = function (x, y) { return x.n.in - y.n.in || x.i - y.i; };
     if (found.length > TRANSIT_ROWS) {
@@ -957,7 +963,7 @@ var Screens = (function () {
     return found.map(function (x) {
       return { badge: String(x.n.badge || x.r.badge || "?"), color: x.n.color || x.r.color || [120, 120, 120],
         textColor: x.n.textColor || x.r.textColor || [255, 255, 255],
-        headsign: String(x.n.headsign || ""), label: x.label, soon: SOON_LABELS.indexOf(x.label) !== -1,
+        headsign: String(x.n.headsign || ""), label: x.label, soon: SOON_LABELS.indexOf(x.label) !== -1, bus: x.bus,
         live: x.n.live === true, icon: x.n.live === true && !(transit && transit.liveIcon === false), label2: x.second ? x.second.label : null,
         soon2: Boolean(x.second && SOON_LABELS.indexOf(x.second.label) !== -1), live2: Boolean(x.second && x.second.n.live === true) };
     });
@@ -970,38 +976,63 @@ var Screens = (function () {
     return m >= 200 ? c.slice() : m <= 0 ? [200, 200, 200] : [Math.floor(c[0] * 200 / m), Math.floor(c[1] * 200 / m), Math.floor(c[2] * 200 / m)];
   }
 
-  /* The header row, cleared first: the board redraws it alone when the clock's minute changes. */
-  function drawTransitBand(fb, clock) {
-    fb.fillRect(0, 0, fb.width, 7, [0, 0, 0]);
-    fb.drawText("NEXT ARRIVALS", 2, 1, TRANSIT.band);
-    if (clock) fb.drawTextRight(clock, fb.width - 3, 1, TRANSIT.band);
+  /* Text in the medium font (FONT_5X7): the framebuffer's font is swapped in for the call. */
+  function mediumText(fb, text, x, y, c) {
+    var f = fb.font;
+    fb.font = FONT_5X7;
+    try { fb.drawText(text, x, y, c); } finally { fb.font = f; }
+  }
+  function mediumWidth(text) { var n = String(text).length; return n ? n * FONT_5X7.advance - 1 : 0; }
+
+  /* Where it goes, to fit w pixels in the medium font: common words shortened first, then whole words
+     dropped from the end, then letters (never half a word while a whole one can go). */
+  function transitName(name, w) {
+    var t = String(name).toUpperCase();
+    if (mediumWidth(t) <= w) return t;
+    var words = t.split(" ").map(function (word) { return TRANSIT_ABBR.hasOwnProperty(word) ? TRANSIT_ABBR[word] : word; });
+    while (words.length > 1 && mediumWidth(words.join(" ")) > w) words.pop();
+    t = words.join(" ");
+    while (t.length && mediumWidth(t) > w) t = t.slice(0, -1);
+    return t.replace(/\s+$/, "");
   }
 
-  /* Row i (0 to 5): its 8 rows of pixels cleared, then drawn (row null: left empty). */
+  /* A time with its right edge at right: "4 MIN" as a medium 4 and a small MIN, else the label whole in
+     the medium font. Returns its left x. */
+  function drawTransitTime(fb, label, right, y, c) {
+    var m = /^(\d+) MIN$/.exec(label);
+    if (m) {
+      fb.drawTextRight("MIN", right, y + 2, c);
+      right -= fb.textWidth("MIN") + 2;
+      label = m[1];
+    }
+    var left = right - mediumWidth(label) + 1;
+    mediumText(fb, label, left, y, c);
+    return left;
+  }
+
+  /* Row i (0 to 4): its 9 rows of pixels cleared, then drawn (row null: left empty). */
   function drawTransitRow(fb, i, row) {
-    var y = 9 + i * 9, right = fb.width - 2;
-    fb.fillRect(0, y, fb.width, 8, [0, 0, 0]);
+    var y0 = i * TRANSIT_PITCH, y = y0 + 1, right = fb.width - 2;
+    fb.fillRect(0, y0, fb.width, 9, [0, 0, 0]);
     if (!row) return;
-    var b = row.badge.slice(0, 3);
-    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, badgeColor(row.color));
-    var c = row.soon ? TRANSIT.soon : row.live ? TRANSIT.live : TRANSIT.sched, timeLeft;
+    fb.fillRect(0, y0, 2, 9, badgeColor(row.color));
+    var c = row.soon ? TRANSIT.soon : row.live ? TRANSIT.live : TRANSIT.sched, left;
     if (row.label2) {
-      var w2 = fb.textWidth(row.label2), mins = / MIN$/;
-      fb.drawTextRight(row.label2, right, y + 1, row.soon2 ? TRANSIT.soon : row.live2 ? TRANSIT.live : TRANSIT.sched);
-      var first = (mins.test(row.label) && mins.test(row.label2) ? row.label.slice(0, -4) : row.label) + ",";
-      fb.drawTextRight(first, right - w2 - 4, y + 1, c);
-      timeLeft = right - w2 - 4 - fb.textWidth(first) + 1;
-    } else {
-      fb.drawTextRight(row.label, right, y + 1, c);
-      timeLeft = right - fb.textWidth(row.label) + 1;
-    }
-    var end = timeLeft;
+      var left2 = drawTransitTime(fb, row.label2, right, y, row.soon2 ? TRANSIT.soon : row.live2 ? TRANSIT.live : TRANSIT.sched);
+      var mins = / MIN$/, first = (mins.test(row.label) && mins.test(row.label2) ? row.label.slice(0, -4) : row.label) + ",";
+      left = left2 - 4 - mediumWidth(first) + 1;
+      mediumText(fb, first, left, y, c);
+    } else left = drawTransitTime(fb, row.label, right, y, c);
     if (row.icon) {
-      var ix = timeLeft - 7;
-      for (var dy = 0; dy < 5; dy++) for (var dx = 0; dx < 5; dx++) if (LIVE_ICON[dy].charAt(dx) === "#") fb.setPixel(ix + dx, y + 1 + dy, c);
-      end = ix + 1;
+      left -= 7;
+      for (var dy = 0; dy < 5; dy++) for (var dx = 0; dx < 5; dx++) if (LIVE_ICON[dy].charAt(dx) === "#") fb.setPixel(left + dx, y + 1 + dy, c);
     }
-    fb.drawText(fb.fit(row.headsign, end - 4 - 18), 18, y + 1, TRANSIT.head);
+    var x = 5, pre = row.bus ? row.badge : /^GL[A-Z]$/.test(row.badge) ? row.badge.charAt(2) : "";
+    if (pre) {
+      mediumText(fb, pre, x, y, badgeColor(row.color));
+      x += mediumWidth(pre) + 5;
+    }
+    mediumText(fb, transitName(row.headsign, left - 4 - x), x, y, TRANSIT.head);
   }
 
   /*
@@ -1358,7 +1389,6 @@ var Screens = (function () {
   function drawTransit(fb, transit, elapsedMs, clock, mem) {
     if (transit && transit.one && transit.rows && transit.rows.length) { drawTransitOne(fb, transit, elapsedMs, clock, mem); return; }
     var rows = transitRows(transit, elapsedMs);
-    drawTransitBand(fb, clock);
     for (var i = 0; i < TRANSIT_ROWS; i++) drawTransitRow(fb, i, rows[i] || null);
   }
 
@@ -1771,7 +1801,6 @@ var Screens = (function () {
     clockState: clockState,
     clockAt: clockAt,
     CLOCK_STYLES: CLOCK_STYLES,
-    drawTransitBand: drawTransitBand,
     drawTransitRow: drawTransitRow,
     transitRows: transitRows,
     transitLabel: transitLabel,
