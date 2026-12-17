@@ -928,7 +928,8 @@ var Screens = (function () {
    *            (no band, wall tiles or floor: nothing lit behind text, the owner 2026-12-16)
    *   y 12-45  the next time at 2x centered at y 15 ("ARRIVING"
    *            while a train pulls in, "BOARDING" while it stands with open doors)
-   *   y 27-45  three cars (body, line-color stripe, windows, two doors each, front nose), the front car
+   *   y 27-43  three cars (body, line-color stripe, unlit windows, two doors each that show as unlit gaps
+   *            while open, front nose with a headlight; no wheels or other fine detail), the front car
    *            at x: pulling in over the last 30 s (x from -60 to 70, slowing down), standing at 70 with
    *            open doors while it boards or once it is due, pulling out over 6 s after it leaves (to
    *            230, speeding up). The board remembers the train between frames (transitOneStep): one
@@ -937,8 +938,7 @@ var Screens = (function () {
    *            platform listed until the MBTA shows it has left)
    *   y 50-51  the platform's edge: amber dots every 4 px; the clock at y 56, right edge x 125
    */
-  var ONE = { body: [170, 172, 182], roof: [120, 122, 130], win: [24, 30, 44], door: [140, 142, 150], gap: [8, 8, 10],
-    wheel: [50, 50, 55], lamp: [255, 235, 170],
+  var ONE = { body: [170, 172, 182], lamp: [255, 235, 170],
     light: [235, 235, 235], trainWin: [30, 30, 40], tail: [255, 230, 180] };
 
   /* The single row's departures that have not left, with their labels. */
@@ -1008,24 +1008,21 @@ var Screens = (function () {
     return st;
   }
 
+  /* One car: body, the line-color stripe, unlit windows, and two doors that show only as unlit gaps
+     while open; the front car has its nose and headlight. No wheels, roof line, door panels or door
+     windows (owner, 2026-12-16: too small or too close in shade to read on the panels). */
   function drawOneCar(fb, x, y, col, open, front) {
     fb.fillRect(x, y, 46, 17, ONE.body);
-    fb.fillRect(x, y, 46, 1, ONE.roof);
     fb.fillRect(x, y + 11, 46, 2, col);
-    for (var w = 3; w + 5 <= 46; w += 12) fb.fillRect(x + w, y + 3, 5, 5, ONE.win);
-    for (var d = 10; d <= 34; d += 24) {
-      if (open) fb.fillRect(x + d, y + 2, 4, 15, ONE.gap);
-      else { fb.fillRect(x + d, y + 2, 4, 15, ONE.door); fb.fillRect(x + d + 1, y + 3, 2, 4, ONE.win); }
-    }
+    for (var w = 3; w + 5 <= 46; w += 12) fb.fillRect(x + w, y + 3, 5, 5, [0, 0, 0]);
+    if (open) for (var d = 10; d <= 34; d += 24) fb.fillRect(x + d, y + 2, 4, 15, [0, 0, 0]);
     if (front) {
       fb.fillRect(x + 46, y + 2, 3, 15, ONE.body);
-      fb.fillRect(x + 46, y + 3, 2, 5, ONE.win);
+      fb.fillRect(x + 46, y + 3, 2, 5, [0, 0, 0]);
       fb.fillRect(x + 46, y + 11, 3, 2, col);
       fb.setPixel(x + 48, y + 14, ONE.lamp);
       fb.fillRect(x + 49, y + 4, 1, 13, ONE.body);
     }
-    fb.fillRect(x + 4, y + 17, 6, 2, ONE.wheel);
-    fb.fillRect(x + 36, y + 17, 6, 2, ONE.wheel);
   }
 
   function drawOneStrip(fb, transit, elapsedMs, st, clock) {

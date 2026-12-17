@@ -286,6 +286,61 @@ def without_hashlib_the_crc32_is_checked():
     d.done()
 
 
+class CircuitPythonHashlib:
+    """Like CircuitPython's hashlib: only new(name), and a Hash with update() and digest()."""
+    def __init__(self, names):
+        self.names = names
+
+    def new(self, name, data=b""):
+        if name not in self.names:
+            raise ValueError("Unsupported hash algorithm")
+        real = hashlib.new(name, data)
+
+        class Hash:
+            def update(self, more):
+                real.update(more)
+
+            def digest(self):
+                return real.digest()
+        return Hash()
+
+
+@test
+def works_with_circuitpythons_hashlib():
+    d = Drive()
+    up, _ = d.boot()
+    saved = updater.hashlib
+    updater.hashlib = CircuitPythonHashlib(("sha1", "sha256"))
+    try:
+        assert updater.fingerprint(b"abc") == hashlib.sha256(b"abc").hexdigest()
+        offer, files = release(1)
+        broken = dict(files)
+        broken["screens.py"] = files["screens.py"].replace(b"1", b"7")
+        assert up.offer(offer, True, fetcher(broken), 0) is False and "fingerprint" in up.query()["upd"]
+        assert up.offer(offer, True, fetcher(files), 30 * MIN) is True
+    finally:
+        updater.hashlib = saved
+    d.done()
+
+
+@test
+def without_sha256_in_hashlib_the_crc32_is_checked():
+    d = Drive()
+    up, _ = d.boot()
+    saved = updater.hashlib
+    updater.hashlib = CircuitPythonHashlib(("sha1",))
+    try:
+        assert updater.fingerprint(b"abc") is None
+        offer, files = release(1)
+        broken = dict(files)
+        broken["app.py"] = files["app.py"].replace(b"1", b"8")
+        assert up.offer(offer, True, fetcher(broken), 0) is False and "crc32" in up.query()["upd"]
+        assert up.offer(offer, True, fetcher(files), 30 * MIN) is True
+    finally:
+        updater.hashlib = saved
+    d.done()
+
+
 @test
 def old_versions_are_cleaned_up_keeping_the_one_before():
     d = Drive()

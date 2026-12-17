@@ -1068,8 +1068,7 @@ def draw_transit_row(fb, i, row):
 
 
 # One train (port of the one-train part of js/screens.js; pixel map there).
-ONE = {"body": (170, 172, 182), "roof": (120, 122, 130), "win": (24, 30, 44), "door": (140, 142, 150), "gap": (8, 8, 10),
-       "wheel": (50, 50, 55), "lamp": (255, 235, 170), "light": (235, 235, 235), "trainWin": (30, 30, 40),
+ONE = {"body": (170, 172, 182), "lamp": (255, 235, 170), "light": (235, 235, 235), "trainWin": (30, 30, 40),
        "tail": (255, 230, 180)}
 
 
@@ -1158,25 +1157,20 @@ def transit_one_state(transit, elapsed_ms, mem=None):
 
 
 def _one_car(fb, x, y, col, opened, front):
+    """One car (see drawOneCar in js/screens.js): no wheels or other fine detail."""
     fb.fill_rect(x, y, 46, 17, ONE["body"])
-    fb.fill_rect(x, y, 46, 1, ONE["roof"])
     fb.fill_rect(x, y + 11, 46, 2, col)
     for w in (3, 15, 27, 39):
-        fb.fill_rect(x + w, y + 3, 5, 5, ONE["win"])
-    for d in (10, 34):
-        if opened:
-            fb.fill_rect(x + d, y + 2, 4, 15, ONE["gap"])
-        else:
-            fb.fill_rect(x + d, y + 2, 4, 15, ONE["door"])
-            fb.fill_rect(x + d + 1, y + 3, 2, 4, ONE["win"])
+        fb.fill_rect(x + w, y + 3, 5, 5, BLACK)
+    if opened:
+        for d in (10, 34):
+            fb.fill_rect(x + d, y + 2, 4, 15, BLACK)
     if front:
         fb.fill_rect(x + 46, y + 2, 3, 15, ONE["body"])
-        fb.fill_rect(x + 46, y + 3, 2, 5, ONE["win"])
+        fb.fill_rect(x + 46, y + 3, 2, 5, BLACK)
         fb.fill_rect(x + 46, y + 11, 3, 2, col)
         fb.set_pixel(x + 48, y + 14, ONE["lamp"])
         fb.fill_rect(x + 49, y + 4, 1, 13, ONE["body"])
-    fb.fill_rect(x + 4, y + 17, 6, 2, ONE["wheel"])
-    fb.fill_rect(x + 36, y + 17, 6, 2, ONE["wheel"])
 
 
 def _one_strip(fb, transit, elapsed_ms, st, clock):

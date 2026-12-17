@@ -60,10 +60,15 @@ def _remove_tree(path):
 
 
 def fingerprint(data):
-    """sha256 hex when hashlib exists, else None (the size and crc32 still get checked)."""
+    """sha256 hex when this build can make one, else None (the size and crc32 still get checked).
+    CircuitPython's hashlib has only new(name) and digest() (no hashlib.sha256, no hexdigest), found
+    on the real board 2026-12-16; CPython has both, so new() works on the laptop too."""
     if hashlib is None:
         return None
-    h = hashlib.sha256()
+    try:
+        h = hashlib.new("sha256")
+    except (ValueError, AttributeError):  # sha256 not in this build
+        return None
     h.update(data)
     return "".join("%02x" % b for b in h.digest())
 
