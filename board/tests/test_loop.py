@@ -788,7 +788,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v17"
+    assert board_app.FIRMWARE == "py-v18"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
@@ -923,6 +923,122 @@ def transit_row_moves_to_its_next_departure_and_live_changes_redraw():
     s3.answer = (200, transit_reply(many, checkinSeconds=600))
     run(b3, 0, 100)
     assert [r["badge"] for r in b3._transit[0]] == ["R0", "R3", "R4", "R5", "R6", "R7"], b3._transit[0]
+
+
+# ---------- update screen (owner, 2026-12-17) ----------
+
+INSTALLED = {"kind": "installed", "release": 11, "was": 10, "files": 11, "kb": 194, "start": "RELOAD", "startS": 6, "rssi": -44, "memKb": 1650}
+
+
+@test
+def update_screen_shows_for_10_seconds_over_the_pages_then_the_pages_come_back():
+    b, s = make()
+    run(b, 0, 1000)
+    assert b.screen(900)[0] == "page"
+    b.show_update(INSTALLED, 1000)
+    run(b, 1000, 10900)
+    assert b.screen(10900)[0] == "update"
+    run(b, 10900, 11200)
+    assert b.update is None and b.screen(11200)[0] == "page", b.screen(11200)
+    want = pixels.Framebuffer(128, 64)
+    screens.draw_page(want, b.pages[b.page_index], b.page_index, len(b.pages))
+    assert bytes(b.fb.canvas.pixels) == bytes(want.canvas.pixels), "the page is drawn in full again"
+
+
+@test
+def update_screen_is_drawn_once_then_only_its_countdown_line():
+    b, s = make()
+    run(b, 0, 1000)
+    calls = {"full": 0, "line": 0}
+    full, line = screens.draw_update, screens.draw_update_countdown
+
+    def count_full(*a):
+        calls["full"] += 1
+        return full(*a)
+
+    def count_line(*a):
+        calls["line"] += 1
+        return line(*a)
+    screens.draw_update, screens.draw_update_countdown = count_full, count_line
+    try:
+        b.show_update(INSTALLED, 1000)
+        drew = run(b, 1000, 11000)
+    finally:
+        screens.draw_update, screens.draw_update_countdown = full, line
+    assert calls["full"] == 1, calls
+    assert 90 <= calls["line"] <= 128, calls  # the 128-pixel line shrinks a pixel at a time, at most once a frame
+    assert len(drew) == calls["line"], (len(drew), calls)  # every drawing, full or not, draws the line once
+
+
+@test
+def update_screen_partial_drawing_matches_a_full_drawing():
+    b, s = make()
+    run(b, 0, 1000)
+    b.show_update({"kind": "failed", "release": 12, "now": 11, "why": "restarted before its first check-in"}, 1000)
+    t = 1000
+    for end in (3600, 8400, 10950):
+        run(b, t, end)
+        last = end - (end - t) % board_app.FRAME_MS if (end - t) % board_app.FRAME_MS else end - board_app.FRAME_MS
+        t = last + board_app.FRAME_MS
+        want = pixels.Framebuffer(128, 64)
+        screens.draw_update(want, b.update, b.update_until - last)
+        assert bytes(b.fb.canvas.pixels) == bytes(want.canvas.pixels), "at %d ms" % last
+
+
+@test
+def check_ins_go_on_while_the_update_screen_shows():
+    b, s = make()
+    run(b, 0, 59000)
+    n = len(s.requests)
+    b.show_update(INSTALLED, 59000)
+    run(b, 59000, 61000)
+    assert len(s.requests) == n + 1, "the check-in at 60 s still happened"
+    assert b.screen(60500)[0] == "update"
+
+
+@test
+def a_dark_board_does_not_light_up_for_the_update_screen():
+    b, s = make()
+    s.answer = (200, reply([player(1, 1)], on=False))
+    run(b, 0, 1000)
+    b.show_update(INSTALLED, 1000)
+    run(b, 1000, 2000)
+    assert b.screen(1900) == ("off",)
+
+
+# ---------- color test (owner, 2026-12-17; server/src/palette.js) ----------
+
+def colortest_reply(family="green", picked=0, n=5):
+    r = reply([player(1, 1)], state="colortest", checkinSeconds=5)
+    r["display"]["colorTest"] = {"id": family, "name": family.title(), "picked": picked, "n": n, "count": 19,
+                                 "shades": [[70, 230, 90], [0, 230, 40], [40, 200, 0], [0, 170, 70]]}
+    return r
+
+
+@test
+def color_test_shows_the_family_reports_it_and_checks_in_every_5_seconds():
+    b, s = make()
+    s.answer = (200, colortest_reply())
+    run(b, 0, 12000)
+    want = pixels.Framebuffer(128, 64)
+    screens.draw_color_test(want, b.display["colorTest"])
+    assert bytes(b.fb.canvas.pixels) == bytes(want.canvas.pixels)
+    assert len(s.requests) == 3, len(s.requests)  # 0, 5 and 10 s
+    assert "page=colortest" in s.requests[-1][0], s.requests[-1][0]
+
+
+@test
+def color_test_redraws_only_when_the_family_or_pick_changes_then_pages_come_back():
+    b, s = make()
+    s.answer = (200, colortest_reply())
+    run(b, 0, 1000)
+    assert run(b, 1000, 9900) == [], "same family and pick: nothing to redraw"
+    s.answer = (200, colortest_reply(picked=3))
+    drew = run(b, 9900, 10200)
+    assert drew, "a new pick redraws"
+    s.answer = (200, reply([player(1, 1)]))
+    run(b, 10200, 16000)
+    assert b.screen(16000)[0] == "page", b.screen(16000)
 
 
 def main():

@@ -74,6 +74,35 @@ def main():
         failures += 1
         print("FAIL  loading screen: " + first_diff(js["loading"], hexof(fb)))
 
+    for case in js["update"]:
+        fb = fresh()
+        screens.draw_update(fb, case["u"], case["left"])
+        screens_checked += 1
+        if hexof(fb) != case["pixels"]:
+            failures += 1
+            print("FAIL  update %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+        fb = fresh()
+        screens.draw_update(fb, case["u"], 10000)
+        screens.draw_update_countdown(fb, case["left"])
+        if hexof(fb) != case["countdown"]:
+            failures += 1
+            print("FAIL  update countdown %s at %s" % (case["name"], first_diff(case["countdown"], hexof(fb))))
+        if screens.update_countdown_width(fb, case["left"]) != case["width"]:
+            failures += 1
+            print("FAIL  update countdown width %s" % case["name"])
+    for case in js["colorTest"]:
+        fb = fresh()
+        screens.draw_color_test(fb, case["ct"])
+        screens_checked += 1
+        if hexof(fb) != case["pixels"]:
+            failures += 1
+            print("FAIL  color test %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
+    for text, m, n, want in js["wraps"]:
+        got = screens.wrap_lines(text, m, n)
+        if got != want:
+            failures += 1
+            print("FAIL  wrap_lines(%r, %d, %d): browser %r, Python %r" % (text, m, n, want, got))
+
     for case in js["spotify"]:
         fb = fresh()
         art = case["art"]

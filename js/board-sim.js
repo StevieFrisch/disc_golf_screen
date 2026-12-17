@@ -31,7 +31,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v17";
+  var FIRMWARE = "web-v18";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
@@ -307,6 +307,28 @@
     dbg.lit = lit;
   }
 
+  /* ?update=installed|failed|error (sample mode): the update screen (board/lib/app.py shows it for
+     10 s after an install, a failed one or a failed download), 10 s out of every 20 s. */
+  var UPDATE_SAMPLES = {
+    installed: { kind: "installed", release: 11, was: 10, files: 11, kb: 194, start: "RELOAD", startS: 6, rssi: -44, memKb: 1650 },
+    failed: { kind: "failed", release: 12, now: 11, why: "restarted before its first check-in" },
+    error: { kind: "error", release: 12, now: 11, why: "screens.py: fingerprint does not match" }
+  };
+  var SIM_STARTED = Date.now();
+
+  /* The phone's color test (server mode: the server's display.colorTest); ?colortest=1 in sample mode shows a made-up family. */
+  var SAMPLE_COLOR_TEST = { id: "green", name: "Green", shades: [[70, 230, 90], [0, 230, 40], [40, 200, 0], [0, 170, 70]], picked: 3, n: 5, count: 19 };
+  function colorTestShown() {
+    if (state.display && state.display.state === "colortest" && state.display.colorTest) return state.display.colorTest;
+    return mode === "sample" && params.get("colortest") ? SAMPLE_COLOR_TEST : null;
+  }
+  function updateShown(now) {
+    var u = mode === "sample" ? UPDATE_SAMPLES[params.get("update")] : null;
+    if (!u) return null;
+    var t = (now - SIM_STARTED) % 20000;
+    return t < Screens.UPDATE_MS ? { u: u, left: Screens.UPDATE_MS - t } : null;
+  }
+
   function tick() {
     state.frame++;
     var now = Date.now();
@@ -318,8 +340,11 @@
     stepLife(now);
     stepAnim(now);
     fb.clear();
+    var shownUpdate = updateShown(now);
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
+    else if (shownUpdate) Screens.drawUpdate(fb, shownUpdate.u, shownUpdate.left);
     else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (colorTestShown()) Screens.drawColorTest(fb, colorTestShown());
     else if (clockShown()) Screens.drawClock(fb, clockInfo(), clockNow(now), clockOffset());
     else if (weatherShown()) { var wn = weatherNow(now); Screens.drawWeather(fb, state.weather, wn.layout, wn.clock, wn.t); }
     else if (spotifyShown()) Screens.drawSpotify(fb, state.spotify.item, Screens.spotifyPosition(state.spotify.item, state.spotify.base, now), shownArt());

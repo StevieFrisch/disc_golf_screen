@@ -107,6 +107,29 @@ def main(up):
     except ImportError:
         adafruit_requests = None
 
+    # Update screen (owner, 2026-12-17): what the drive says about the last update, read now.
+    def report_parts(report):
+        """"failed:12:why" -> ("failed", 12, "why")."""
+        parts = str(report or "").split(":", 2)
+        try:
+            version = int(parts[1])
+        except (IndexError, ValueError):
+            version = None
+        return parts[0], version, parts[2] if len(parts) > 2 else ""
+
+    pending_update = None
+    kind, version, detail = report_parts(up.state.get("report"))
+    if kind == "failed":  # the board went back from a release that failed
+        pending_update = {"kind": "failed", "release": version, "now": up.version(), "why": detail}
+    trial_files = None  # (files, KB) of a release on trial, for the screen when it passes
+    if up.in_trial():
+        try:
+            folder = up.folder(up.version())
+            names = [n for n in os.listdir(folder) if n.endswith(".py")]
+            trial_files = (len(names), sum(os.stat(folder + "/" + n)[6] for n in names) // 1024)
+        except OSError:
+            pass
+
     flash_test = None
     flash_run = 0
     if str(FLASH_TEST).strip() not in ("", "0"):  # loaded only when on (saves memory)
@@ -364,6 +387,17 @@ def main(up):
 
     switch = []  # set by a check-in that installed a new version; the main loop then switches to it
 
+    def show_update(info):
+        if board_app_ref:
+            board_app_ref[0].show_update(info, now_ms())
+
+    def mem_kb():
+        try:
+            gc.collect()
+            return gc.mem_free() // 1024
+        except Exception:  # noqa: BLE001
+            return None
+
     def checkin(signal, report=None):
         try:
             connect_wifi()
@@ -371,11 +405,22 @@ def main(up):
             raise Exception("Wi-Fi: " + str(err))
         reply = ask_server(signal, report)
         try:
+            was_trial = up.in_trial()
             up.checked_in()  # a new version passes its trial here (the updater may turn the panels off)
+            if was_trial and not up.in_trial():
+                show_update({"kind": "installed", "release": up.version(), "was": up.state.get("previous"),
+                             "files": trial_files[0] if trial_files else None, "kb": trial_files[1] if trial_files else None,
+                             "start": why, "startS": (now_ms() - started_ms) // 1000, "rssi": signal, "memKb": mem_kb()})
+            before = up.state.get("report")
             # Cloud update: download into memory (the screen keeps its last picture), write it with the
             # panels off, then switch to it.
             if up.offer(reply.get("update"), not live_round(reply), ask_server.fetch_file, now_ms(), feed=watchdog.feed):
                 switch.append("New version downloaded: starting it")
+            else:
+                after = up.state.get("report")
+                kind, version, detail = report_parts(after)
+                if after != before and kind == "error":  # this download failed; it is tried again later
+                    show_update({"kind": "error", "release": version, "now": up.version(), "why": detail})
         finally:
             if not switch:
                 panels_on()  # back on with the same picture, if the updater turned them off
@@ -411,6 +456,8 @@ def main(up):
 
     app = Board(fb, checkin, restart=restart, rssi=rssi, fetch_art=ask_server.fetch_art)
     board_app_ref.append(app)
+    if pending_update:  # went back from a failed release: say so from the start
+        app.show_update(pending_update, now_ms())
 
     # ---------- main loop: 10 frames a second ----------
 

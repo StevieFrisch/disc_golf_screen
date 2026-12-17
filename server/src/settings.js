@@ -15,6 +15,7 @@ export const DIM_RANGE = [5, 50];
  */
 export const LAYOUTS = ["events", "highlights", "list"];
 const MAX_FAVORITES = 30;
+import { cleanPalette, cleanColorTest } from "./palette.js";
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
 import { LAYOUTS as WEATHER_LAYOUTS, MODES as WEATHER_MODES, cleanPlace } from "./weather.js";
@@ -133,7 +134,10 @@ export function defaultSettings(roster) {
     /* Demo mode: the board shows made-up sample rounds instead of real scores (for the off-season and showing it off). */
     demo: false,
     quiet: { enabled: false, start: "23:00", end: "07:00", mode: "dim", dim: DIM_BRIGHTNESS },
-    timeZone: "America/New_York"
+    timeZone: "America/New_York",
+    /* Colors page (palette.js): his pick per color family (1 to 4), and the board's color test. */
+    palette: {},
+    colorTest: { on: false, family: "white", until: null }
   };
 }
 
@@ -160,10 +164,14 @@ function cleanText(v, max) {
 }
 
 /* Merges input over the current settings, keeping only valid values. */
-export function cleanSettings(input, current) {
+export function cleanSettings(input, current, now = Date.now()) {
   const base = current;
   const out = JSON.parse(JSON.stringify(base));
+  out.palette = cleanPalette(base.palette);
+  out.colorTest = cleanColorTest(null, base.colorTest, now);
   if (!input || typeof input !== "object") return out;
+  if (input.palette && typeof input.palette === "object") out.palette = cleanPalette({ ...out.palette, ...input.palette });
+  if ("colorTest" in input) out.colorTest = cleanColorTest(input.colorTest, out.colorTest, now);
 
   if (Array.isArray(input.tags)) {
     const seen = new Set();

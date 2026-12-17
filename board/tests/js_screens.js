@@ -385,5 +385,38 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   for (const layouts of [WM.LAYOUTS, ["now"], ["windday", "discgolf"], [], ["nope", "graph"], null])
     for (const ms of [0, 7999, 8000, 15999, 16000, 1797457641281, 1797457641281 + 8000])
       for (const pageMs of [8000, 3000, 120000]) weatherPages.push({ w: layouts === null ? null : { layouts }, ms, pageMs, want: Screens.weatherPage(layouts === null ? null : { layouts }, ms, pageMs) });
-  process.stdout.write(JSON.stringify({ weather: weatherCases, weatherPages, transit: transitCases, clock: clockCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
+  /* Update screen: the three kinds, missing values, long reasons, and the countdown line. */
+  const updateList = [
+    ["installed, all", { kind: "installed", release: 11, was: 10, files: 11, kb: 194, start: "RELOAD", startS: 6, rssi: -44, memKb: 1650 }, 6000],
+    ["installed, bare", { kind: "installed", release: 3 }, 10000],
+    ["installed, no start seconds", { kind: "installed", release: 104, was: 103, start: "POWER_ON" }, 1],
+    ["failed, restart", { kind: "failed", release: 12, now: 11, why: "restarted before its first check-in" }, 9999],
+    ["failed, crash", { kind: "failed", release: 12, now: 11, why: "crash name 'draw_updat' isn't defined" }, 5000],
+    ["failed, no check-in", { kind: "failed", release: 7, now: 6, why: "no check-in" }, 78],
+    ["failed, no reason", { kind: "failed", release: 7, now: 6 }, 0],
+    ["error, fingerprint", { kind: "error", release: 12, now: 11, why: "screens.py: fingerprint does not match" }, 2500],
+    ["error, long words", { kind: "error", release: 12, now: 11, why: "Could not download board_app.py: [Errno 116] ETIMEDOUT_ETIMEDOUT_ETIMEDOUT and more words here" }, -50],
+    ["error, spaces", { kind: "error", release: 99, why: "  two   spaces  " }, 12000],
+  ];
+  const updateCases = updateList.map(([name, u, left]) => {
+    const fb = fresh();
+    Screens.drawUpdate(fb, u, left);
+    const cd = fresh();
+    Screens.drawUpdate(cd, u, 10000);
+    Screens.drawUpdateCountdown(cd, left);
+    return { name, u, left, pixels: hex(fb), countdown: hex(cd), width: Screens.updateCountdownWidth(fb, left) };
+  });
+  /* Color test: picks 0 to 4, dark and bright shades, a long name, fewer than 4 shades. */
+  const GREENS = [[70, 230, 90], [0, 230, 40], [40, 200, 0], [0, 170, 70]];
+  const colorTestCases = [
+    ["no pick", { id: "green", name: "Green", shades: GREENS, picked: 0, n: 5, count: 19 }],
+    ["pick 1", { id: "green", name: "Green", shades: GREENS, picked: 1, n: 5, count: 19 }],
+    ["pick 3", { id: "green", name: "Green", shades: GREENS, picked: 3, n: 5, count: 19 }],
+    ["dark grays", { id: "line", name: "Dark gray", shades: [[60, 60, 60], [40, 40, 40], [25, 25, 25], [85, 85, 85]], picked: 2, n: 4, count: 19 }],
+    ["long name", { id: "x", name: "A very long color family name that goes on", shades: GREENS, picked: 4, n: 19, count: 19 }],
+    ["two shades", { id: "x", name: "Short", shades: GREENS.slice(0, 2), picked: 0, n: 1, count: 2 }],
+  ].map(([name, ct]) => { const fb = fresh(); Screens.drawColorTest(fb, ct); return { name, ct, pixels: hex(fb) }; });
+  const wraps = [["restarted before its first check-in", 20, 3], ["a", 1, 1], ["", 5, 3], ["abcdefghijklmnopqrstuvwxyz", 10, 2], ["one two three four", 7, 3]]
+    .map(([t, m, n]) => [t, m, n, Screens.wrapLines(t, m, n)]);
+  process.stdout.write(JSON.stringify({ colorTest: colorTestCases, update: updateCases, wraps, weather: weatherCases, weatherPages, transit: transitCases, clock: clockCases, transitLabels: labels, spotify: spotifyCases, scrolls, positions, cases, loading: hex(loading), names: names.map((n) => [n, Screens.shortEventName(n)]) }));
 })();

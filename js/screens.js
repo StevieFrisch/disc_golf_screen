@@ -618,6 +618,120 @@ var Screens = (function () {
   }
 
   /*
+   * Update screen (owner, 2026-12-17, layout B of update-screen-options.png): shown for UPDATE_MS
+   * after the board installs a release (the check-in where its trial passes), after it went back
+   * from a failed one (from the start of the release it went back to), or after a download failed.
+   * u = { kind: "installed" | "failed" | "error", release, was, now, why, files, kb, start, startS,
+   *       rssi, memKb } (missing values leave their row out)
+   *   y 1        header in its color at x 2: UPDATE INSTALLED (green), UPDATE FAILED (red),
+   *              DOWNLOAD FAILED (amber); "R<release>" in white, right edge x 125
+   *   y 8        a gray line x 2-125
+   *   y 12 + 8n  rows: label in gray at x 2, value at x 46 (20 characters); the reason wraps between
+   *              words, 3 lines at most
+   *   y 63       a gray line from x 0 that shrinks to nothing over the 10 s (drawUpdateCountdown)
+   */
+  var UPDATE_MS = 10000;
+  var UPDATE_LINE = [60, 60, 60];
+  var UPDATE_VALUE_CHARS = 20;
+
+  /* Words into lines of at most max characters (a longer word is cut), at most n lines. */
+  function wrapLines(text, max, n) {
+    var words = String(text == null ? "" : text).split(" "), out = [], cur = "";
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      while (w.length > max) {
+        if (cur) { out.push(cur); cur = ""; }
+        out.push(w.slice(0, max));
+        w = w.slice(max);
+      }
+      if (!w) continue;
+      if (!cur) cur = w;
+      else if (cur.length + 1 + w.length <= max) cur += " " + w;
+      else { out.push(cur); cur = w; }
+    }
+    if (cur) out.push(cur);
+    return out.slice(0, n);
+  }
+
+  function updateRows(u) {
+    var rows = [], kind = u.kind;
+    if (kind === "installed") {
+      rows.push(["RELEASE", u.was != null ? u.release + " (WAS " + u.was + ")" : String(u.release), COLOR.text]);
+      rows.push(["RESULT", "PASSED ITS TRIAL", COLOR.under]);
+      if (u.files != null) rows.push(["FILES", u.files + ", " + u.kb + " KB", COLOR.text]);
+      if (u.start) rows.push(["START", u.startS != null ? u.start + ", " + u.startS + " S" : u.start, COLOR.text]);
+      if (u.rssi != null) rows.push(["WI-FI", u.rssi + " DBM", COLOR.text]);
+      if (u.memKb != null) rows.push(["MEMORY", u.memKb + " KB FREE", COLOR.text]);
+      return rows;
+    }
+    var failed = kind === "failed", c = failed ? COLOR.over : COLOR.amber;
+    rows.push(["RELEASE", String(u.release), COLOR.text]);
+    var why = wrapLines(u.why || "unknown", UPDATE_VALUE_CHARS, 3);
+    for (var i = 0; i < why.length; i++) rows.push([i === 0 ? "WHY" : "", why[i], c]);
+    if (u.now != null) rows.push(["NOW ON", "RELEASE " + u.now, failed ? COLOR.amber : COLOR.text]);
+    rows.push(["NEXT", failed ? "NOT TRIED AGAIN" : "RETRY IN 10 MIN", COLOR.text]);
+    return rows;
+  }
+
+  function updateCountdownWidth(fb, leftMs) {
+    var t = Math.max(0, Math.min(UPDATE_MS, leftMs));
+    return Math.floor((t * fb.width + UPDATE_MS - 1) / UPDATE_MS);
+  }
+
+  function drawUpdateCountdown(fb, leftMs) {
+    fb.fillRect(0, fb.height - 1, fb.width, 1, [0, 0, 0]);
+    var w = updateCountdownWidth(fb, leftMs);
+    if (w > 0) fb.fillRect(0, fb.height - 1, w, 1, COLOR.dim);
+  }
+
+  /*
+   * Color test (owner, 2026-12-17; the phone's Colors page, server/src/palette.js): one color family's
+   * 4 shades side by side, to pick the board's palette by eye on the LEDs.
+   * ct = { id, name, shades: [4 x [r, g, b]], picked (0 or 1-4), n, count }
+   *   y 1      the family's name in white at x 2; "n/count" in gray, right edge x 125
+   *   y 8      a gray line x 2-125
+   *   columns  x 32c to 32c+31 for shade c+1, each in its shade:
+   *     y 11-20  the shade's number at 2x, centered
+   *     y 24-35  a 24 x 12 swatch at x 32c+4 (the color itself: the one place a fill is the point)
+   *     y 39, 46 "ABC" and "-12" at 1x, centered
+   *     y 53     a 24 px line at x 32c+4
+   *     y 57     "PICK" in white under his pick, else "NOW" in gray under shade 1 (the color today)
+   */
+  var COLOR_TEST_LINE = [60, 60, 60];
+  function drawColorTest(fb, ct) {
+    var count = String(ct.n) + "/" + String(ct.count);
+    fb.drawText(fb.fit(ct.name || "", 96), 2, 1, COLOR.text);
+    fb.drawTextRight(count, fb.width - 3, 1, COLOR.dim);
+    fb.fillRect(2, 8, fb.width - 4, 1, COLOR_TEST_LINE);
+    var shades = ct.shades || [];
+    for (var c = 0; c < 4 && c < shades.length; c++) {
+      var col = shades[c], x0 = c * 32;
+      var num = String(c + 1);
+      drawScaled(fb, num, x0 + Math.floor((32 - scaledWidth(fb, num, 2)) / 2), 11, col, 2);
+      fb.fillRect(x0 + 4, 24, 24, 12, col);
+      fb.drawText("ABC", x0 + Math.floor((32 - fb.textWidth("ABC")) / 2), 39, col);
+      fb.drawText("-12", x0 + Math.floor((32 - fb.textWidth("-12")) / 2), 46, col);
+      fb.fillRect(x0 + 4, 53, 24, 1, col);
+      var mark = ct.picked === c + 1 ? ["PICK", COLOR.text] : c === 0 && !(ct.picked === 1) ? ["NOW", COLOR.dim] : null;
+      if (mark) fb.drawText(mark[0], x0 + Math.floor((32 - fb.textWidth(mark[0])) / 2), 57, mark[1]);
+    }
+  }
+
+  function drawUpdate(fb, u, leftMs) {
+    var head = u.kind === "installed" ? ["UPDATE INSTALLED", COLOR.under] :
+      u.kind === "failed" ? ["UPDATE FAILED", COLOR.over] : ["DOWNLOAD FAILED", COLOR.amber];
+    fb.drawText(head[0], 2, 1, head[1]);
+    fb.drawTextRight("R" + u.release, fb.width - 3, 1, COLOR.text);
+    fb.fillRect(2, 8, fb.width - 4, 1, UPDATE_LINE);
+    var rows = updateRows(u);
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i][0]) fb.drawText(rows[i][0], 2, 12 + i * 8, COLOR.dim);
+      fb.drawText(rows[i][1], 46, 12 + i * 8, rows[i][2]);
+    }
+    drawUpdateCountdown(fb, leftMs);
+  }
+
+  /*
    * Spotify "now playing" (feature 3; Spotify asked for the word "Spotify" on the screen).
    * sp = { kind, title, artists, album, durationMs, progressMs, playing }; positionMs = where the
    * song is now (spotifyPosition); art = { size, palette, index } (the album cover, or null).
@@ -1699,6 +1813,12 @@ var Screens = (function () {
     drawLeaderboard: drawLeaderboard,
     drawIdle: drawIdle,
     drawLoading: drawLoading,
+    drawUpdate: drawUpdate,
+    drawColorTest: drawColorTest,
+    drawUpdateCountdown: drawUpdateCountdown,
+    updateCountdownWidth: updateCountdownWidth,
+    wrapLines: wrapLines,
+    UPDATE_MS: UPDATE_MS,
     eventCode: eventCode,
     shortEventName: shortEventName,
     rowsPerPage: rowsPerPage

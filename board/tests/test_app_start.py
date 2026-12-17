@@ -27,6 +27,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "board", "lib"))
 sys.path.insert(0, HERE)
 
+import screens  # noqa: E402
 import updater  # noqa: E402
 from test_loop import LIVE, player, reply  # noqa: E402
 
@@ -50,6 +51,7 @@ class World:
         self.settings.update(settings or {})
         self.answer = reply([player(1, 1)])
         self.files = {}
+        self.update_screens = []  # the facts each update screen was drawn with
         self.root = tempfile.mkdtemp(prefix="app-start-")
         os.makedirs(self.root + "/versions/0")
         with open(self.root + "/versions/0/app.py", "w") as f:
@@ -290,14 +292,35 @@ def run_app(w, up):
     """Runs app.main on the world until it reloads, resets or runs out of time."""
     restore = install_fakes(w)
     unwatch = watch_updater(w, up)
+    real_draw_update = screens.draw_update
+
+    def draw_update(fb, info, left):
+        if not w.update_screens or w.update_screens[-1] is not info:
+            w.update_screens.append(info)
+            w.note("update screen " + str(info.get("kind")))
+        return real_draw_update(fb, info, left)
+    screens.draw_update = draw_update
+
+    class AppOs:
+        """app.py's own drive reads (listdir, stat) are recorded too."""
+        def __getattr__(self, name):
+            fn = getattr(os, name)
+            if name in ("listdir", "stat"):
+                def wrapped(*a, **k):
+                    w.flash("app " + name)
+                    return fn(*a, **k)
+                return wrapped
+            return fn
     try:
         app = importlib.import_module("app")
         app.time = Clock(w)
+        app.os = AppOs()
         try:
             app.main(up)
         except Stop as stop:
             return str(stop)
     finally:
+        screens.draw_update = real_draw_update
         unwatch()
         restore()
         sys.modules.pop("app", None)
@@ -419,6 +442,80 @@ def a_failed_download_reports_with_the_panels_off_then_turns_them_back_on():
         last_write = max(i for i, n in enumerate(names) if n.startswith("write "))
         assert "panels on" in names[last_write:], "the panels come back on"
         assert not os.path.exists(w.root + "/versions/8")
+    finally:
+        w.done()
+
+
+# ---------- update screen (owner, 2026-12-17) ----------
+
+def install_8(w):
+    """Offers release 8, lets the board install it, and returns the updater code.py makes next."""
+    w.offer(8, {"app.py": b"VERSION = 8\n" * 100, "screens.py": b"# screens 8\n" * 200})
+    assert run_app(w, boot(w)) == "reload"
+    w.events, w.update_screens, w.now_ns = [], [], 0
+    w.answer = reply([player(1, 1)])
+    return boot(w)
+
+
+@test
+def passing_the_trial_shows_the_installed_screen_with_its_facts():
+    w = World()
+    try:
+        up = install_8(w)
+        assert up.in_trial()
+        run_app(w, up)
+        assert w.violations == [], w.violations
+        assert len(w.update_screens) == 1, w.update_screens
+        u = w.update_screens[0]
+        assert u["kind"] == "installed" and u["release"] == 8 and u["was"] == 0, u
+        assert u["files"] == 2 and u["kb"] == (1200 + 2400) // 1024, u
+        assert u["start"] == "POWER_ON" and u["startS"] >= 0 and u["rssi"] == -50, u
+        names = [e[0] for e in w.events]
+        assert names.index("update screen installed") > names.index("check-in"), "after the check-in that passed the trial"
+        reads = [i for i, n in enumerate(names) if n in ("app listdir", "app stat")]
+        assert reads and max(reads) < names.index("panels on"), "the file sizes are read before the panels start"
+    finally:
+        w.done()
+
+
+@test
+def going_back_from_a_failed_release_shows_the_failed_screen_from_the_start():
+    w = World()
+    try:
+        up = boot(w)
+        up.state["report"] = "failed:8:restarted before its first check-in"
+        up._save()
+        why = run_app(w, boot(w))
+        assert why == "time", why
+        assert w.update_screens and w.update_screens[0] == {"kind": "failed", "release": 8, "now": 0,
+                                                           "why": "restarted before its first check-in"}, w.update_screens
+        names = [e[0] for e in w.events]
+        assert names.index("update screen failed") < len(names) and w.violations == []
+    finally:
+        w.done()
+
+
+@test
+def a_failed_download_shows_the_download_failed_screen():
+    w = World()
+    try:
+        w.offer(8, {"app.py": b"VERSION = 8\n", "screens.py": b"# screens 8\n"})
+        w.files = {"app.py": b"VERSION = 8\n", "screens.py": b"# wrong size\n"}
+        run_app(w, boot(w))
+        assert w.update_screens, "no screen"
+        u = w.update_screens[0]
+        assert u["kind"] == "error" and u["release"] == 8 and u["now"] == 0 and "size" in u["why"], u
+    finally:
+        w.done()
+
+
+@test
+def a_plain_start_shows_no_update_screen():
+    w = World()
+    try:
+        w.limit_ns = 130 * 10 ** 9
+        run_app(w, boot(w))
+        assert w.update_screens == [], w.update_screens
     finally:
         w.done()
 

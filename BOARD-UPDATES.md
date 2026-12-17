@@ -85,6 +85,12 @@ restarted the chip with a watchdog reset: about 3 in 4 starts, and most updates.
   `board/tests/test_app_start.py` (app.py with stand-in CircuitPython modules: the order of
   settings, imports, panels, downloads and writes).
 
+## Update screen (2026-12-17)
+
+For 10 seconds the board shows what happened: UPDATE INSTALLED (at the check-in where the trial
+passes), UPDATE FAILED (from the start of the release it went back to) or DOWNLOAD FAILED (right
+after it), with the release, the reason and a few diagnostics. Details in CLAUDE.md ("Update screen").
+
 ## To check on hardware day
 
 UP button pin and level, `storage.remount` in boot.py, `hashlib` or `binascii.crc32` on the board,

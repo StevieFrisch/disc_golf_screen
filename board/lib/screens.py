@@ -751,6 +751,127 @@ def draw_loading(fb):
                 (fb.height - fb.font.HEIGHT * s) // 2, COLOR["text"], s)
 
 
+# ---------- update screen (owner, 2026-12-17; pixel map in js/screens.js drawUpdate) ----------
+
+UPDATE_MS = 10000
+UPDATE_LINE = (60, 60, 60)
+UPDATE_VALUE_CHARS = 20
+
+
+def wrap_lines(text, max_chars, n):
+    """Words into lines of at most max_chars characters (a longer word is cut), at most n lines."""
+    words = str("" if text is None else text).split(" ")
+    out = []
+    cur = ""
+    for w in words:
+        while len(w) > max_chars:
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(w[:max_chars])
+            w = w[max_chars:]
+        if not w:
+            continue
+        if not cur:
+            cur = w
+        elif len(cur) + 1 + len(w) <= max_chars:
+            cur += " " + w
+        else:
+            out.append(cur)
+            cur = w
+    if cur:
+        out.append(cur)
+    return out[:n]
+
+
+def update_rows(u):
+    rows = []
+    kind = u.get("kind")
+    if kind == "installed":
+        was = u.get("was")
+        rows.append(("RELEASE", "%s (WAS %s)" % (u.get("release"), was) if was is not None else str(u.get("release")), COLOR["text"]))
+        rows.append(("RESULT", "PASSED ITS TRIAL", COLOR["under"]))
+        if u.get("files") is not None:
+            rows.append(("FILES", "%s, %s KB" % (u.get("files"), u.get("kb")), COLOR["text"]))
+        if u.get("start"):
+            rows.append(("START", "%s, %s S" % (u["start"], u["startS"]) if u.get("startS") is not None else u["start"], COLOR["text"]))
+        if u.get("rssi") is not None:
+            rows.append(("WI-FI", "%s DBM" % u["rssi"], COLOR["text"]))
+        if u.get("memKb") is not None:
+            rows.append(("MEMORY", "%s KB FREE" % u["memKb"], COLOR["text"]))
+        return rows
+    failed = kind == "failed"
+    c = COLOR["over"] if failed else COLOR["amber"]
+    rows.append(("RELEASE", str(u.get("release")), COLOR["text"]))
+    why = wrap_lines(u.get("why") or "unknown", UPDATE_VALUE_CHARS, 3)
+    for i, line in enumerate(why):
+        rows.append(("WHY" if i == 0 else "", line, c))
+    if u.get("now") is not None:
+        rows.append(("NOW ON", "RELEASE %s" % u["now"], COLOR["amber"] if failed else COLOR["text"]))
+    rows.append(("NEXT", "NOT TRIED AGAIN" if failed else "RETRY IN 10 MIN", COLOR["text"]))
+    return rows
+
+
+def update_countdown_width(fb, left_ms):
+    t = max(0, min(UPDATE_MS, left_ms))
+    return (t * fb.width + UPDATE_MS - 1) // UPDATE_MS
+
+
+def draw_update_countdown(fb, left_ms):
+    fb.fill_rect(0, fb.height - 1, fb.width, 1, (0, 0, 0))
+    w = update_countdown_width(fb, left_ms)
+    if w > 0:
+        fb.fill_rect(0, fb.height - 1, w, 1, COLOR["dim"])
+
+
+# ---------- color test (owner, 2026-12-17; pixel map in js/screens.js drawColorTest) ----------
+
+COLOR_TEST_LINE = (60, 60, 60)
+
+
+def draw_color_test(fb, ct):
+    count = "%s/%s" % (ct.get("n"), ct.get("count"))
+    fb.draw_text(fb.fit(ct.get("name") or "", 96), 2, 1, COLOR["text"])
+    fb.draw_text_right(count, fb.width - 3, 1, COLOR["dim"])
+    fb.fill_rect(2, 8, fb.width - 4, 1, COLOR_TEST_LINE)
+    shades = ct.get("shades") or []
+    picked = ct.get("picked")
+    for c in range(min(4, len(shades))):
+        col = tuple(shades[c])
+        x0 = c * 32
+        num = str(c + 1)
+        draw_scaled(fb, num, x0 + (32 - scaled_width(fb, num, 2)) // 2, 11, col, 2)
+        fb.fill_rect(x0 + 4, 24, 24, 12, col)
+        fb.draw_text("ABC", x0 + (32 - fb.text_width("ABC")) // 2, 39, col)
+        fb.draw_text("-12", x0 + (32 - fb.text_width("-12")) // 2, 46, col)
+        fb.fill_rect(x0 + 4, 53, 24, 1, col)
+        mark = None
+        if picked == c + 1:
+            mark = ("PICK", COLOR["text"])
+        elif c == 0 and picked != 1:
+            mark = ("NOW", COLOR["dim"])
+        if mark:
+            fb.draw_text(mark[0], x0 + (32 - fb.text_width(mark[0])) // 2, 57, mark[1])
+
+
+def draw_update(fb, u, left_ms):
+    kind = u.get("kind")
+    if kind == "installed":
+        head = ("UPDATE INSTALLED", COLOR["under"])
+    elif kind == "failed":
+        head = ("UPDATE FAILED", COLOR["over"])
+    else:
+        head = ("DOWNLOAD FAILED", COLOR["amber"])
+    fb.draw_text(head[0], 2, 1, head[1])
+    fb.draw_text_right("R%s" % u.get("release"), fb.width - 3, 1, COLOR["text"])
+    fb.fill_rect(2, 8, fb.width - 4, 1, UPDATE_LINE)
+    for i, row in enumerate(update_rows(u)):
+        if row[0]:
+            fb.draw_text(row[0], 2, 12 + i * 8, COLOR["dim"])
+        fb.draw_text(row[1], 46, 12 + i * 8, row[2])
+    draw_update_countdown(fb, left_ms)
+
+
 # Spotify "now playing" (feature 3). Same pixel map as drawSpotify in js/screens.js, with or
 # without the album cover, and the same scrolling for text wider than its space.
 SPOTIFY = {

@@ -621,6 +621,31 @@ The owner's picks, from the sketches on `weather-ideas.html` (2026-12-16):
 - Disc golf forecast, renamed "Weekend Ahead" by the owner (2026-12-16; id `discgolf` unchanged): its own place (same search), used only by that layout.
 - Data attribution on the home page gets "Weather data by Open-Meteo.com" with its link.
 
+## Feature 7: Board colors (owner's spec, 2026-12-17; built)
+
+A color panel for picking the board's true palette by eye on the LEDs ("maybe 4 shades of each color
+intended to be shown on the board and then I can select which ones look the best").
+
+Owner's choices: picked on the phone page; core colors plus the MBTA lines; shade 1 is today's color
+and 2 to 4 are alternatives.
+
+- Phone: a "Board colors" link on home (with "n of 19 picked") opens `#colors`: a switch "Show colors
+  on the board", then one row per color family (name, what it is used for, a Show button, 4 square
+  shades numbered "1 now", 2, 3, 4). Tapping Show turns the test on with that family; tapping a shade
+  saves the pick and, while the test is on, shows that family. The family on the board has the dotted
+  amber outline and its button reads "Showing".
+- Server (`server/src/palette.js`): 19 families (12 core: white, warm white, gray, dark gray, green,
+  Spotify green, red, dark red, amber, blue, yellow, pink; 7 MBTA: Red, Orange, Green, Blue, Commuter
+  Rail, Silver, Bus). Settings `palette` (family -> 1 to 4) and `colorTest` {on, family, until}: on for
+  30 minutes from turning it on or changing the family. While on, the board reply's display is state
+  "colortest" with `colorTest` {id, name, shades, picked, n, count}, the board on at his normal
+  brightness (not quiet hours), check-ins every 5 s.
+- Board (version 18): `Screens.drawColorTest` / `screens.draw_color_test`: four 32 px columns, each the
+  shade's number at 2x, a 24 x 12 swatch, "ABC" and "-12", a line, and NOW under shade 1 or PICK under
+  his pick. The mirror and board-sim draw it too (board-sim preview `?colortest=1`).
+- Next: once he has picked, build the picks into the board's colors (js/screens.js and the Python port,
+  the MBTA colors on the server).
+
 ## Later (not started)
 
 Ideas raised, to take one at a time:

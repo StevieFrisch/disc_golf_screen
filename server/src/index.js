@@ -43,6 +43,7 @@ import * as mbta from "./mbta.js";
 import * as weather from "./weather.js";
 import { getValue, putValue, deleteValue } from "./store.js";
 import * as soakTest from "./soak.js";
+import * as palette from "./palette.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
@@ -360,6 +361,13 @@ async function boardReply(env, settings, snapshot, now) {
   if (shows === "spotify" && display.on && (await spotify.signedIn(env, now.getTime()))) display.checkinSeconds = spotify.FAST_CHECKIN_SECONDS;
   /* Showing MBTA arrivals: check in a little more often than once a minute, so the minutes stay right. */
   if (shows === "transit" && display.on && mbta.boardFollow(settings.transit).length) display.checkinSeconds = mbta.CHECKIN_SECONDS;
+  /* Color test from the phone's Colors page (palette.js): over everything, at his normal brightness
+     (not quiet hours), and quick check-ins so a tap on the phone shows on the board in seconds. */
+  const colorTest = palette.colorTestFor(settings, now.getTime());
+  if (colorTest) {
+    Object.assign(display, { on: true, state: "colortest", colorTest, brightness: settings.brightness / 100,
+      checkinSeconds: palette.COLOR_TEST_CHECKIN_SECONDS });
+  }
   return {
     ...extra,
     v: 1,
@@ -531,7 +539,7 @@ async function settingsPayload(env) {
     options: { pageSeconds: PAGE_SECONDS, pageSecondsRange: PAGE_SECONDS_RANGE, dimRange: DIM_RANGE, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES,
       betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES, afterKeepHours: AFTER_KEEP_HOURS,
       clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
-      weatherLayouts: weather.LAYOUTS },
+      weatherLayouts: weather.LAYOUTS, paletteFamilies: palette.PALETTE_FAMILIES, colorTestMinutes: palette.COLOR_TEST_MINUTES },
     display: reply.display
   };
 }

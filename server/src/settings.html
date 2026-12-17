@@ -359,6 +359,7 @@
     .swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 0; padding: 0; border: 0; }
     .group.pad > .swatches { margin: 0; }
     .swatches legend { font-size: 0.875rem; color: var(--muted); margin-bottom: 6px; padding: 0; width: 100%; }
+    .swatches legend.sr-legend { width: 1px; margin: 0; }  /* hidden: must not widen the page */
     .swatches label { position: relative; width: 40px; height: 40px; margin: 0; cursor: pointer; }
     .swatches input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
     .swatches .chip {
@@ -368,6 +369,14 @@
     .swatches input:checked + .chip { border-color: var(--text); }
     .swatches input:focus-visible + .chip { outline: 3px solid var(--accent); outline-offset: 2px; }
     .swatches input:disabled + .chip { opacity: 0.18; }
+    /* Colors page: 4 square shades per color family, numbered underneath; the family on the board has the dotted outline. */
+    .swatches.shades { gap: 12px; margin-top: 8px; }
+    .swatches.shades label { width: 52px; height: 62px; }
+    .swatches.shades .chip { width: 52px; height: 40px; border-radius: 8px; }
+    .swatches.shades .num { display: block; text-align: center; font-size: 0.8125rem; color: var(--muted); margin-top: 3px; }
+    .swatches.shades input:checked ~ .num { color: var(--text); font-weight: 600; }
+    .color-family .uses { display: block; color: var(--muted); font-size: 0.8125rem; font-weight: 400; margin-top: 2px; }
+    .color-family.on-board { outline: 2px dotted var(--accent); outline-offset: -4px; border-radius: 10px; }
     .swatches input:disabled { cursor: not-allowed; }
 
     /* ---------- Dot Matrix colors (owner's pick, 2026-12-16: direction F of the design canvas) ----------
@@ -500,6 +509,11 @@
         </div>
       </section>
 
+      <section aria-label="Board colors">
+        <div class="group">
+          <a class="cell" href="#colors"><span class="grow">Board colors</span><span class="value" id="colors-summary"></span><span class="chev" aria-hidden="true">›</span></a>
+        </div>
+      </section>
       <section aria-label="Board mirror">
         <div class="group">
           <a class="cell" id="mirror-link" href="#"><span class="grow">Full-size mirror with details</span><span class="chev" aria-hidden="true">›</span></a>
@@ -783,6 +797,30 @@
       </section>
     </div>
 
+    <!-- ================= Colors (server/src/palette.js) ================= -->
+    <div class="page" id="page-colors" hidden>
+      <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="colors-page-title" tabindex="-1">Board colors</h2></div>
+      <section aria-labelledby="colortest-title">
+        <h2 id="colortest-title">Color test</h2>
+        <div class="group">
+          <div class="cell">
+            <label for="colortest-on">Show colors on the board</label>
+            <input type="checkbox" id="colortest-on">
+          </div>
+        </div>
+        <p class="foot" id="colortest-foot">The board shows one color's 4 shades side by side. Shade 1 is the color it uses now. Pick the shade that looks best on the board itself. The board goes back to normal after 30 minutes.</p>
+      </section>
+      <section aria-labelledby="colors-core-title">
+        <h2 id="colors-core-title">Board colors</h2>
+        <div class="group" id="colors-core"></div>
+      </section>
+      <section aria-labelledby="colors-mbta-title">
+        <h2 id="colors-mbta-title">MBTA lines</h2>
+        <div class="group" id="colors-mbta"></div>
+        <p class="foot">Your picks are saved. They change the board once they are built into a board update.</p>
+      </section>
+    </div>
+
     <!-- ================= Weather ================= -->
     <div class="page" id="page-weather" hidden>
       <div class="page-head"><a class="back" href="#home">‹ Home</a><h2 class="page-title" id="weather-page-title" tabindex="-1">Weather</h2></div>
@@ -1052,7 +1090,7 @@
       }
 
       var sayTimer = null;
-      function save(partial) {
+      function save(partial, savedNote) {
         say("Saving...");
         clearTimeout(sayTimer);
         var focus = whereFocus();
@@ -1064,7 +1102,7 @@
             var again = document.querySelector(focus);
             if (again && !again.disabled) again.focus();
           }
-          say("Saved. The board picks this up within a minute.");
+          say(savedNote || "Saved. The board picks this up within a minute.");
           sayTimer = setTimeout(function () { say(""); }, 4000);
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
@@ -1090,7 +1128,7 @@
 
       /* ---------- pages: home, and one settings page per board state (#golf, #spotify, ...) ---------- */
 
-      var PAGES = ["home", "golf", "spotify", "transit", "clock", "weather", "idle"];
+      var PAGES = ["home", "golf", "spotify", "transit", "clock", "weather", "idle", "colors"];
       var OLD_HASHES = { board: "home" };
 
       function showPage(name, moveFocus) {
@@ -1932,6 +1970,84 @@
         });
       }
 
+      /* ---------- Colors page (server/src/palette.js): pick each color family's shade by eye on the board ---------- */
+
+      function colorTestLive() {
+        return data.display && data.display.state === "colortest" && data.display.colorTest ? data.display.colorTest : null;
+      }
+      function rgbCss(c) { return "rgb(" + c[0] + ", " + c[1] + ", " + c[2] + ")"; }
+
+      function renderColors() {
+        var fams = (data.options && data.options.paletteFamilies) || [];
+        var picks = data.settings.palette || {};
+        var live = colorTestLive();
+        var picked = fams.filter(function (f) { return picks[f.id]; }).length;
+        $("colors-summary").textContent = picked ? picked + " of " + fams.length + " picked" : "";
+        $("colortest-on").checked = !!live;
+        if (!$("colors-core").children.length && fams.length) {
+          fams.forEach(function (f) {
+            var row = el("div", "cell stack color-family");
+            row.setAttribute("data-family", f.id);
+            var head = el("div", "cell-head");
+            var name = el("span", "grow");
+            name.appendChild(el("strong", null, f.name));
+            name.appendChild(el("span", "uses", f.uses));
+            var show = el("button", "secondary", "Show");
+            show.type = "button";
+            show.setAttribute("data-show", f.id);
+            show.setAttribute("aria-label", "Show " + f.name + " on the board");
+            show.addEventListener("click", function () {
+              save({ colorTest: { on: true, family: f.id } }, "Saved. The board shows it within a few seconds.")
+                .then(function () { focusLater('[data-show="' + f.id + '"]'); });
+            });
+            head.appendChild(name);
+            head.appendChild(show);
+            row.appendChild(head);
+            var fs = el("fieldset", "swatches shades");
+            var legend = el("legend", "sr-legend", f.name + ": pick a shade");
+            fs.appendChild(legend);
+            f.shades.forEach(function (c, i) {
+              var lab = el("label");
+              var input = document.createElement("input");
+              input.type = "radio";
+              input.name = "shade-" + f.id;
+              input.id = "shade-" + f.id + "-" + (i + 1);  // its own id, so focus comes back to it after saving
+              input.value = String(i + 1);
+              input.setAttribute("aria-label", "Shade " + (i + 1) + (i === 0 ? " (the color now)" : ""));
+              input.addEventListener("change", function () {
+                if (!this.checked) return;
+                var partial = { palette: {} };
+                partial.palette[f.id] = i + 1;
+                var live = colorTestLive();
+                if (live) partial.colorTest = { family: f.id };  // the test is on: show this one too
+                save(partial, live ? "Saved. The board shows it within a few seconds." : "Saved.");
+              });
+              var chip = el("span", "chip");
+              chip.style.background = rgbCss(c);
+              lab.appendChild(input);
+              lab.appendChild(chip);
+              lab.appendChild(el("span", "num", i === 0 ? "1 now" : String(i + 1)));
+              fs.appendChild(lab);
+            });
+            row.appendChild(fs);
+            $(f.group === "mbta" ? "colors-mbta" : "colors-core").appendChild(row);
+          });
+        }
+        document.querySelectorAll(".color-family").forEach(function (row) {
+          var id = row.getAttribute("data-family");
+          var onBoard = !!live && live.id === id;
+          row.classList.toggle("on-board", onBoard);
+          var btn = row.querySelector("[data-show]");
+          btn.textContent = onBoard ? "Showing" : "Show";
+          row.querySelectorAll("input").forEach(function (r) { r.checked = Number(r.value) === picks[id]; });
+        });
+      }
+
+      $("colortest-on").addEventListener("change", function () {
+        var me = this;
+        save({ colorTest: { on: this.checked } }, "Saved. The board changes within a few seconds.").then(function () { me.focus(); });
+      });
+
       /* ---------- render ---------- */
 
       function render() {
@@ -1963,6 +2079,7 @@
         renderTransit();
         renderClock();
         renderWeather();
+        renderColors();
         drawThumbs();
       }
 

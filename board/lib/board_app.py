@@ -26,7 +26,7 @@ import idles
 import life
 import screens
 
-FIRMWARE = "py-v17"
+FIRMWARE = "py-v18"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -66,7 +66,17 @@ class Board:
         self.asked_layout = None
         self.reply = None
         self.data_version = 0
+        self.update = None        # the update screen's facts (screens.draw_update), while it shows
+        self.update_until = None  # board ms when it goes away
+        self.update_seq = 0       # counts update screens, so a new one is drawn in full
         self.boot()
+
+    def show_update(self, info, now):
+        """Show the update screen (installed, failed or download failed) for screens.UPDATE_MS from
+        now, over whatever else is on screen; check-ins and pages go on underneath (owner, 2026-12-17)."""
+        self.update = info
+        self.update_until = now + screens.UPDATE_MS
+        self.update_seq += 1
 
     def boot(self):
         self.snapshot = None
@@ -116,7 +126,9 @@ class Board:
         """One check-in. clock (optional) is called again afterwards to time the request."""
         self.next_checkin_at = now + self.checkin_ms
         report = None
-        if self.pages and self.page_started is not None:
+        if self.colortest_shown():
+            report = {"page": "colortest", "age": 0}
+        elif self.pages and self.page_started is not None:
             report = {"page": self.pages[self.page_index]["key"], "age": now - self.page_started}
         elif self.clock_shown():
             report = {"page": "clock", "age": 0}
@@ -252,6 +264,10 @@ class Board:
         return (d is not None and self.is_on() and bool(self.snapshot) and not self.pages and d.get("state") == "weather"
                 and self.weather is not None and self.time_base is not None)
 
+    def colortest_shown(self):
+        """The phone's color test (server/src/palette.js): one color family's 4 shades."""
+        return bool(self.is_on() and self.display and self.display.get("state") == "colortest" and self.display.get("colorTest"))
+
     def spotify_shown(self):
         return self.spotify is not None and self.is_on() and bool(self.snapshot) and not self.pages
 
@@ -277,6 +293,8 @@ class Board:
             self.page_started = now
         if self.next_checkin_at is None or now >= self.next_checkin_at:
             self.do_checkin(now, clock)
+        if self.update is not None and now >= self.update_until:
+            self.update = None
         self.frame += 1
         self.step_life(now)
         self.step_anim(now)
@@ -345,8 +363,15 @@ class Board:
         """What should be on screen, as a comparable tuple."""
         if not self.is_on():
             return ("off",)
+        if self.update is not None:
+            left = self.update_until - (now if now is not None else self.update_until)
+            return ("update", self.update_seq, screens.update_countdown_width(self.fb, left), self.fb.brightness)
         if not self.snapshot:
             return ("loading",)
+        if self.colortest_shown():
+            ct = self.display["colorTest"]
+            return ("colortest", ct.get("id"), ct.get("picked"), ct.get("n"), ct.get("count"),
+                    tuple(tuple(c) for c in ct.get("shades") or []), self.fb.brightness)
         if self.clock_shown():
             # Changes each second for the styles that show seconds, else each minute.
             ms = self.clock_ms(now)
@@ -417,6 +442,26 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "colortest":
+            fb.clear()
+            screens.draw_color_test(fb, self.display["colorTest"])
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "update":
+            # A new update screen in full; then only the countdown line as it shrinks.
+            before = self._drawn
+            left = self.update_until - (now if now is not None else self.update_until)
+            if before and before[0] == "update" and before[1] == want[1] and before[3] == want[3]:
+                screens.draw_update_countdown(fb, left)
+            else:
+                fb.clear()
+                screens.draw_update(fb, self.update, left)
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started

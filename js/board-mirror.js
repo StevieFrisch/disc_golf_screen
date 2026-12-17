@@ -159,7 +159,12 @@ var BoardMirror = (function () {
       if (!d.on) screen = "off";
       else {
         at = where();
-        if (!at && d.state === "clock" && d.clock && Screens.drawClock) {
+        if (d.state === "colortest" && d.colorTest && Screens.drawColorTest) {
+          /* The phone's color test (server/src/palette.js): one color family's 4 shades. */
+          at = null;
+          screen = "colortest";
+          Screens.drawColorTest(fb, d.colorTest);
+        } else if (!at && d.state === "clock" && d.clock && Screens.drawClock) {
           /* Clock state: the board's clock, from the server's time like the board. */
           screen = "clock";
           Screens.drawClock(fb, d.clock, Date.now() + clockOffset, d.utcOffset || 0);
