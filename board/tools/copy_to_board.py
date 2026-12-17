@@ -18,6 +18,8 @@ with a data cable first). Run from the repo root.
 
     python3 board/tools/copy_to_board.py --test-pattern on   (or off)
         Same, and switches the board to the hardware-day test pattern (or back to the scoreboard).
+    python3 board/tools/copy_to_board.py --flash-test on   (or off)
+        Same, and starts a new run of the flash write test (lib/flash_test.py), or turns it off.
 
 Options: --drive PATH if the drive is not at /Volumes/CIRCUITPY. Secrets are never printed.
 """
@@ -28,6 +30,7 @@ import os
 import re
 import shutil
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BOARD = os.path.dirname(HERE)
@@ -64,18 +67,29 @@ def make_settings():
     return 0
 
 
-def set_test_pattern(path, on):
+def set_line(path, name, value):
+    """Sets NAME = value in the drive's settings.toml (never prints the file)."""
     text = open(path).read()
-    line = "TEST_PATTERN = %d" % (1 if on else 0)
-    if re.search(r"^TEST_PATTERN\s*=.*$", text, re.M):
-        text = re.sub(r"^TEST_PATTERN\s*=.*$", line, text, flags=re.M)
+    line = "%s = %s" % (name, value)
+    pattern = r"^%s\s*=.*$" % name
+    if re.search(pattern, text, re.M):
+        text = re.sub(pattern, line, text, flags=re.M)
     else:
         text = text.rstrip("\n") + "\n" + line + "\n"
     with open(path, "w") as f:
         f.write(text)
 
 
-def copy(drive, test_pattern):
+def set_test_pattern(path, on):
+    set_line(path, "TEST_PATTERN", 1 if on else 0)
+
+
+def set_flash_test(path, on):
+    """A new run id (the time) starts a new run; 0 turns the test off."""
+    set_line(path, "FLASH_TEST", '"%d"' % int(time.time()) if on else 0)
+
+
+def copy(drive, test_pattern, flash_test=None):
     if not os.path.isdir(drive):
         print("No board drive at %s. Plug the S3 into the laptop with a data cable (it shows up as CIRCUITPY)." % drive)
         return 1
@@ -101,7 +115,11 @@ def copy(drive, test_pattern):
             os.remove(os.path.join(lib, name))
     versions = os.path.join(drive, "versions")
     if os.path.isdir(versions):
-        shutil.rmtree(versions)
+        # macOS makes and removes its own "._name" files on the drive; one can vanish mid-delete.
+        def gone_already(func, path, exc_info):
+            if not isinstance(exc_info[1], FileNotFoundError):
+                raise exc_info[1]
+        shutil.rmtree(versions, onerror=gone_already)
     v0 = os.path.join(versions, "0")
     os.makedirs(v0)
     app_files = sorted(n for n in os.listdir(os.path.join(BOARD, "lib")) if n.endswith(".py") and n not in STARTER_LIBS)
@@ -124,6 +142,10 @@ def copy(drive, test_pattern):
     if test_pattern is not None and os.path.exists(os.path.join(drive, "settings.toml")):
         set_test_pattern(os.path.join(drive, "settings.toml"), test_pattern == "on")
         print("Test pattern " + ("ON: the board shows the test screens" if test_pattern == "on" else "OFF: the board runs the scoreboard"))
+    if flash_test is not None and os.path.exists(os.path.join(drive, "settings.toml")):
+        set_flash_test(os.path.join(drive, "settings.toml"), flash_test == "on")
+        print("Flash test " + ("ON: a new run starts when the board starts (results stay on the panels)" if flash_test == "on"
+                               else "OFF: the board runs the scoreboard"))
 
     for name in ADAFRUIT_LIBS:
         if not (os.path.exists(os.path.join(lib, name + ".mpy")) or os.path.isdir(os.path.join(lib, name))):
@@ -143,10 +165,11 @@ def main():
     ap.add_argument("--drive", default="/Volumes/CIRCUITPY")
     ap.add_argument("--make-settings", action="store_true", help="create board/settings.toml from the production secrets")
     ap.add_argument("--test-pattern", choices=("on", "off"))
+    ap.add_argument("--flash-test", choices=("on", "off"))
     args = ap.parse_args()
     if args.make_settings:
         return make_settings()
-    return copy(args.drive, args.test_pattern)
+    return copy(args.drive, args.test_pattern, args.flash_test)
 
 
 if __name__ == "__main__":

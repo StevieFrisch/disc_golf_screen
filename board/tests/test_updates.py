@@ -454,6 +454,92 @@ def files_download_with_the_board_token():
         assert "404" in str(err)
 
 
+# ---------- the panels go off before the drive is touched (2026-12-17) ----------
+
+class Panels:
+    """Stands in for the app's panels_off: records when the updater asks for the drive."""
+
+    def __init__(self, drive):
+        self.drive = drive
+        self.calls = []
+
+    def __call__(self):
+        self.calls.append(self.drive.versions())
+
+
+@test
+def downloads_everything_before_touching_the_drive():
+    d = Drive()
+    up, _ = d.boot()
+    panels = Panels(d)
+    up.before_flash = panels
+    offer, files = release(1)
+    events = []
+
+    def fetch(version, name):
+        assert not panels.calls, "the drive was touched during the download"
+        events.append(name)
+        return files[name]
+    assert up.offer(offer, True, fetch, 0) is True
+    assert events == ["app.py", "screens.py"]
+    assert panels.calls and panels.calls[0] == ["0"], "the panels must go off before the version folder is made"
+    up, folder = d.boot()
+    assert d.running(folder) == "VERSION = 1"
+    d.done()
+
+
+@test
+def a_failed_download_touches_the_drive_only_for_its_report():
+    d = Drive()
+    up, _ = d.boot()
+    panels = Panels(d)
+    up.before_flash = panels
+    offer, files = release(1)
+
+    def fetch(version, name):
+        if name == "screens.py":
+            raise OSError("connection reset")
+        return files[name]
+    assert up.offer(offer, True, fetch, 0) is False
+    assert d.versions() == ["0"], "nothing of version 1 is written"
+    assert len(panels.calls) >= 1 and up.query()["upd"].startswith("error:1:")
+    d.done()
+
+
+@test
+def check_ins_touch_the_drive_only_when_something_changed():
+    d = Drive()
+    up, _ = d.boot()
+    panels = Panels(d)
+    up.before_flash = panels
+    up.checked_in()
+    assert panels.calls == [], "a plain check-in writes nothing"
+    up, _ = install(d, up, 1)
+    up.before_flash = panels
+    up.checked_in()
+    n = len(panels.calls)
+    assert n >= 1, "passing the trial writes the state (and cleans up)"
+    up.checked_in()
+    assert len(panels.calls) > n, "clearing the report writes the state"
+    n = len(panels.calls)
+    up.checked_in()
+    assert len(panels.calls) == n, "then nothing more"
+    d.done()
+
+
+@test
+def a_trial_that_runs_out_of_time_turns_the_panels_off_before_going_back():
+    d = Drive()
+    up, _ = d.boot()
+    up, _ = install(d, up, 1)
+    panels = Panels(d)
+    up.before_flash = panels
+    assert up.tick(0, True) is False and panels.calls == []
+    assert up.tick(updater.TRIAL_ONLINE_MS + 1, True) is True
+    assert panels.calls, "the roll-back wrote with the panels on"
+    d.done()
+
+
 def main():
     failed = 0
     for fn in TESTS:

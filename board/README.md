@@ -107,9 +107,11 @@ python3 board/tests/test_life.py
 python3 board/tests/test_loop.py
 python3 board/tests/test_patterns.py
 python3 board/tests/test_updates.py
+python3 board/tests/test_flash_test.py
+python3 board/tests/test_app_start.py
 ```
 
-`test_updates.py` checks every update rule with a temporary folder as the board's drive. With the
+`test_updates.py` checks every update rule with a temporary folder as the board's drive. `test_app_start.py` runs `lib/app.py` with stand-in CircuitPython modules and checks that nothing touches the drive while the panels run (2026-12-17). `test_flash_test.py` checks the flash write test (`lib/flash_test.py`, `tools/copy_to_board.py --flash-test on`). With the
 local server running, `python3 board/tools/try_updates.py` walks through the whole flow for real.
 
 `test_pixels.py` draws the scenes in `tests/scenes.json` with the browser code and with `pixels.py`,

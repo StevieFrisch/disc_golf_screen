@@ -18,8 +18,8 @@ step by step. Must be on the board before it is gifted: an updater cannot be add
 - Laptop access: hold the UP button while plugging the board in. It then stays off the network
   and the laptop can write to it over USB. Otherwise it starts normally and can update itself.
 
-- While updating: the board keeps showing scores during the download; only the restart blanks
-  the screen for a few seconds.
+- While updating: the board keeps showing scores during the download (into memory); the panels
+  go dark while the files are written and through the restart (changed 2026-12-17, see below).
 - Patch notes: a section on the phone page. When publishing, the command asks for a title and
   a few lines (for example "New screensaver" / "A disc now flies across the screen at night");
   they can be left empty for small fixes, and then nothing new shows on his page.
@@ -60,6 +60,30 @@ step by step. Must be on the board before it is gifted: an updater cannot be add
   `board/tests/test_updates.py`.
 - Production needs PUBLISH_TOKEN as a Cloudflare secret (and in
   `server/PRODUCTION-SECRETS.local.md`) before the first publish.
+
+## Panels off for flash access (2026-12-17)
+
+On the real board, reading or writing the flash just after the panels start (or while they run)
+restarted the chip with a watchdog reset: about 3 in 4 starts, and most updates. So:
+
+- `app.py` reads settings.toml, loads its libraries and sets up the network before it starts the
+  panels, and reads nothing from the drive after that.
+- The updater downloads a release into memory with the panels on, then calls `before_flash()`
+  (the app's `panels_off`) before any write; the same before saving its state, cleaning up old
+  versions or going back to the last working one.
+- The app turns the panels back on after a check-in that wrote something, unless it is switching
+  versions; `switch_version` and the restart after failed check-ins turn them off first, so the
+  next program loads its code with the panels off. `code.py` turns them off as its first step
+  (a program restart keeps the old panels running) and before it records a crash.
+- "Off" means the RGBMatrix is shut down (`deinit()`), not just the display released: on the
+  board `displayio.release_displays()` alone left the matrix holding its pins (a new one failed
+  with "MTX_CLK in use") and probably still refreshing. Release 8 had that bug (dark after an
+  install until the 5-failed-check-ins restart); fixed in the next release.
+- The program's watchdog cannot be stopped on the board (`deinit()` raises), and starting it a
+  second time in the same program raises IDFError; a program reload resets it.
+- Tests: `board/tests/test_updates.py` (download before any write) and
+  `board/tests/test_app_start.py` (app.py with stand-in CircuitPython modules: the order of
+  settings, imports, panels, downloads and writes).
 
 ## To check on hardware day
 

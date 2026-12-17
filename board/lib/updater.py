@@ -13,8 +13,12 @@ On the board's drive:
 Rules:
 - A release is offered in the check-in reply: {"version", "mode": "now"|"idle", "files": [...]}.
   "idle" waits until no live round is on screen. A version that failed here is never tried again.
-- Files are downloaded into versions/<n>/, every size and fingerprint is checked, then the board
-  restarts into it as a trial.
+- Files are downloaded into memory, every size and fingerprint is checked, then they are written to
+  versions/<n>/ and the board restarts into it as a trial.
+- The drive is only touched with the panels off: before any write (or listing) while the program
+  runs, the updater calls before_flash(), which the app sets to turn the panels off. On the real
+  board (2026-12-17), reading or writing the flash while the panels refresh restarted the chip
+  (a watchdog reset), at start-up and during updates.
 - The trial passes at the first check-in that works. It fails, and the board goes back to the
   last working version, if the new version crashes, restarts before passing (a hang caught by the
   watchdog), or cannot check in within TRIAL_ONLINE_MS of having Wi-Fi (TRIAL_TOTAL_MS overall).
@@ -95,6 +99,11 @@ class Updater:
         self.last_tick = None
         self.next_download_at = 0
         self.waiting_for = None
+        self.before_flash = None  # set by the app: turns the panels off before the drive is touched
+
+    def _touch(self):
+        if self.before_flash:
+            self.before_flash()
 
     # ---------- state on the drive ----------
 
@@ -113,6 +122,7 @@ class Updater:
         return base
 
     def _save(self):
+        self._touch()
         if not _exists(self.dir):
             os.mkdir(self.dir)
         new = self.dir + "/state.new"
@@ -221,6 +231,7 @@ class Updater:
     def _clean_up(self):
         """Keep the version running and the one before it; delete the rest."""
         keep = (str(self.state["current"]), str(self.previous_good))
+        self._touch()
         try:
             names = os.listdir(self.dir)
         except OSError:
@@ -235,6 +246,18 @@ class Updater:
     @property
     def previous_good(self):
         return self.state.get("previous", self.state["good"])
+
+    def _download_failed(self, version, err, now, folder):
+        self.log("Download of version %s failed: %s" % (version, err))
+        if folder:
+            try:
+                _remove_tree(folder)
+            except OSError:
+                pass
+        self.next_download_at = now + RETRY_DOWNLOAD_MS
+        self.state["report"] = "error:%s:%s" % (version, _short(err))
+        self._save()
+        return False
 
     def offer(self, update, idle, fetch, now, feed=None):
         """
@@ -262,11 +285,9 @@ class Updater:
         if not files or not any(f.get("name") == "app.py" for f in files):
             return False
         folder = self.folder(version)
+        # 1. Download everything into memory and check it (the panels stay on: no flash access).
+        got_files = []
         try:
-            if not _exists(self.dir):
-                os.mkdir(self.dir)
-            _remove_tree(folder)
-            os.mkdir(folder)
             for f in files:
                 name = str(f["name"])
                 if "/" in name or not name.endswith(".py"):
@@ -282,6 +303,19 @@ class Updater:
                     c = crc32(data)
                     if c is not None and c != f["crc32"]:
                         raise ValueError(name + ": crc32 does not match")
+                got_files.append((name, data))
+                if feed:
+                    feed()
+        except Exception as err:  # noqa: BLE001 - try again later, this does not count as a failure
+            return self._download_failed(version, err, now, None)
+        # 2. Write it all with the panels off.
+        self._touch()
+        try:
+            if not _exists(self.dir):
+                os.mkdir(self.dir)
+            _remove_tree(folder)
+            os.mkdir(folder)
+            for name, data in got_files:
                 with open(folder + "/" + name, "wb") as out:
                     out.write(data)
                 with open(folder + "/" + name, "rb") as back:  # read back: the flash really has it
@@ -289,16 +323,8 @@ class Updater:
                         raise ValueError(name + ": wrote wrong bytes")
                 if feed:
                     feed()
-        except Exception as err:  # noqa: BLE001 - try again later, this does not count as a failure
-            self.log("Download of version %s failed: %s" % (version, err))
-            try:
-                _remove_tree(folder)
-            except OSError:
-                pass
-            self.next_download_at = now + RETRY_DOWNLOAD_MS
-            s["report"] = "error:%s:%s" % (version, _short(err))
-            self._save()
-            return False
+        except Exception as err:  # noqa: BLE001
+            return self._download_failed(version, err, now, folder)
         s["previous"] = s["good"]
         s["current"] = version
         s["trying"] = version

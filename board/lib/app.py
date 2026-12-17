@@ -70,39 +70,24 @@ def live_round(reply):
 
 
 def main(up):
-    """up: the starter's updater (lib/updater.py)."""
+    """up: the starter's updater (lib/updater.py).
+
+    Order matters (found on the real board, 2026-12-17): reading or writing the flash (settings.toml,
+    imports, files) just after the panels start restarted the chip (a watchdog reset) in about 3 of 4
+    starts. So everything that comes from the drive is read first and the panels start last, and the
+    updater turns them off before it touches the drive (panels_off, up.before_flash)."""
     def setting(name, default=None):
         value = os.getenv(name)
         return default if value is None or value == "" else value
 
+    # ---------- everything from the drive, before the panels start ----------
 
-    # ---------- panels: two 64x64 panels side by side, 128 x 64 ----------
-
-    displayio.release_displays()
-    matrix = rgbmatrix.RGBMatrix(
-        width=WIDTH,
-        height=HEIGHT,
-        bit_depth=int(setting("BIT_DEPTH", 5)),
-        rgb_pins=[board.MTX_R1, board.MTX_G1, board.MTX_B1, board.MTX_R2, board.MTX_G2, board.MTX_B2],
-        addr_pins=[board.MTX_ADDRA, board.MTX_ADDRB, board.MTX_ADDRC, board.MTX_ADDRD, board.MTX_ADDRE],
-        clock_pin=board.MTX_CLK,
-        latch_pin=board.MTX_LAT,
-        output_enable_pin=board.MTX_OE,
-        doublebuffer=True,
-    )
-    display = framebufferio.FramebufferDisplay(matrix, auto_refresh=False)
-    bitmap = displayio.Bitmap(WIDTH, HEIGHT, 256)
-    palette = displayio.Palette(256)
-    group = displayio.Group()
-    group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
-    display.root_group = group
-    fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.BitmapCanvas(bitmap, palette))
-
-    screens.draw_loading(fb)
-    display.refresh(minimum_frames_per_second=0)
-    print("Scoreboard", FIRMWARE)
-
-    # ---------- Wi-Fi and the server ----------
+    BIT_DEPTH = int(setting("BIT_DEPTH", 5))
+    SERVER = setting("SCOREBOARD_URL", "")
+    TOKEN = setting("BOARD_TOKEN", "")
+    TEST_PATTERN = setting("TEST_PATTERN", 0) in (1, "1", True)
+    FLASH_TEST = setting("FLASH_TEST", 0)
+    FLASH_TEST_RELEASE = int(setting("FLASH_TEST_RELEASE", 7))
 
     # Known networks (owner, 2026-12-17: the board moves between places): settings.toml has no lists,
     # so network 1 is CIRCUITPY_WIFI_SSID / CIRCUITPY_WIFI_PASSWORD (CircuitPython also joins it by
@@ -117,6 +102,72 @@ def main(up):
 
     NETWORKS = known_networks()
 
+    try:
+        import adafruit_requests
+    except ImportError:
+        adafruit_requests = None
+
+    flash_test = None
+    flash_run = 0
+    if str(FLASH_TEST).strip() not in ("", "0"):  # loaded only when on (saves memory)
+        try:
+            import flash_test
+            flash_run = flash_test.run_id_of(FLASH_TEST)
+        except ImportError:
+            print("FLASH_TEST is on but lib/flash_test.py is missing")
+
+    # ---------- panels: two 64x64 panels side by side, 128 x 64 ----------
+
+    # The picture lives in one bitmap for the whole run; the panels can be stopped and started
+    # again around flash access and keep showing it.
+    bitmap = displayio.Bitmap(WIDTH, HEIGHT, 256)
+    palette = displayio.Palette(256)
+    group = displayio.Group()
+    group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
+    fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.BitmapCanvas(bitmap, palette))
+    panels = [None, None]  # the running display and its RGBMatrix, or None while the panels are off
+
+    def panels_on():
+        """Starts the panels (they refresh by themselves from now on) with the current picture."""
+        if panels[0] is not None:
+            return
+        displayio.release_displays()
+        matrix = rgbmatrix.RGBMatrix(
+            width=WIDTH,
+            height=HEIGHT,
+            bit_depth=BIT_DEPTH,
+            rgb_pins=[board.MTX_R1, board.MTX_G1, board.MTX_B1, board.MTX_R2, board.MTX_G2, board.MTX_B2],
+            addr_pins=[board.MTX_ADDRA, board.MTX_ADDRB, board.MTX_ADDRC, board.MTX_ADDRD, board.MTX_ADDRE],
+            clock_pin=board.MTX_CLK,
+            latch_pin=board.MTX_LAT,
+            output_enable_pin=board.MTX_OE,
+            doublebuffer=True,
+        )
+        shown = framebufferio.FramebufferDisplay(matrix, auto_refresh=False)
+        shown.root_group = group
+        panels[0], panels[1] = shown, matrix
+        shown.refresh(minimum_frames_per_second=0)
+
+    def panels_off():
+        """Stops the panels (dark) so the flash can be read or written safely. On the board
+        (CircuitPython 11, 2026-12-17) release_displays() alone leaves the RGBMatrix holding its
+        pins (a new one then fails with "MTX_CLK in use"), so the matrix is shut down too."""
+        displayio.release_displays()
+        if panels[1] is not None:
+            try:
+                panels[1].deinit()
+            except Exception as err:  # noqa: BLE001
+                print("Panels did not stop:", err)
+        panels[0] = panels[1] = None
+
+    def show():
+        if panels[0] is not None:
+            panels[0].refresh(minimum_frames_per_second=0)
+
+    up.before_flash = panels_off  # the updater calls it before it touches the drive
+
+
+    # ---------- Wi-Fi and the server ----------
 
     def network_number():
         """Which known network the board is on (its number in settings.toml), or None."""
@@ -216,10 +267,6 @@ def main(up):
         return q
 
 
-    def show():
-        display.refresh(minimum_frames_per_second=0)
-
-
     def show_message(*lines):
         fb.clear()
         y = (HEIGHT - len(lines) * 8) // 2
@@ -230,15 +277,10 @@ def main(up):
         print(" ".join(lines))
 
 
-    try:
-        import adafruit_requests
-    except ImportError:
-        adafruit_requests = None
-
     if adafruit_requests:
         pool = socketpool.SocketPool(wifi.radio)
         session = adafruit_requests.Session(pool, ssl.create_default_context())
-        ask_server = Checkin(session, setting("SCOREBOARD_URL", ""), setting("BOARD_TOKEN", ""), FIRMWARE, extra=checkin_extra)
+        ask_server = Checkin(session, SERVER, TOKEN, FIRMWARE, extra=checkin_extra)
     else:
         ask_server = None
 
@@ -272,9 +314,40 @@ def main(up):
         return rows
 
 
+    # ---------- flash write test (FLASH_TEST = "<run id>" in settings.toml, lib/flash_test.py) ----------
+
+    if flash_run and ask_server:
+        def radio(on):
+            if on:
+                wifi.radio.enabled = True
+                connect_wifi()
+            else:
+                wifi.radio.enabled = False
+
+        def new_fetch():
+            fresh = adafruit_requests.Session(socketpool.SocketPool(wifi.radio), ssl.create_default_context())
+            return Checkin(fresh, SERVER, TOKEN, FIRMWARE).fetch_file
+
+        def arm():
+            microcontroller.watchdog.timeout = WATCHDOG_S
+            microcontroller.watchdog.mode = WatchDogMode.RESET
+
+        def make_panels():
+            panels_on()
+            return panels[0], fb
+
+        flash_test.run(flash_run, microcontroller.nvm, why, make_panels, panels_off, radio, new_fetch,
+                       (arm, microcontroller.watchdog.feed), release=FLASH_TEST_RELEASE)
+
+    # ---------- the panels start: nothing reads the drive from here on ----------
+
+    screens.draw_loading(fb)
+    panels_on()
+    print("Scoreboard", FIRMWARE)
+
     # ---------- test pattern (TEST_PATTERN = 1 in settings.toml) ----------
 
-    if setting("TEST_PATTERN", 0) in (1, "1", True):
+    if TEST_PATTERN:
         test_pattern.run(fb, show, now_ms, network_report)
 
     if not ask_server:
@@ -297,10 +370,15 @@ def main(up):
         except Exception as err:  # noqa: BLE001
             raise Exception("Wi-Fi: " + str(err))
         reply = ask_server(signal, report)
-        up.checked_in()  # a new version passes its trial here
-        # Cloud update: download now (the screen keeps its last picture), then switch to it.
-        if up.offer(reply.get("update"), not live_round(reply), ask_server.fetch_file, now_ms(), feed=watchdog.feed):
-            switch.append("New version downloaded: starting it")
+        try:
+            up.checked_in()  # a new version passes its trial here (the updater may turn the panels off)
+            # Cloud update: download into memory (the screen keeps its last picture), write it with the
+            # panels off, then switch to it.
+            if up.offer(reply.get("update"), not live_round(reply), ask_server.fetch_file, now_ms(), feed=watchdog.feed):
+                switch.append("New version downloaded: starting it")
+        finally:
+            if not switch:
+                panels_on()  # back on with the same picture, if the updater turned them off
         return reply
 
 
@@ -310,11 +388,14 @@ def main(up):
         microcontroller.reset() died to a watchdog reset in 2 of 3 installs, one second into the program,
         while starts after power-on or a watchdog reset were fine. supervisor.reload() restarts only the
         program (like Control-D): code.py runs again and the updater picks the version; the chip, Wi-Fi
-        and the drive's writable mode from boot.py stay as they are."""
+        and the drive's writable mode from boot.py stay as they are. The panels go off first: the new
+        program reads its code from the drive, and flash access with the panels running restarted
+        the chip (2026-12-17)."""
         print(why)
+        panels_off()  # the next program reads its code from the drive: the panels must be off
         try:
             watchdog.deinit()
-        except Exception:  # noqa: BLE001 - the reload stops it anyway
+        except Exception:  # noqa: BLE001 - it raises on the board (2026-12-17); the reload stops it anyway
             pass
         supervisor.reload()
         time.sleep(5)  # the reload stops the program during this wait
@@ -323,6 +404,7 @@ def main(up):
 
     def restart():
         print("Too many failed check-ins: restarting")
+        panels_off()
         time.sleep(1)
         microcontroller.reset()
 
