@@ -11,3 +11,7 @@ export async function putValue(env, key, value) {
     "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
   ).bind(key, JSON.stringify(value), new Date().toISOString()).run();
 }
+
+export async function deleteValue(env, key) {
+  await env.DB.prepare("DELETE FROM kv WHERE key = ?").bind(key).run();
+}

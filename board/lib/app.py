@@ -14,6 +14,7 @@ NOT YET TESTED ON HARDWARE (written before the panels arrived). Things to check 
 day are listed in board/README.md.
 """
 
+import gc
 import os
 import time
 
@@ -103,15 +104,67 @@ def main(up):
 
     # ---------- Wi-Fi and the server ----------
 
-    SSID = setting("CIRCUITPY_WIFI_SSID")
-    PASSWORD = setting("CIRCUITPY_WIFI_PASSWORD", "")
+    # Known networks (owner, 2026-12-17: the board moves between places): settings.toml has no lists,
+    # so network 1 is CIRCUITPY_WIFI_SSID / CIRCUITPY_WIFI_PASSWORD (CircuitPython also joins it by
+    # itself at start-up) and networks 2 to 9 are WIFI_SSID_<n> / WIFI_PASSWORD_<n>.
+    def known_networks():
+        out = []
+        for n in range(1, 10):
+            ssid = setting("CIRCUITPY_WIFI_SSID") if n == 1 else setting("WIFI_SSID_%d" % n)
+            if ssid and ssid not in [k[1] for k in out]:
+                out.append((n, ssid, setting("CIRCUITPY_WIFI_PASSWORD" if n == 1 else "WIFI_PASSWORD_%d" % n, "") or ""))
+        return out
+
+    NETWORKS = known_networks()
+
+
+    def network_number():
+        """Which known network the board is on (its number in settings.toml), or None."""
+        try:
+            name = wifi.radio.ap_info.ssid
+        except Exception:  # noqa: BLE001 - not connected
+            return None
+        for n, ssid, _ in NETWORKS:
+            if ssid == name:
+                return n
+        return None
 
 
     def connect_wifi():
+        """Joins the strongest known network in range; if the scan fails, tries them in order."""
         if wifi.radio.connected:
             return
-        print("Connecting to Wi-Fi", SSID)
-        wifi.radio.connect(SSID, PASSWORD)
+        if not NETWORKS:
+            raise Exception("no Wi-Fi network in settings.toml")
+        heard = {}
+        scanned = False
+        try:
+            for found in wifi.radio.start_scanning_networks():
+                if found.ssid not in heard or found.rssi > heard[found.ssid]:
+                    heard[found.ssid] = found.rssi
+            scanned = True
+        except Exception as err:  # noqa: BLE001 - try them all instead
+            print("Wi-Fi scan failed:", err)
+        finally:
+            try:
+                wifi.radio.stop_scanning_networks()
+            except Exception:  # noqa: BLE001
+                pass
+        if scanned:
+            order = sorted([k for k in NETWORKS if k[1] in heard], key=lambda k: -heard[k[1]])
+            if not order:
+                raise Exception("none of the %d known Wi-Fi networks is in range" % len(NETWORKS))
+        else:
+            order = NETWORKS
+        problem = None
+        for n, ssid, password in order:
+            print("Connecting to Wi-Fi network", n)
+            try:
+                wifi.radio.connect(ssid, password)
+                return
+            except Exception as err:  # noqa: BLE001 - try the next one
+                problem = err
+        raise Exception("network %d: %s" % (order[-1][0], problem))
 
 
     def rssi():
@@ -125,6 +178,8 @@ def main(up):
         return time.monotonic_ns() // 1000000
 
     started_ms = now_ms()
+    board_app_ref = []  # the Board, once made (for the health report)
+    frames = [0, 0]  # longest loop (ms) and loops over 150 ms since the last check-in
     why = reset_reason()
     print("Started after", why)
 
@@ -132,6 +187,32 @@ def main(up):
         q = dict(up.query())
         q["rr"] = why
         q["upt"] = (now_ms() - started_ms) // 1000
+        net = network_number()
+        if net is not None:
+            q["net"] = net  # which known network (its number only, never its name)
+        # Health for the server's log (overnight soak test, 2026-12-17): free memory (KB), chip
+        # temperature (C), the last check-in and drawing times (ms), the longest loop and the loops
+        # over 150 ms since the last check-in (late frames), and failed check-ins so far.
+        try:
+            q["mem"] = gc.mem_free() // 1024
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            t = microcontroller.cpu.temperature
+            if t is not None:
+                q["tmp"] = int(t)
+        except Exception:  # noqa: BLE001
+            pass
+        if board_app_ref:
+            s = board_app_ref[0]
+            if s.last_checkin_ms is not None:
+                q["ck"] = s.last_checkin_ms
+            if s.last_draw_ms is not None:
+                q["dr"] = s.last_draw_ms
+            q["fl"] = s.failures
+        q["fmax"] = frames[0]
+        q["slow"] = frames[1]
+        frames[0] = frames[1] = 0
         return q
 
 
@@ -247,6 +328,7 @@ def main(up):
 
 
     app = Board(fb, checkin, restart=restart, rssi=rssi, fetch_art=ask_server.fetch_art)
+    board_app_ref.append(app)
 
     # ---------- main loop: 10 frames a second ----------
 
@@ -265,6 +347,11 @@ def main(up):
             s = app.status(started)
             print("check-ins", s["checkIns"], "failed", s["failures"], "screen", s["screen"],
                   "page", s["pageIndex"], "of", s["pageCount"], "draw ms", s["lastDrawMs"], "problem", s["lastError"])
-        spare = FRAME_MS - (now_ms() - started)
+        took = now_ms() - started
+        if took > frames[0]:
+            frames[0] = took
+        if took > 150:
+            frames[1] += 1
+        spare = FRAME_MS - took
         if spare > 0:
             time.sleep(spare / 1000)

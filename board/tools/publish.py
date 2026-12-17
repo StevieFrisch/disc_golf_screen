@@ -11,6 +11,10 @@ Publishes the board's code as a new release, so the board installs it over the c
 
     --back-to 6      send the board back to release 6 (same install choice: now or when idle)
     --status         what the board runs, what is offered, and what happened lately
+    --overnight 9    soak test for 9 hours: every screen in turn (--screen-minutes, default 3) and,
+                     with --ota 6,7, the two releases offered in turn every hour (an install test);
+                     --overnight 0 stops it
+    --health 12      sums up the board's health reports of the last 12 hours
 
 Non-interactive: --mode now|idle --title "..." --notes "...". A release is every .py file in
 board/lib except updater.py (the starter's part, which only changes over USB).
@@ -116,7 +120,8 @@ def print_status(st):
     print("Board:     %s, last check-in %s, release %s (software %s)" % (
         b["state"], b["lastSeen"] or "never", "-" if b["rel"] is None else b["rel"], b["fw"] or "-"))
     if b.get("upt") is not None:
-        print("           running %s s at that check-in, started after %s" % (b["upt"], b.get("rr") or "?"))
+        print("           running %s s at that check-in, started after %s%s" % (
+            b["upt"], b.get("rr") or "?", ", on Wi-Fi network %s" % b["net"] if b.get("net") else ""))
     boots = st.get("boots") or []
     if boots:
         print("Restarts:  " + ", ".join("%s %s (release %s)" % (x["at"][11:19], x.get("rr") or "?", "-" if x.get("rel") is None else x["rel"])
@@ -134,6 +139,60 @@ def print_status(st):
         print("Releases:  " + ", ".join(str(r["version"]) for r in st["releases"]))
 
 
+def _median(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else None
+
+
+def print_health(h):
+    """A summary of the board's health reports (soak test, 2026-12-17)."""
+    e = h["entries"]
+    if not e:
+        print("No health reports yet.")
+        return
+    print("Reports:   %d, from %s to %s UTC" % (len(e), e[0]["at"][:16].replace("T", " "), e[-1]["at"][11:16]))
+    gaps = []
+    for a, b in zip(e, e[1:]):
+        from datetime import datetime
+        da = datetime.fromisoformat(a["at"].replace("Z", "+00:00"))
+        db = datetime.fromisoformat(b["at"].replace("Z", "+00:00"))
+        if (db - da).total_seconds() > 150:
+            gaps.append("%s-%s" % (a["at"][11:16], b["at"][11:16]))
+    print("Silences:  %s" % (", ".join(gaps) if gaps else "none over 2.5 minutes"))
+    def span(key, unit):
+        v = [x[key] for x in e if x.get(key) is not None]
+        return "-" if not v else "min %d, median %d, max %d %s" % (min(v), _median(v), max(v), unit)
+    print("Memory:    " + span("mem", "KB free") + ("  (first %s, last %s)" % (
+        next((x["mem"] for x in e if x.get("mem") is not None), "-"), next((x["mem"] for x in reversed(e) if x.get("mem") is not None), "-"))))
+    print("Chip temp: " + span("tmp", "C"))
+    print("Wi-Fi:     " + span("rssi", "dBm"))
+    print("Check-in:  " + span("ck", "ms"))
+    fails = [x["fl"] for x in e if x.get("fl") is not None]
+    print("Failed check-ins counted by the board: %s" % (max(fails) if fails else "-"))
+    boots = h.get("boots") or []
+    start = e[0]["at"]
+    later = [b for b in boots if b["at"] >= start]
+    print("Restarts:  %s" % (", ".join("%s %s (release %s)" % (b["at"][11:19], b.get("rr") or "?", b.get("rel")) for b in later) or "none"))
+    for ev in (h.get("updates") or {}).get("log", []):
+        if ev["at"] >= start:
+            print("Update:    %s %s release %s%s" % (ev["at"][11:16], ev["event"], ev["version"], " (" + ev["detail"] + ")" if ev.get("detail") else ""))
+    by = {}
+    for x in e:
+        k = x.get("soak") or x.get("page") or "-"
+        if k.startswith("anim:") or k.startswith("life:"):
+            k = k.split(":")[0] + ":" + (k.split(":")[1] if k.startswith("anim:") else "")
+        by.setdefault(k, []).append(x)
+    print("By screen (reports, drawing ms median/max, longest loop ms, loops over 150 ms):")
+    rows = []
+    for k, xs in by.items():
+        dr = [x["dr"] for x in xs if x.get("dr") is not None]
+        fm = [x["fmax"] for x in xs if x.get("fmax") is not None]
+        sl = sum(x["slow"] or 0 for x in xs if x.get("slow") is not None)
+        rows.append((max(fm) if fm else 0, "  %-20s %4d   %5s / %-5s  %6s  %5d" % (k[:20], len(xs), _median(dr) if dr else "-", max(dr) if dr else "-", max(fm) if fm else "-", sl)))
+    for _, line in sorted(rows, reverse=True):
+        print(line)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Publish the board's code over the cloud.")
     ap.add_argument("--production", action="store_true", help="the real server (else the local one)")
@@ -143,6 +202,10 @@ def main():
     ap.add_argument("--notes")
     ap.add_argument("--back-to", type=int, metavar="N")
     ap.add_argument("--status", action="store_true")
+    ap.add_argument("--overnight", type=float, metavar="HOURS")
+    ap.add_argument("--screen-minutes", type=int, default=3)
+    ap.add_argument("--ota", metavar="A,B")
+    ap.add_argument("--health", type=float, metavar="HOURS")
     args = ap.parse_args()
 
     server = (args.server or (production_url() if args.production else LOCAL)).rstrip("/")
@@ -151,6 +214,20 @@ def main():
 
     if args.status:
         print_status(call(server, token, "GET", "/admin/status"))
+        return 0
+    if args.overnight is not None:
+        ota = [int(v) for v in args.ota.split(",")] if args.ota else None
+        res = call(server, token, "POST", "/admin/soak", {"hours": args.overnight, "minutes": args.screen_minutes, "ota": ota})
+        if not res["soak"]:
+            print("Soak test stopped.")
+            return 0
+        s = res["soak"]
+        print("Soak test until %s UTC: %d screens, %d minutes each (a round every %d minutes)%s." % (
+            s["until"][:16].replace("T", " "), len(res["screens"]), s["minutes"], len(res["screens"]) * s["minutes"],
+            ", releases %s and %s offered in turn every %d minutes" % (s["ota"][0], s["ota"][1], s["otaMinutes"]) if s["ota"] else ""))
+        return 0
+    if args.health is not None:
+        print_health(call(server, token, "GET", "/admin/health?hours=%d" % max(1, round(args.health))))
         return 0
 
     interactive = sys.stdin.isatty()

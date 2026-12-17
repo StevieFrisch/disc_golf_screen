@@ -41,7 +41,8 @@ import settingsHtml from "./settings.html";
 import * as spotify from "./spotify.js";
 import * as mbta from "./mbta.js";
 import * as weather from "./weather.js";
-import { getValue, putValue } from "./store.js";
+import { getValue, putValue, deleteValue } from "./store.js";
+import * as soakTest from "./soak.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
@@ -184,7 +185,8 @@ async function handleBoard(request, env, url) {
     return json({ error: "unauthorized" }, 401, CORS);
   }
   const now = new Date();
-  const settings = await loadSettings(env);
+  /* An overnight soak test (soak.js) puts its screen in place of his choice, for the board and the mirror only. */
+  const settings = soakTest.settingsFor(await loadSettings(env), await getValue(env, "soak"), now.getTime());
   const snapshot = await currentSnapshot(env, settings);
 
   /* What the board reports about itself; page and age let the phone's live mirror follow it. */
@@ -218,9 +220,11 @@ async function handleBoard(request, env, url) {
     upt,
     bootAt,
     rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
+    net: /^[1-9]$/.test(url.searchParams.get("net") || "") ? Number(url.searchParams.get("net")) : null,
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
   });
+  await noteHealth(env, url, now, { rel, rr, upt, rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null, soak: settings._soak || null });
 
   /* Spotify state: a fresh reading for this check-in (a failed read still answers the board). */
   await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
@@ -306,7 +310,7 @@ async function handleAdmin(request, env, url) {
     const board = boardStatus(await getValue(env, "board_status"), now);
     return {
       board: { state: board.state, lastSeen: board.lastSeen, fw: board.fw || null, rel: board.rel != null ? board.rel : null,
-        rr: board.rr || null, upt: typeof board.upt === "number" ? board.upt : null },
+        rr: board.rr || null, upt: typeof board.upt === "number" ? board.upt : null, net: board.net || null },
       boots: ((await getValue(env, "board_boots")) || []).slice(-10),
       updates: await releases.updateStatus(env, board),
       releases: (await releases.listReleases(env)).map((r) => ({ version: r.version, mode: r.mode, title: r.title, publishedAt: r.publishedAt, files: r.files.length }))
@@ -323,6 +327,20 @@ async function handleAdmin(request, env, url) {
       return json({ ok: true, offer: o, status: await status() });
     }
     if (url.pathname === "/admin/status" && request.method === "GET") return json(await status());
+    if (url.pathname === "/admin/soak" && request.method === "POST") {
+      const s = soakTest.makeSoak(await request.json(), now.getTime());
+      if (s) await putValue(env, "soak", s); else await deleteValue(env, "soak");
+      return json({ ok: true, soak: s, screens: soakTest.SOAK_SCREENS.map((x) => x[0]) });
+    }
+    if (url.pathname === "/admin/health" && request.method === "GET") {
+      const hours = Math.max(1, Math.min(48, Number(url.searchParams.get("hours")) || 12));
+      const entries = [];
+      for (let t = now.getTime() - hours * 3600000; t <= now.getTime() + 600000; t += 600000) {
+        const list = await getValue(env, soakTest.healthKey(t));
+        if (Array.isArray(list)) entries.push(...list);
+      }
+      return json({ soak: await getValue(env, "soak"), boots: (await getValue(env, "board_boots")) || [], updates: await releases.updateStatus(env, boardStatus(await getValue(env, "board_status"), now)), entries });
+    }
   } catch (err) {
     return json({ error: err.message }, 400);
   }
@@ -616,7 +634,7 @@ async function handleSettings(request, env, url, token) {
   if (rest === "/api/view") {
     if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
     const now = new Date();
-    const settings = await loadSettings(env);
+    const settings = soakTest.settingsFor(await loadSettings(env), await getValue(env, "soak"), now.getTime());
     const snapshot = await currentSnapshot(env, settings);
     const status = boardStatus(await getValue(env, "board_status"), now);
     await pollSpotify(env, settings).catch((err) => console.warn("spotify failed:", err.message));
@@ -626,6 +644,7 @@ async function handleSettings(request, env, url, token) {
       ...(await boardReply(env, settings, snapshot, now)),
       status,
       boots: ((await getValue(env, "board_boots")) || []).slice(-10),
+      soak: settings._soak || null,
       updates: await releases.updateStatus(env, status)
     });
   }
@@ -700,5 +719,31 @@ export default {
     ctx.waitUntil(pollSpotify(env, null, 30000).catch((err) => console.error("spotify failed:", err.message)));
     ctx.waitUntil(pollTransit(env, null, 45000).catch((err) => console.error("mbta failed:", err.message)));
     ctx.waitUntil(pollWeather(env, null).catch((err) => console.error("weather failed:", err.message)));
+    ctx.waitUntil(soakUpdates(env).catch((err) => console.error("soak update failed:", err.message)));
   }
 };
+
+/* During a soak test with ota: [a, b], offer the other release every otaMinutes (an install test). */
+async function soakUpdates(env) {
+  const soak = await getValue(env, "soak");
+  const offered = await getValue(env, "release_offer");
+  const next = soakTest.nextOffer(soak, offered ? offered.version : null, Date.now());
+  if (next === null) return;
+  await releases.offer(env, next, "now");
+  await putValue(env, "soak", { ...soak, lastOta: new Date().toISOString() });
+}
+
+/* One health report per check-in, in 10-minute buckets kept 48 hours (soak.js, publish.py --health). */
+async function noteHealth(env, url, now, base) {
+  const num = (k) => {
+    const v = Number(url.searchParams.get(k));
+    return url.searchParams.has(k) && url.searchParams.get(k) !== "" && Number.isFinite(v) ? Math.round(v) : null;
+  };
+  const entry = { at: now.toISOString(), ...base, net: num("net"), page: (url.searchParams.get("page") || "").slice(0, 40) || null,
+    mem: num("mem"), tmp: num("tmp"), ck: num("ck"), dr: num("dr"), fmax: num("fmax"), slow: num("slow"), fl: num("fl") };
+  const key = soakTest.healthKey(now.getTime());
+  const list = (await getValue(env, key)) || [];
+  if (!list.length) await deleteValue(env, soakTest.oldHealthKey(now.getTime()));
+  list.push(entry);
+  await putValue(env, key, list.slice(-400));
+}

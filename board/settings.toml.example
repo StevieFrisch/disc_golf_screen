@@ -1,6 +1,9 @@
 # Copy to settings.toml on the board's CIRCUITPY drive and fill in. Never commit settings.toml.
 CIRCUITPY_WIFI_SSID = "friend's Wi-Fi name"
 CIRCUITPY_WIFI_PASSWORD = "friend's Wi-Fi password"
+# More known networks (2 to 9): the board joins the strongest one in range. Values in double quotes.
+# WIFI_SSID_2 = "another Wi-Fi name"
+# WIFI_PASSWORD_2 = "its password"
 SCOREBOARD_URL = "https://your-worker.your-name.workers.dev"
 BOARD_TOKEN = "the BOARD_TOKEN set on the server"
 # Color depth for the panels, 1 to 6. 5 keeps dim text visible (see board.html ?bits=).
