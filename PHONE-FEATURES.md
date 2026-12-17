@@ -643,8 +643,17 @@ and 2 to 4 are alternatives.
 - Board (version 18): `Screens.drawColorTest` / `screens.draw_color_test`: four 32 px columns, each the
   shade's number at 2x, a 24 x 12 swatch, "ABC" and "-12", a line, and NOW under shade 1 or PICK under
   his pick. The mirror and board-sim draw it too (board-sim preview `?colortest=1`).
-- Next: once he has picked, build the picks into the board's colors (js/screens.js and the Python port,
-  the MBTA colors on the server).
+- More options (owner, 2026-12-17, while picking): Spotify green, the Red Line and the Green Line have 8
+  shades (their first 4 unchanged, so picks keep their meaning; the new ones include his pick for the
+  main Green or Red). With more than 4 shades the board's columns are 16 px wide (board version 19).
+- Built in (2026-12-17, his first round: 16 picks; gray, Blue Line and Silver Line kept): the picked
+  colors replaced today's in js/screens.js and board/lib/screens.py (green under par 40,200,0; red over
+  par 255,0,0; amber 255,140,0; pink disc 255,40,90; dark red 180,20,0; blue eagle, rain and wind
+  0,110,255; Spotify green 0,255,0; warm clock digits and train lamp 255,190,120; lightning and the
+  sun icon 230,160,0), js/wxicons.js (sun, rain), and mbta.js BOARD_LINE_COLORS for the board's line
+  colors (Red 255,0,0; Orange 255,100,0; Green 0,255,0; Commuter Rail 180,0,200; Bus 255,220,0; the
+  phone keeps the MBTA's). In palette.js each pick became shade 1, the old color shade 2; his picks
+  were cleared. Board version 20. Idle animations keep their own colors (not in this round).
 
 ## Later (not started)
 

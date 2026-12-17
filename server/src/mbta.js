@@ -487,6 +487,24 @@ const secs = (ms, now) => Math.round((ms - now) / 1000);
 const lineOf = (d) => ({ badge: d.badge, color: d.color, textColor: d.textColor, bus: d.bus });
 
 /*
+ * The board's line colors (owner, 2026-12-17, picked by eye on the LEDs on the phone's Colors page,
+ * palette.js): the MBTA's own colors as he wants them on the board. Only the board's replies use
+ * them; the phone keeps the MBTA's colors. The Blue Line and the Silver Line he kept as they were.
+ */
+export const BOARD_LINE_COLORS = {
+  "218,41,28": [255, 0, 0],     // Red Line and Mattapan (#DA291C)
+  "237,139,0": [255, 100, 0],   // Orange Line (#ED8B00)
+  "0,132,61": [0, 255, 0],      // Green Line (#00843D)
+  "128,39,108": [180, 0, 200],  // Commuter Rail (#80276C)
+  "255,199,44": [255, 220, 0]   // Bus (#FFC72C)
+};
+export function boardColor(c) {
+  const picked = Array.isArray(c) ? BOARD_LINE_COLORS[c.join(",")] : null;
+  return picked ? picked.slice() : c;
+}
+const boardLineOf = (d) => ({ ...lineOf(d), color: boardColor(d.color) });
+
+/*
  * What goes to the board: { order, rows: [{ badge, color, textColor, bus (its first direction's),
  * star, next: [{ in, out (seconds after serverTime: arrival, departure), headsign, live, boarding,
  * badge, color, textColor, bus (that departure's line) }] }] } in his order. The board picks at
@@ -497,8 +515,8 @@ export async function forBoard(env, follow, order, now = Date.now()) {
   const r = await rows(env, follow, now);
   return {
     order: cleanOrder(order), readAt: r.readAt,
-    rows: r.rows.map(({ row, next }) => ({ ...lineOf(row.dirs[0]), star: starNow(row, next, now),
-      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...lineOf(x.d) })) }))
+    rows: r.rows.map(({ row, next }) => ({ ...boardLineOf(row.dirs[0]), star: starNow(row, next, now),
+      next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding, ...boardLineOf(x.d) })) }))
   };
 }
 
@@ -575,8 +593,8 @@ export async function forBoardOne(env, one, now = Date.now()) {
   const next = r.rows[0].next;
   return {
     order: "fixed", readAt: r.readAt,
-    rows: [{ ...lineOf(d), star: false, next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding,
-      trip: x.trip ? String(x.trip).slice(0, 40) : null, ...lineOf(x.d) })) }],
+    rows: [{ ...boardLineOf(d), star: false, next: next.map((x) => ({ in: secs(x.at, now), out: secs(x.dep, now), headsign: x.headsign, live: x.live, boarding: x.boarding,
+      trip: x.trip ? String(x.trip).slice(0, 40) : null, ...boardLineOf(x.d) })) }],
     one: await oneFor(env, d, one, next, now)
   };
 }

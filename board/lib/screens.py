@@ -24,20 +24,20 @@ COLOR = {
     "text": (235, 235, 235),
     "dim": (120, 120, 120),
     "dotOff": (45, 45, 45),
-    "under": (70, 230, 90),
+    "under": (40, 200, 0),
     "even": (235, 235, 235),
-    "over": (255, 60, 60),
+    "over": (255, 0, 0),
     "finished": (235, 235, 235),
-    "amber": (255, 176, 0),
+    "amber": (255, 140, 0),
     "gray": (110, 110, 110),
-    "disc": (255, 70, 170),
+    "disc": (255, 40, 90),
 }
 
 RESULT = {
-    "eagle": (80, 170, 255),
+    "eagle": (0, 110, 255),
     "par": (95, 95, 95),
     "parText": (150, 150, 150),
-    "double": (150, 30, 30),
+    "double": (180, 20, 0),
     "unplayed": (25, 25, 25),
 }
 HIGHLIGHT_LIST_ROWS = 6
@@ -834,24 +834,26 @@ def draw_color_test(fb, ct):
     fb.draw_text(fb.fit(ct.get("name") or "", 96), 2, 1, COLOR["text"])
     fb.draw_text_right(count, fb.width - 3, 1, COLOR["dim"])
     fb.fill_rect(2, 8, fb.width - 4, 1, COLOR_TEST_LINE)
-    shades = ct.get("shades") or []
+    shades = (ct.get("shades") or [])[:8]
     picked = ct.get("picked")
-    for c in range(min(4, len(shades))):
+    w = 16 if len(shades) > 4 else 32  # more than 4 shades (up to 8): narrower columns
+    pad = 4 if w == 32 else 2
+    for c in range(len(shades)):
         col = tuple(shades[c])
-        x0 = c * 32
+        x0 = c * w
         num = str(c + 1)
-        draw_scaled(fb, num, x0 + (32 - scaled_width(fb, num, 2)) // 2, 11, col, 2)
-        fb.fill_rect(x0 + 4, 24, 24, 12, col)
-        fb.draw_text("ABC", x0 + (32 - fb.text_width("ABC")) // 2, 39, col)
-        fb.draw_text("-12", x0 + (32 - fb.text_width("-12")) // 2, 46, col)
-        fb.fill_rect(x0 + 4, 53, 24, 1, col)
+        draw_scaled(fb, num, x0 + (w - scaled_width(fb, num, 2)) // 2, 11, col, 2)
+        fb.fill_rect(x0 + pad, 24, w - 2 * pad, 12, col)
+        fb.draw_text("ABC", x0 + (w - fb.text_width("ABC")) // 2, 39, col)
+        fb.draw_text("-12", x0 + (w - fb.text_width("-12")) // 2, 46, col)
+        fb.fill_rect(x0 + pad, 53, w - 2 * pad, 1, col)
         mark = None
         if picked == c + 1:
             mark = ("PICK", COLOR["text"])
         elif c == 0 and picked != 1:
             mark = ("NOW", COLOR["dim"])
         if mark:
-            fb.draw_text(mark[0], x0 + (32 - fb.text_width(mark[0])) // 2, 57, mark[1])
+            fb.draw_text(mark[0], x0 + (w - fb.text_width(mark[0])) // 2, 57, mark[1])
 
 
 def draw_update(fb, u, left_ms):
@@ -875,7 +877,7 @@ def draw_update(fb, u, left_ms):
 # Spotify "now playing" (feature 3). Same pixel map as drawSpotify in js/screens.js, with or
 # without the album cover, and the same scrolling for text wider than its space.
 SPOTIFY = {
-    "green": (30, 215, 96), "title": (235, 235, 235), "artist": (170, 170, 170),
+    "green": (0, 255, 0), "title": (235, 235, 235), "artist": (170, 170, 170),
     "album": (90, 90, 90), "bar": (40, 40, 40), "time": (170, 170, 170),
 }
 SCROLL_STEP_MS = 100
@@ -885,7 +887,7 @@ BLACK = (0, 0, 0)
 
 # The record (9 x 9, bottom right without a cover): 8 steps a turn, 225 ms a step (33 1/3 rpm).
 RECORD_STEP_MS = 225
-RECORD = {"disc": (45, 45, 45), "groove": (80, 80, 80), "label": (30, 215, 96), "glint": (210, 210, 210)}
+RECORD = {"disc": (45, 45, 45), "groove": (80, 80, 80), "label": (0, 255, 0), "glint": (210, 210, 210)}
 RECORD_GLINT = ((0, -3), (2, -2), (3, 0), (2, 2), (0, 3), (-2, 2), (-3, 0), (-2, -2))
 
 
@@ -1079,7 +1081,7 @@ def draw_spotify(fb, sp, position_ms, art=None):
 # ---------- MBTA next departures (feature 4: one row per followed direction; pixel map in js/screens.js) ----------
 
 TRANSIT = {"band": (170, 170, 170), "head": (235, 235, 235), "live": (255, 255, 255), "sched": (120, 120, 120),
-           "soon": (255, 176, 0)}
+           "soon": (255, 140, 0)}
 TRANSIT_ROWS = 6
 LIVE_ICON = ("..###", ".#...", "#..##", "#.#..", "#.#.#")
 SOON_LABELS = ("ARR", "BRD", "NOW")
@@ -1196,7 +1198,7 @@ def draw_transit_row(fb, i, row):
 
 
 # One train (port of the one-train part of js/screens.js; pixel map there).
-ONE = {"body": (170, 172, 182), "lamp": (255, 235, 170), "light": (235, 235, 235), "trainWin": (30, 30, 40),
+ONE = {"body": (170, 172, 182), "lamp": (255, 190, 120), "light": (235, 235, 235), "trainWin": (30, 30, 40),
        "tail": (255, 230, 180)}
 
 
@@ -1399,7 +1401,7 @@ SIN120 = (0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,8
 CLOCK_STYLES = ("digits", "analog", "words", "binary", "sun", "edge", "corner")
 DAYS = ("SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY")
 MONTHS3 = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
-CK = {"warm": (255, 214, 160), "gray": (120, 120, 120), "amber": (255, 176, 0), "white": (255, 255, 255)}
+CK = {"warm": (255, 190, 120), "gray": (120, 120, 120), "amber": (255, 140, 0), "white": (255, 255, 255)}
 WORDS = ("ITLISBAMPMHALFE", "QUARTERTWENTYAK", "FIVETENMINUTESR", "PASTGTOONETWOLZ", "THREEFOURFIVEMQ", "SIXSEVENEIGHTUY",
          "NINETENELEVENWD", "TWELVEOCLOCKPNA")
 WORD_AT = {"IT": (0, 0, 2), "IS": (0, 3, 2), "AM": (0, 6, 2), "PM": (0, 8, 2), "HALF": (0, 10, 4), "QUARTER": (1, 0, 7),
@@ -1643,9 +1645,9 @@ WEATHER_LAYOUTS = ("now", "hours", "days", "graph", "precip", "scene", "uvday", 
 WEATHER_CLOCK = ("now", "hours", "precip", "scene")   # the layouts that show the clock
 WET_MILS = 4   # 0.004 inch in 15 minutes counts as rain or snow
 WX = {
-    "text": (230, 230, 235), "dim": (120, 122, 135), "faint": (40, 40, 50), "amber": (255, 170, 40), "rain": (70, 140, 255),
-    "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (80, 130, 200), "windNow": (120, 175, 255),
-    "grass": (40, 100, 40), "snowGround": (150, 160, 180), "bolt": (255, 190, 30), "fogBand": (55, 58, 66),
+    "text": (230, 230, 235), "dim": (120, 122, 135), "faint": (40, 40, 50), "amber": (255, 170, 40), "rain": (0, 110, 255),
+    "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (0, 110, 255), "windNow": (120, 175, 255),
+    "grass": (40, 100, 40), "snowGround": (150, 160, 180), "bolt": (230, 160, 0), "fogBand": (55, 58, 66),
 }
 _BLACK = (0, 0, 0)
 

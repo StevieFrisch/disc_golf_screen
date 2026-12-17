@@ -25,13 +25,13 @@ var Screens = (function () {
     text: [235, 235, 235],
     dim: [120, 120, 120],
     dotOff: [45, 45, 45],
-    under: [70, 230, 90],
+    under: [40, 200, 0],
     even: [235, 235, 235],
-    over: [255, 60, 60],
+    over: [255, 0, 0],
     finished: [235, 235, 235],
-    amber: [255, 176, 0],
+    amber: [255, 140, 0],
     gray: [110, 110, 110],
-    disc: [255, 70, 170]
+    disc: [255, 40, 90]
   };
 
   function scale(c, f) {
@@ -264,7 +264,7 @@ var Screens = (function () {
   /* ---------- Highlights layout (split panels) ---------- */
 
   var RESULT = {
-    eagle: [80, 170, 255], par: [95, 95, 95], parText: [150, 150, 150], double: [150, 30, 30], unplayed: [25, 25, 25]
+    eagle: [0, 110, 255], par: [95, 95, 95], parText: [150, 150, 150], double: [180, 20, 0], unplayed: [25, 25, 25]
   };
   var HIGHLIGHT_LIST_ROWS = 6;
 
@@ -687,14 +687,16 @@ var Screens = (function () {
   /*
    * Color test (owner, 2026-12-17; the phone's Colors page, server/src/palette.js): one color family's
    * 4 shades side by side, to pick the board's palette by eye on the LEDs.
-   * ct = { id, name, shades: [4 x [r, g, b]], picked (0 or 1-4), n, count }
+   * ct = { id, name, shades: [4 to 8 x [r, g, b]], picked (0 or the shade's number), n, count }
    *   y 1      the family's name in white at x 2; "n/count" in gray, right edge x 125
    *   y 8      a gray line x 2-125
-   *   columns  x 32c to 32c+31 for shade c+1, each in its shade:
+   *   columns  x 32c to 32c+31 for shade c+1 (16 px wide when there are more than 4 shades, up to 8:
+   *            owner 2026-12-17, more Spotify greens), each in its shade:
    *     y 11-20  the shade's number at 2x, centered
-   *     y 24-35  a 24 x 12 swatch at x 32c+4 (the color itself: the one place a fill is the point)
+   *     y 24-35  a swatch 12 tall, 4 px in from the column's sides (2 px in 16 px columns): the color
+   *              itself, the one place a fill is the point
    *     y 39, 46 "ABC" and "-12" at 1x, centered
-   *     y 53     a 24 px line at x 32c+4
+   *     y 53     a line as wide as the swatch
    *     y 57     "PICK" in white under his pick, else "NOW" in gray under shade 1 (the color today)
    */
   var COLOR_TEST_LINE = [60, 60, 60];
@@ -703,17 +705,18 @@ var Screens = (function () {
     fb.drawText(fb.fit(ct.name || "", 96), 2, 1, COLOR.text);
     fb.drawTextRight(count, fb.width - 3, 1, COLOR.dim);
     fb.fillRect(2, 8, fb.width - 4, 1, COLOR_TEST_LINE);
-    var shades = ct.shades || [];
-    for (var c = 0; c < 4 && c < shades.length; c++) {
-      var col = shades[c], x0 = c * 32;
+    var shades = (ct.shades || []).slice(0, 8);
+    var w = shades.length > 4 ? 16 : 32, pad = w === 32 ? 4 : 2;
+    for (var c = 0; c < shades.length; c++) {
+      var col = shades[c], x0 = c * w;
       var num = String(c + 1);
-      drawScaled(fb, num, x0 + Math.floor((32 - scaledWidth(fb, num, 2)) / 2), 11, col, 2);
-      fb.fillRect(x0 + 4, 24, 24, 12, col);
-      fb.drawText("ABC", x0 + Math.floor((32 - fb.textWidth("ABC")) / 2), 39, col);
-      fb.drawText("-12", x0 + Math.floor((32 - fb.textWidth("-12")) / 2), 46, col);
-      fb.fillRect(x0 + 4, 53, 24, 1, col);
+      drawScaled(fb, num, x0 + Math.floor((w - scaledWidth(fb, num, 2)) / 2), 11, col, 2);
+      fb.fillRect(x0 + pad, 24, w - 2 * pad, 12, col);
+      fb.drawText("ABC", x0 + Math.floor((w - fb.textWidth("ABC")) / 2), 39, col);
+      fb.drawText("-12", x0 + Math.floor((w - fb.textWidth("-12")) / 2), 46, col);
+      fb.fillRect(x0 + pad, 53, w - 2 * pad, 1, col);
       var mark = ct.picked === c + 1 ? ["PICK", COLOR.text] : c === 0 && !(ct.picked === 1) ? ["NOW", COLOR.dim] : null;
-      if (mark) fb.drawText(mark[0], x0 + Math.floor((32 - fb.textWidth(mark[0])) / 2), 57, mark[1]);
+      if (mark) fb.drawText(mark[0], x0 + Math.floor((w - fb.textWidth(mark[0])) / 2), 57, mark[1]);
     }
   }
 
@@ -758,13 +761,13 @@ var Screens = (function () {
    * the song's position, so the board and the mirror scroll alike, and paused text stands still.
    */
   var SPOTIFY = {
-    green: [30, 215, 96], title: [235, 235, 235], artist: [170, 170, 170],
+    green: [0, 255, 0], title: [235, 235, 235], artist: [170, 170, 170],
     album: [90, 90, 90], bar: [40, 40, 40], time: [170, 170, 170]
   };
   var SCROLL_STEP_MS = 100, SCROLL_PAUSE_MS = 2000;
   /* The record: 9 x 9, a dark disc with one groove, a green label, the hole, and a glint that goes
      round clockwise in 8 steps (33 1/3 turns a minute: 1800 ms a turn, 225 ms a step). */
-  var RECORD_STEP_MS = 225, RECORD = { disc: [45, 45, 45], groove: [80, 80, 80], label: [30, 215, 96], glint: [210, 210, 210] };
+  var RECORD_STEP_MS = 225, RECORD = { disc: [45, 45, 45], groove: [80, 80, 80], label: [0, 255, 0], glint: [210, 210, 210] };
   var RECORD_GLINT = [[0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2]];
 
   function spotifyRecordStep(positionMs) {
@@ -943,7 +946,7 @@ var Screens = (function () {
    * "NOW" (bus) at 30 s or less (amber), else whole minutes rounded half up ("4 MIN"; "1H 5M" from
    * an hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
    */
-  var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], live: [255, 255, 255], sched: [120, 120, 120], soon: [255, 176, 0] };
+  var TRANSIT = { band: [170, 170, 170], head: [235, 235, 235], live: [255, 255, 255], sched: [120, 120, 120], soon: [255, 140, 0] };
   var TRANSIT_ROWS = 6;
   var LIVE_ICON = ["..###", ".#...", "#..##", "#.#..", "#.#.#"];
   var SOON_LABELS = ["ARR", "BRD", "NOW"];
@@ -1061,7 +1064,7 @@ var Screens = (function () {
    *            platform listed until the MBTA shows it has left)
    *   y 50-51  the platform's edge: amber dots every 4 px; the clock at y 56, right edge x 125
    */
-  var ONE = { body: [170, 172, 182], lamp: [255, 235, 170],
+  var ONE = { body: [170, 172, 182], lamp: [255, 190, 120],
     light: [235, 235, 235], trainWin: [30, 30, 40], tail: [255, 230, 180] };
 
   /* The single row's departures that have not left, with their labels. */
@@ -1226,7 +1229,7 @@ var Screens = (function () {
   var CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
   var DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
   var MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-  var CK = { warm: [255, 214, 160], gray: [120, 120, 120], amber: [255, 176, 0], white: [255, 255, 255] };
+  var CK = { warm: [255, 190, 120], gray: [120, 120, 120], amber: [255, 140, 0], white: [255, 255, 255] };
   var WORDS = ["ITLISBAMPMHALFE", "QUARTERTWENTYAK", "FIVETENMINUTESR", "PASTGTOONETWOLZ", "THREEFOURFIVEMQ", "SIXSEVENEIGHTUY", "NINETENELEVENWD", "TWELVEOCLOCKPNA"];
   var WORD_AT = { IT: [0, 0, 2], IS: [0, 3, 2], AM: [0, 6, 2], PM: [0, 8, 2], HALF: [0, 10, 4], QUARTER: [1, 0, 7], TWENTY: [1, 7, 6],
     FIVE_M: [2, 0, 4], TEN_M: [2, 4, 3], MINUTES: [2, 7, 7], PAST: [3, 0, 4], TO: [3, 5, 2], ONE: [3, 7, 3], TWO: [3, 10, 3],
@@ -1418,9 +1421,9 @@ var Screens = (function () {
   var WEATHER_CLOCK = ["now", "hours", "precip", "scene"];
   var WET_MILS = 4;   /* 0.004 inch in 15 minutes counts as rain or snow (server/src/weather.js) */
   var WX = {
-    text: [230, 230, 235], dim: [120, 122, 135], faint: [40, 40, 50], amber: [255, 170, 40], rain: [70, 140, 255],
-    snow: [200, 220, 255], place: [150, 140, 110], wind: [80, 130, 200], windNow: [120, 175, 255],
-    grass: [40, 100, 40], snowGround: [150, 160, 180], bolt: [255, 190, 30], fogBand: [55, 58, 66]
+    text: [230, 230, 235], dim: [120, 122, 135], faint: [40, 40, 50], amber: [255, 170, 40], rain: [0, 110, 255],
+    snow: [200, 220, 255], place: [150, 140, 110], wind: [0, 110, 255], windNow: [120, 175, 255],
+    grass: [40, 100, 40], snowGround: [150, 160, 180], bolt: [230, 160, 0], fogBand: [55, 58, 66]
   };
   var WX_SIZES = { L: 24, M: 14, S: 10 };
   function fd(a, b) { return Math.floor(a / b); }

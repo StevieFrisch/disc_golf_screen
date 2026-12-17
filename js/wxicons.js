@@ -7,12 +7,12 @@
  * Plain script (no modules), like the other board files.
  */
 var WX_PALETTE = {
-  y: [255, 190, 30],   // sun, lightning
+  y: [230, 160, 0],    // sun, lightning (owner's pick, 2026-12-17)
   m: [235, 225, 170],  // moon
   w: [195, 200, 212],  // cloud
   g: [110, 112, 125],  // cloud behind
   d: [100, 100, 118],  // storm cloud
-  b: [70, 140, 255],   // rain
+  b: [0, 110, 255],    // rain (owner's pick, 2026-12-17)
   s: [200, 220, 255],  // snow
   f: [120, 122, 135]   // fog
 };

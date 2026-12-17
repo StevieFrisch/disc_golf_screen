@@ -415,6 +415,10 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["dark grays", { id: "line", name: "Dark gray", shades: [[60, 60, 60], [40, 40, 40], [25, 25, 25], [85, 85, 85]], picked: 2, n: 4, count: 19 }],
     ["long name", { id: "x", name: "A very long color family name that goes on", shades: GREENS, picked: 4, n: 19, count: 19 }],
     ["two shades", { id: "x", name: "Short", shades: GREENS.slice(0, 2), picked: 0, n: 1, count: 2 }],
+    ["eight shades, pick 6", { id: "spotify", name: "Spotify green", shades: GREENS.concat([[29, 185, 84], [0, 255, 0], [40, 200, 0], [0, 140, 20]]), picked: 6, n: 6, count: 19 }],
+    ["eight shades, pick 1", { id: "spotify", name: "Spotify green", shades: GREENS.concat([[29, 185, 84], [0, 255, 0], [40, 200, 0], [0, 140, 20]]), picked: 1, n: 6, count: 19 }],
+    ["five shades", { id: "x", name: "Five", shades: GREENS.concat([[1, 2, 3]]), picked: 5, n: 1, count: 1 }],
+    ["nine shades, cut to 8", { id: "x", name: "Nine", shades: GREENS.concat(GREENS, [[9, 9, 9]]), picked: 8, n: 1, count: 1 }],
   ].map(([name, ct]) => { const fb = fresh(); Screens.drawColorTest(fb, ct); return { name, ct, pixels: hex(fb) }; });
   const wraps = [["restarted before its first check-in", 20, 3], ["a", 1, 1], ["", 5, 3], ["abcdefghijklmnopqrstuvwxyz", 10, 2], ["one two three four", 7, 3]]
     .map(([t, m, n]) => [t, m, n, Screens.wrapLines(t, m, n)]);
