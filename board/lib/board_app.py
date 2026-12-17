@@ -289,9 +289,18 @@ class Board:
         return (b, now - (was - (b.get("progressMs") or 0)))
 
     def wait_for_tick(self, now):
-        """True while a due check-in should wait: a playing song's shown second has not just ticked
-        over (see TICK_WAIT_MS). Never past TICK_WAIT_MS, nor at the end of a song."""
-        if self.next_checkin_at is None or now - self.next_checkin_at > TICK_WAIT_MS or not self.spotify_shown():
+        """True while a due check-in should wait: a playing song's shown second, or the seconds of a
+        clock that shows them (analog, binary, edge: owner 2026-12-17, check-ins every 10 s), has not
+        just ticked over (see TICK_WAIT_MS). Never past TICK_WAIT_MS, nor at the end of a song."""
+        if self.next_checkin_at is None or now - self.next_checkin_at > TICK_WAIT_MS:
+            return False
+        if self.clock_shown() and screens.clock_style(self.display["clock"]) in screens.CLOCK_SECONDS_STYLES:
+            ms = self.clock_ms(now)
+            sec = screens.clock_at(ms, self.display.get("utcOffset") or 0)[2]
+            drawn = self._drawn
+            ticked = drawn is not None and drawn[0] == "clock" and drawn[1][3] == sec and ms % 1000 <= TICK_WINDOW_MS
+            return not ticked
+        if not self.spotify_shown():
             return False
         sp, base = self.spotify
         if not sp.get("playing"):

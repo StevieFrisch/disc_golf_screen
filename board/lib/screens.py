@@ -1440,6 +1440,9 @@ def _join(a, b):
     return a + " " + b if a and b else a or b
 
 
+CLOCK_SECONDS_STYLES = ("analog", "binary", "edge")  # the styles that show seconds (redrawn each second)
+
+
 def clock_style(clock):
     return clock.get("style") if clock and clock.get("style") in CLOCK_STYLES else "digits"
 
@@ -1453,7 +1456,7 @@ def clock_state(clock, ms_utc, offset):
     """What the clock shows, as a tuple: the board redraws only when it changes."""
     st = clock_style(clock)
     t = clock_at(ms_utc, offset)
-    secs = st in ("analog", "binary", "edge")
+    secs = st in CLOCK_SECONDS_STYLES
     return (st, t[0], t[1], t[2] if secs else -1, str(clock.get("date") or ""), clock.get("wd"), clock.get("rise"), clock.get("set"))
 
 

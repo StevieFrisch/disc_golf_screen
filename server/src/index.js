@@ -355,6 +355,10 @@ async function handleAdmin(request, env, url) {
   return new Response("Not found", { status: 404 });
 }
 
+/* The slowest check-in on any screen but the idle screens (seconds). Not exported: the Workers runtime
+   takes every named export of this file for a handler and will not start (checked 2026-12-17). */
+const ROUTINE_CHECKIN_SECONDS = 10;
+
 /* The board's reply; the phone's live mirror gets the same. */
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
@@ -375,6 +379,10 @@ async function boardReply(env, settings, snapshot, now) {
     Object.assign(display, { on: true, state: "colortest", colorTest, brightness: settings.brightness / 100,
       checkinSeconds: palette.COLOR_TEST_CHECKIN_SECONDS });
   }
+  /* Every screen but the idle screens: a check-in at least every ROUTINE_CHECKIN_SECONDS, so a change on
+     the phone reaches the board within that (owner, 2026-12-17). Idle screens keep once a minute: each
+     check-in pauses the board about a second, which shows in an animation. A dark board is quick too. */
+  if (display.state !== "idle") display.checkinSeconds = Math.min(display.checkinSeconds || ROUTINE_CHECKIN_SECONDS, ROUTINE_CHECKIN_SECONDS);
   return {
     ...extra,
     v: 1,

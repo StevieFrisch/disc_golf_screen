@@ -34,6 +34,7 @@ const song = (left, playing = true) => ({ item: { title: "A", artists: ["B"], du
 const CASES = [
   ["the normal minute", reply({}), 60000],
   ["Transit: every 20 s", reply({ checkinSeconds: 20 }), 20000],
+  ["every screen but the idle ones: every 10 s (2026-12-17)", reply({ checkinSeconds: 10 }), 10000],
   ["Spotify and the color test: every 5 s", reply({ checkinSeconds: 5 }), 5000],
   ["never faster than 5 s", reply({ checkinSeconds: 2 }), 5000],
   ["never slower than the minute", reply({ checkinSeconds: 300 }), 60000],

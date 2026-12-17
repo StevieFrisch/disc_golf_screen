@@ -852,6 +852,33 @@ def clock_state_draws_the_clock_each_second_or_minute():
     assert b.status(61000)["screen"] == "clock"
 
 
+
+@test
+def clocks_with_seconds_check_in_every_10_s_just_after_a_second_ticks():
+    """Owner, 2026-12-17: check-ins at least every 10 s; each pauses the S3 about a second, so on a clock
+    that shows seconds the check-in waits for the shown second to tick over (like Spotify)."""
+    for style in ("analog", "binary", "edge", "digits"):
+        now_box, asked = [0], []
+
+        def ask(rssi, report=None):
+            r = reply([], events=UPCOMING, idle="basket", state="clock", utcOffset=-300, checkinSeconds=10,
+                      clock={"style": style, "date": "2026-12-16", "wd": 3, "rise": 427, "set": 973})
+            r["serverTime"] = iso_at(20 * 3600000 + 42 * 60000 + 437 + now_box[0])  # 437 ms out of step with the frames
+            asked.append(now_box[0])
+            return r
+        b = board_app.Board(pixels.Framebuffer(128, 64), ask, intro=False)
+        t = 0
+        while t < 60000:
+            now_box[0] = t
+            b.step(t)
+            t += board_app.FRAME_MS
+        assert len(asked) >= 5, (style, asked)
+        assert all(10000 <= b2 - a <= 10000 + board_app.TICK_WAIT_MS for a, b2 in zip(asked, asked[1:])), (style, asked)
+        if style != "digits":
+            assert all((437 + at) % 1000 <= board_app.TICK_WINDOW_MS for at in asked[1:]), (style, [(437 + at) % 1000 for at in asked])
+        else:
+            assert all(b2 - a == 10000 for a, b2 in zip(asked, asked[1:])), (style, asked)  # no seconds shown: no waiting
+
 @test
 def transit_with_nothing_left_shows_the_idle_screen():
     b, s = make()
