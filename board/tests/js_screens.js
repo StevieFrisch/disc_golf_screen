@@ -143,7 +143,7 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   const spotifyList = [
     ["short title", song, 134000],
     ["15 letters fit at 2x", { ...song, title: "ABCDEFGHIJKLMNO" }, 0],
-    ["16 letters wrap", { ...song, title: "ABCDEFGHIJKLMNOP" }, 1000],
+    ["16 letters scroll at 2x", { ...song, title: "ABCDEFGHIJKLMNOP" }, 1000],
     ["long title", { ...song, title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"], album: "Songs from the Big Chair" }, 61000],
     ["long title, very", { ...song, title: "This Is a Very Long Song Title That Goes On and On Well Past Two Whole Lines of Text" }, 30000],
     ["long single word", { ...song, title: "Supercalifragilisticexpialidociouslyextraordinarilylong" }, 30000],
@@ -158,10 +158,16 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["podcast over an hour", { kind: "episode", title: "Putting Tips", artists: ["Disc Talk"], album: null, durationMs: 4 * 3600000 + 5000, progressMs: 0, playing: true }, 3 * 3600000 + 61000],
     ["accents and symbols", { ...song, title: "Café Déjà Vu!", artists: ["Beyoncé", "Sigur Rós"], album: "Ægæan; [Live] 100% ~" }, 12345],
     ["negative position", song, -500],
-    ["two lines, both full", { ...song, title: "Everybody Wants to Rule the World Tonight and Again" }, 30000],
-    ["one 1x line of 31 letters", { ...song, title: "ABCDEFGHIJKLMNOP QRSTUVWXYZABCD" }, 30000],
-    ["long title, second line scrolls", { ...song, title: "Everybody Wants to Rule the World (Remastered 2014 Version with Extra Words)" }, 30000],
-    ["record, long time", { ...song, durationMs: 3 * 3600000 }, 2 * 3600000 + 59 * 60000 + 59000]
+    ["long title scrolls at 2x", { ...song, title: "Everybody Wants to Rule the World Tonight and Again" }, 30000],
+    ["31 letters scroll at 2x", { ...song, title: "ABCDEFGHIJKLMNOP QRSTUVWXYZABCD" }, 30000],
+    ["very long title scrolls at 2x", { ...song, title: "Everybody Wants to Rule the World (Remastered 2014 Version with Extra Words)" }, 30000],
+    ["long time", { ...song, durationMs: 3 * 3600000 }, 2 * 3600000 + 59 * 60000 + 59000],
+    ["two 2x lines, standing still", { ...song, title: "Here Comes the Sun" }, 30000],
+    ["two 2x lines, both full", { ...song, title: "ABCDEFGHIJKLMNO ABCDEFGHIJKLMNO" }, 30000],
+    ["just too long for two lines: scrolls", { ...song, title: "ABCDEFGHIJKLMNO ABCDEFGHIJKLMNOP" }, 30000],
+    ["one word too long: scrolls", { ...song, title: "Supercalifragilistic Day" }, 30000],
+    ["two 2x lines, no artists or album", { ...song, title: "Here Comes the Sun", artists: [], album: "" }, 30000],
+    ["take on me (two lines beside a cover)", { ...song, title: "Take On Me" }, 30000]
   ];
   /* A made-up 48 x 48 cover: 180 colors in bands and a circle (drawing test only; the server makes real ones). */
   const art = { size: 48, palette: [], index: [] };
@@ -181,11 +187,11 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
       }
     }
   }
-  /* The record's 8 steps, and the edges between them (no cover only; with a cover it is not drawn). */
-  for (const at of [0, 224, 225, 449, 450, 675, 900, 1125, 1350, 1575, 1799, 1800, 123456]) {
+  /* Positions within and across seconds, without a cover (the turning record that changed every 225 ms was removed 2026-12-17). */
+  for (const at of [0, 224, 999, 1000, 1800, 123456]) {
     const fb = fresh();
     Screens.drawSpotify(fb, song, at, null);
-    spotifyCases.push({ name: "record at " + at, sp: song, pos: at, art: null, pixels: hex(fb) });
+    spotifyCases.push({ name: "no cover at " + at, sp: song, pos: at, art: null, pixels: hex(fb) });
   }
   const scrolls = [[100, 74, 0], [100, 74, 2000], [100, 74, 2550], [100, 74, 4700], [100, 74, 6700], [74, 74, 5000], [300, 124, 123456.7], [80, 74, -5]]
     .map(([tw, aw, p]) => ({ tw, aw, p, want: Screens.spotifyScroll(tw, aw, p) }));

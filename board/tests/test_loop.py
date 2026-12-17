@@ -477,46 +477,20 @@ def spotify_read_just_after_the_reply_time_is_not_a_day_old():
 
 @test
 def spotify_redraws_once_a_second_only():
-    """With a cover: once a second (the times). Without one: also each step of the turning record,
-    and then only the record's square and the progress row."""
+    """With or without a cover: once a second (the bar and the times); nothing turns in between
+    (the record was removed, owner 2026-12-17)."""
     for with_cover in (True, False):
         b, s = make()
         s.art_answer = (200, make_cover(1))
         s.answer = (200, spotify_reply(dict(SONG, art="aaa111") if with_cover else SONG))
         run(b, 0, 100)
-        drawn, record_only = [], 0
+        drawn = []
         t = 100
         while t < 10100:
             t += board_app.FRAME_MS
-            before = b._drawn
             if b.step(t):
                 drawn.append(t)
-                if before[2] == b._drawn[2] and before[3] == b._drawn[3]:
-                    record_only += 1
-        if with_cover:
-            assert 9 <= len(drawn) <= 11, drawn
-        else:
-            assert 44 <= len(drawn) <= 55 and record_only >= 30, (len(drawn), record_only)
-
-
-@test
-def spotify_record_turns_and_stands_still_when_paused():
-    b, s = make()
-    s.answer = (200, spotify_reply(dict(SONG, progressMs=0)))
-    run(b, 0, 100)
-    steps = set()
-    for t in range(100, 2000, board_app.FRAME_MS):
-        b.step(t)
-        steps.add(b._drawn[5])
-    assert steps == set(range(8)), steps
-    b2, s2 = make()
-    s2.answer = (200, spotify_reply(dict(SONG, playing=False)))
-    run(b2, 0, 100)
-    still = set()
-    for t in range(100, 3000, board_app.FRAME_MS):
-        b2.step(t)
-        still.add(b2._drawn[5])
-    assert len(still) == 1, still
+        assert 9 <= len(drawn) <= 11, (with_cover, drawn)
 
 
 @test
@@ -788,7 +762,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v20"
+    assert board_app.FIRMWARE == "py-v21"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))

@@ -44,6 +44,7 @@ import * as weather from "./weather.js";
 import { getValue, putValue, deleteValue } from "./store.js";
 import * as soakTest from "./soak.js";
 import * as palette from "./palette.js";
+import { nextCheckinAt } from "./timing.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
@@ -177,7 +178,10 @@ async function showsNow(env, settings) {
 function boardStatus(status, now) {
   if (!status) return { state: "never", lastSeen: null };
   const age = (now - Date.parse(status.lastSeen)) / 1000;
-  return { ...status, state: age <= ONLINE_SECONDS ? "online" : "offline", secondsAgo: Math.round(age) };
+  /* nextIn: seconds until the board's next check-in (0 when it is due now; null if unknown). */
+  const nextAt = status.nextAt ? Date.parse(status.nextAt) : NaN;
+  const nextIn = Number.isFinite(nextAt) ? Math.max(0, Math.round((nextAt - now) / 1000)) : null;
+  return { ...status, state: age <= ONLINE_SECONDS ? "online" : "offline", secondsAgo: Math.round(age), nextIn };
 }
 
 async function handleBoard(request, env, url) {
@@ -213,7 +217,7 @@ async function handleBoard(request, env, url) {
       await putValue(env, "board_boots", boots.slice(-20));
     }
   }
-  await putValue(env, "board_status", {
+  const status = {
     rel,
     lastSeen: now.toISOString(),
     fw,
@@ -224,7 +228,7 @@ async function handleBoard(request, env, url) {
     net: /^[1-9]$/.test(url.searchParams.get("net") || "") ? Number(url.searchParams.get("net")) : null,
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
-  });
+  };
   await noteHealth(env, url, now, { rel, rr, upt, rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null, soak: settings._soak || null });
 
   /* Spotify state: a fresh reading for this check-in (a failed read still answers the board). */
@@ -236,8 +240,11 @@ async function handleBoard(request, env, url) {
   const reply = await boardReply(env, settings, snapshot, now);
   const update = await releases.updateForBoard(env);
   if (update) reply.update = update;
+  /* Saved once the reply is known: when the board will check in next, for the phone (board version 5 on). */
+  await putValue(env, "board_status", { ...status, nextAt: new Date(nextCheckinAt(reply, now.getTime())).toISOString() });
   return json(reply, 200, CORS);
 }
+
 
 /* What he plays on Spotify, read only while the board shows it (Spotify state, board on). */
 async function pollSpotify(env, settings, olderThan = spotify.FRESH_MS) {

@@ -885,42 +885,6 @@ SCROLL_PAUSE_MS = 2000
 BLACK = (0, 0, 0)
 
 
-# The record (9 x 9, bottom right without a cover): 8 steps a turn, 225 ms a step (33 1/3 rpm).
-RECORD_STEP_MS = 225
-RECORD = {"disc": (45, 45, 45), "groove": (80, 80, 80), "label": (0, 255, 0), "glint": (210, 210, 210)}
-RECORD_GLINT = ((0, -3), (2, -2), (3, 0), (2, 2), (0, 3), (-2, 2), (-3, 0), (-2, -2))
-
-
-def spotify_record_step(position_ms):
-    return (int(max(0, position_ms or 0)) // RECORD_STEP_MS) % 8
-
-
-def draw_spotify_record(fb, lay, position_ms):
-    """The record at its step for this position: its square cleared, then drawn."""
-    rec = lay.get("record")
-    if not rec:
-        return
-    cx, cy = rec["x"] + 4, rec["y"] + 4
-    g = RECORD_GLINT[spotify_record_step(position_ms)]
-    fb.fill_rect(rec["x"], rec["y"], 9, 9, (0, 0, 0))
-    for dy in range(-4, 5):
-        for dx in range(-4, 5):
-            d = dx * dx + dy * dy
-            if d > 20:
-                continue
-            if d == 0:
-                c = (0, 0, 0)
-            elif d <= 2:
-                c = RECORD["label"]
-            elif 9 <= d <= 10:
-                c = RECORD["groove"]
-            else:
-                c = RECORD["disc"]
-            if dx == g[0] and dy == g[1]:
-                c = RECORD["glint"]
-            fb.set_pixel(cx + dx, cy + dy, c)
-
-
 def clock_time(ms):
     s = max(0, int(ms // 1000))
     h, m, sec = s // 3600, (s // 60) % 60, s % 60
@@ -968,53 +932,63 @@ def draw_clipped(fb, text, x, y, c, s, x0, x1):
                             fb.set_pixel(px, y + r * s + dy, c)
 
 
+def spotify_two_lines(fb, title, max_w):
+    """A title too wide for one 2x line that fits on two, split between whole words (as many as fit
+    on the first): the two lines; else None. Same as spotifyTwoLines in js/screens.js."""
+    def width(t):
+        return scaled_width(fb, t, 2)
+    if width(title) <= max_w:
+        return None
+    words = [w for w in str(title).split(" ") if w]
+    if len(words) < 2 or width(words[0]) > max_w:
+        return None
+    first = words[0]
+    i = 1
+    while i < len(words) and width(first + " " + words[i]) <= max_w:
+        first += " " + words[i]
+        i += 1
+    rest = " ".join(words[i:])
+    return [first, rest] if rest and width(rest) <= max_w else None
+
+
 def spotify_layout(fb, sp, has_art):
     lines = []
     W = fb.width
     artists = ", ".join(sp.get("artists") or [])
     title = sp.get("title")
     album = sp.get("album")
+    title = str(title or "")
     if has_art:
         X, AW = 52, 74
-        if title:
-            lines.append({"text": str(title), "x": X, "y": 13, "w": AW, "s": 1, "c": SPOTIFY["title"]})
-        if artists:
-            lines.append({"text": artists, "x": X, "y": 23, "w": AW, "s": 1, "c": SPOTIFY["artist"]})
-        if album:
-            lines.append({"text": str(album), "x": X, "y": 31, "w": AW, "s": 1, "c": SPOTIFY["album"]})
+        two = spotify_two_lines(fb, title, AW) if title else None
+        if two:  # fits on two 2x lines: they stand still, no room for the album (owner, 2026-12-17)
+            lines.append({"text": two[0], "x": X, "y": 11, "w": AW, "s": 2, "c": SPOTIFY["title"]})
+            lines.append({"text": two[1], "x": X, "y": 23, "w": AW, "s": 2, "c": SPOTIFY["title"]})
+            if artists:
+                lines.append({"text": artists, "x": X, "y": 36, "w": AW, "s": 1, "c": SPOTIFY["artist"]})
+        else:
+            if title:  # at 2x, scrolling when too wide (owner, 2026-12-17)
+                lines.append({"text": title, "x": X, "y": 12, "w": AW, "s": 2, "c": SPOTIFY["title"]})
+            if artists:
+                lines.append({"text": artists, "x": X, "y": 26, "w": AW, "s": 1, "c": SPOTIFY["artist"]})
+            if album:
+                lines.append({"text": str(album), "x": X, "y": 33, "w": AW, "s": 1, "c": SPOTIFY["album"]})
         return {"lines": lines, "barX": X, "barW": AW, "barY": 45, "timeY": 51, "right": X + AW - 1}
-    title = str(title or "")
     y = 11
-    if title and scaled_width(fb, title, 2) <= W - 4:
+    pair = spotify_two_lines(fb, title, W - 4) if title else None
+    if pair:  # fits on two 2x lines: they stand still (owner, 2026-12-17)
+        lines.append({"text": pair[0], "x": 2, "y": 11, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
+        lines.append({"text": pair[1], "x": 2, "y": 23, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
+        y = 36
+    elif title:  # at 2x, scrolling when too wide (owner, 2026-12-17)
         lines.append({"text": title, "x": 2, "y": y, "w": W - 4, "s": 2, "c": SPOTIFY["title"]})
         y += 14
-    else:
-        for t in spotify_title_lines(fb, title, W - 4):
-            lines.append({"text": t, "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["title"]})
-            y += 7
-        y += 2
     if artists:
         lines.append({"text": artists, "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["artist"]})
         y += 7
     if album:
         lines.append({"text": str(album), "x": 2, "y": y, "w": W - 4, "s": 1, "c": SPOTIFY["album"]})
-    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 3, "record": {"x": W - 11, "y": 40}}
-
-
-def spotify_title_lines(fb, title, max_w):
-    """A title too wide for 2x on two 1x lines: whole words that fit on the first, the rest on the
-    second (which scrolls if still too wide). A first word too wide alone: one scrolling line."""
-    words = [w for w in str(title).split(" ") if w]
-    if not words:
-        return []
-    if scaled_width(fb, words[0], 1) > max_w:
-        return [" ".join(words)]
-    first, i = words[0], 1
-    while i < len(words) and scaled_width(fb, first + " " + words[i], 1) <= max_w:
-        first += " " + words[i]
-        i += 1
-    rest = " ".join(words[i:])
-    return [first, rest] if rest else [first]
+    return {"lines": lines, "barX": 2, "barW": W - 4, "barY": 50, "timeY": 57, "right": W - 3}
 
 
 def _line_width(fb, line):
@@ -1075,7 +1049,6 @@ def draw_spotify(fb, sp, position_ms, art=None):
     for line in lay["lines"]:
         draw_spotify_line(fb, line, position_ms)
     draw_spotify_progress(fb, sp, position_ms, lay)
-    draw_spotify_record(fb, lay, position_ms)
 
 
 # ---------- MBTA next departures (feature 4: one row per followed direction; pixel map in js/screens.js) ----------

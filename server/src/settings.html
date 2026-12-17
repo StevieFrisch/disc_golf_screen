@@ -1109,7 +1109,7 @@
             var again = document.querySelector(focus);
             if (again && !again.disabled) again.focus();
           }
-          say(savedNote || "Saved. The board picks this up within a minute.");
+          say(savedNote || boardWhen());
           sayTimer = setTimeout(function () { say(""); }, 4000);
         }).catch(function () {
           say("Could not save. Check your connection and try again.", true);
@@ -1228,14 +1228,33 @@
         $("versions").hidden = !b && !s;
       }
 
+      /* The status line ticks every second between refreshes: seconds since the last check-in and
+         until the next one (status.nextIn, from the server's copy of the board's timing). */
+      var statusSeen = null, statusAt = 0;
       function renderStatus() {
         var st = data.status;
+        if (st !== statusSeen) { statusSeen = st; statusAt = Date.now(); }
+        var gone = Math.max(0, Math.round((Date.now() - statusAt) / 1000));
         var dot = $("board-status").querySelector(".dot");
         var text = $("board-status").querySelector("span:last-child");
         dot.className = "dot " + st.state;
-        if (st.state === "never") text.textContent = "Board has not connected yet";
-        else text.textContent = (st.state === "online" ? "Board online" : "Board offline") +
-          ", last check-in " + ago(st.secondsAgo);
+        if (st.state === "never") { text.textContent = "Board has not connected yet"; return; }
+        var t = (st.state === "online" ? "Board online" : "Board offline") + ", last check-in " + ago(st.secondsAgo + gone);
+        if (st.state === "online" && st.nextIn != null) {
+          var n = st.nextIn - gone;
+          t += n > 0 ? " · next in " + n + " s" : " · checking in now";
+        }
+        text.textContent = t;
+      }
+      setInterval(function () { if (data && data.status) renderStatus(); }, 1000);
+
+      /* After a save: when the board will have it (its next check-in). */
+      function boardWhen() {
+        var st = data && data.status;
+        if (!st || st.state === "never") return "Saved. The board picks this up when it first connects.";
+        if (st.state !== "online") return "Saved. The board is offline; it picks this up when it is back.";
+        if (st.nextIn == null) return "Saved. The board picks this up within a minute.";
+        return st.nextIn <= 1 ? "Saved. Board updating now." : "Saved. Board updating in " + st.nextIn + " sec.";
       }
 
       /* ---------- Board Home ---------- */
@@ -2037,8 +2056,7 @@
             show.setAttribute("data-show", f.id);
             show.setAttribute("aria-label", "Show " + f.name + " on the board");
             show.addEventListener("click", function () {
-              save({ colorTest: { on: true, family: f.id } }, "Saved. The board shows it within a few seconds.")
-                .then(function () { focusLater('[data-show="' + f.id + '"]'); });
+              save({ colorTest: { on: true, family: f.id } }).then(function () { focusLater('[data-show="' + f.id + '"]'); });
             });
             head.appendChild(name);
             head.appendChild(show);
@@ -2060,7 +2078,7 @@
                 partial.palette[f.id] = i + 1;
                 var live = colorTestLive();
                 if (live) partial.colorTest = { family: f.id };  // the test is on: show this one too
-                save(partial, live ? "Saved. The board shows it within a few seconds." : "Saved.");
+                save(partial, live ? null : "Saved.");
               });
               var chip = el("span", "chip");
               chip.style.background = rgbCss(c);
@@ -2085,7 +2103,7 @@
 
       $("colortest-on").addEventListener("change", function () {
         var me = this;
-        save({ colorTest: { on: this.checked } }, "Saved. The board changes within a few seconds.").then(function () { me.focus(); });
+        save({ colorTest: { on: this.checked } }).then(function () { me.focus(); });
       });
 
       /* ---------- render ---------- */

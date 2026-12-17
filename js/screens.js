@@ -742,20 +742,22 @@ var Screens = (function () {
    * Without a cover:
    *   y 1-5    "NOW PLAYING ON SPOTIFY" in green, or "PAUSED ON SPOTIFY" in amber, at x 2 (no band:
    *            the owner, 2026-12-16, after seeing the panels: nothing lit behind text)
-   *   y 11-20  title at 2x if it fits in 124 px; then artists (joined by ", ") y 25, album y 32
-   *   else     title on two lines at 1x (y 11, 18), split between whole words (spotifyTitleLines);
-   *            only the second line scrolls, and only if the rest is still too wide (owner,
-   *            2026-12-16); then artists and album 7 px apart from 2 px under the title
+   *   y 11-20  title at 2x (owner, 2026-12-17, layout B of spotify-title-options.png; before, a
+   *            long title went onto two 1x lines); then artists (joined by ", ") y 25, album y 32
+   *            (1x). A title that fits on two 2x lines, split between whole words, takes y 11 and
+   *            y 23 and stands still, with artists y 36 and album y 43 (owner, the same day); one
+   *            too long for two lines scrolls on one.
    *   x 2-125  every line; y 50-52 progress bar x 2-125 (the track a single gray line on y 51, the
    *            part played 3 px tall); y 57 time so far (left) and length
    *            (right edge x 125)
-   *   x 117-125, y 40-48  a small record over the right end of the bar, turning at 33 rpm (owner,
-   *            2026-12-16), one of 8 steps by the song position (spotifyRecordStep), so it stands
-   *            still while paused
+   *            (the turning record over the bar's right end, versions 7 to 20, removed by the owner
+   *            on 2026-12-17)
    * With a cover (owner's layout A):
    *   y 1-5    the same header
    *   x 0-47, y 10-57  the cover
-   *   x 52-125 title y 13, artists y 23, album y 31 (all 1x), bar y 45-47, times y 51
+   *   x 52-125 title y 12 at 2x (scrolling), artists y 26, album y 33 (1x), bar y 45-47, times y 51;
+   *            a title that fits on two 2x lines takes y 11 and y 23, artists y 36, and no album
+   *            (no room; the cover shows it)
    * Text wider than its space scrolls (spotifyScroll): still for SCROLL_PAUSE_MS, then one pixel
    * every SCROLL_STEP_MS until its end shows, still again, then back to the start. The time is
    * the song's position, so the board and the mirror scroll alike, and paused text stands still.
@@ -765,31 +767,6 @@ var Screens = (function () {
     album: [90, 90, 90], bar: [40, 40, 40], time: [170, 170, 170]
   };
   var SCROLL_STEP_MS = 100, SCROLL_PAUSE_MS = 2000;
-  /* The record: 9 x 9, a dark disc with one groove, a green label, the hole, and a glint that goes
-     round clockwise in 8 steps (33 1/3 turns a minute: 1800 ms a turn, 225 ms a step). */
-  var RECORD_STEP_MS = 225, RECORD = { disc: [45, 45, 45], groove: [80, 80, 80], label: [0, 255, 0], glint: [210, 210, 210] };
-  var RECORD_GLINT = [[0, -3], [2, -2], [3, 0], [2, 2], [0, 3], [-2, 2], [-3, 0], [-2, -2]];
-
-  function spotifyRecordStep(positionMs) {
-    return Math.floor(Math.max(0, positionMs || 0) / RECORD_STEP_MS) % 8;
-  }
-
-  /* The record at its step for this position: its 9 x 9 square cleared, then drawn. */
-  function drawSpotifyRecord(fb, lay, positionMs) {
-    if (!lay.record) return;
-    var cx = lay.record.x + 4, cy = lay.record.y + 4, g = RECORD_GLINT[spotifyRecordStep(positionMs)];
-    fb.fillRect(lay.record.x, lay.record.y, 9, 9, [0, 0, 0]);
-    for (var dy = -4; dy <= 4; dy++) {
-      for (var dx = -4; dx <= 4; dx++) {
-        var d = dx * dx + dy * dy;
-        if (d > 20) continue;
-        var c = d === 0 ? [0, 0, 0] : d <= 2 ? RECORD.label : d >= 9 && d <= 10 ? RECORD.groove : RECORD.disc;
-        if (dx === g[0] && dy === g[1]) c = RECORD.glint;
-        fb.setPixel(cx + dx, cy + dy, c);
-      }
-    }
-  }
-
   function clockTime(ms) {
     var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
     return (h ? h + ":" + (m < 10 ? "0" : "") + m : String(m)) + ":" + (sec < 10 ? "0" : "") + sec;
@@ -836,40 +813,45 @@ var Screens = (function () {
   function spotifyLayout(fb, sp, hasArt) {
     var lines = [], W = fb.width;
     var artists = (sp.artists || []).join(", ");
+    var title = String(sp.title || "");
     if (hasArt) {
-      var X = 52, AW = 74;
-      if (sp.title) lines.push({ text: String(sp.title), x: X, y: 13, w: AW, s: 1, c: SPOTIFY.title });
-      if (artists) lines.push({ text: artists, x: X, y: 23, w: AW, s: 1, c: SPOTIFY.artist });
-      if (sp.album) lines.push({ text: String(sp.album), x: X, y: 31, w: AW, s: 1, c: SPOTIFY.album });
+      var X = 52, AW = 74, two = title ? spotifyTwoLines(fb, title, AW) : null;
+      if (two) {
+        lines.push({ text: two[0], x: X, y: 11, w: AW, s: 2, c: SPOTIFY.title });
+        lines.push({ text: two[1], x: X, y: 23, w: AW, s: 2, c: SPOTIFY.title });
+        if (artists) lines.push({ text: artists, x: X, y: 36, w: AW, s: 1, c: SPOTIFY.artist });
+      } else {
+        if (title) lines.push({ text: title, x: X, y: 12, w: AW, s: 2, c: SPOTIFY.title });
+        if (artists) lines.push({ text: artists, x: X, y: 26, w: AW, s: 1, c: SPOTIFY.artist });
+        if (sp.album) lines.push({ text: String(sp.album), x: X, y: 33, w: AW, s: 1, c: SPOTIFY.album });
+      }
       return { lines: lines, barX: X, barW: AW, barY: 45, timeY: 51, right: X + AW - 1 };
     }
-    var title = String(sp.title || ""), y = 11;
-    if (title && scaledWidth(fb, title, 2) <= W - 4) {
+    var y = 11, pair = title ? spotifyTwoLines(fb, title, W - 4) : null;
+    if (pair) {
+      lines.push({ text: pair[0], x: 2, y: 11, w: W - 4, s: 2, c: SPOTIFY.title });
+      lines.push({ text: pair[1], x: 2, y: 23, w: W - 4, s: 2, c: SPOTIFY.title });
+      y = 36;
+    } else if (title) {
       lines.push({ text: title, x: 2, y: y, w: W - 4, s: 2, c: SPOTIFY.title });
       y += 14;
-    } else {
-      spotifyTitleLines(fb, title, W - 4).forEach(function (t) {
-        lines.push({ text: t, x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.title });
-        y += 7;
-      });
-      y += 2;
     }
     if (artists) { lines.push({ text: artists, x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.artist }); y += 7; }
     if (sp.album) lines.push({ text: String(sp.album), x: 2, y: y, w: W - 4, s: 1, c: SPOTIFY.album });
-    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 3, record: { x: W - 11, y: 40 } };
+    return { lines: lines, barX: 2, barW: W - 4, barY: 50, timeY: 57, right: W - 3 };
   }
 
-  /* A title too wide for 2x on two 1x lines: as many whole words as fit on the first, the rest on
-     the second (which scrolls if still too wide). A first word too wide alone: one scrolling line. */
-  function spotifyTitleLines(fb, title, maxW) {
+  /* A title too wide for one 2x line that fits on two, split between whole words (as many as fit on
+     the first): the two lines; else null (it fits on one, or is too long and scrolls on one). */
+  function spotifyTwoLines(fb, title, maxW) {
+    var width = function (t) { return scaledWidth(fb, t, 2); };
+    if (width(title) <= maxW) return null;
     var words = String(title).split(" ").filter(function (w) { return w; });
-    if (!words.length) return [];
-    var width = function (t) { return scaledWidth(fb, t, 1); };
-    if (width(words[0]) > maxW) return [words.join(" ")];
+    if (words.length < 2 || width(words[0]) > maxW) return null;
     var first = words[0], i = 1;
     while (i < words.length && width(first + " " + words[i]) <= maxW) first += " " + words[i++];
     var rest = words.slice(i).join(" ");
-    return rest ? [first, rest] : [first];
+    return rest && width(rest) <= maxW ? [first, rest] : null;
   }
 
   function lineWidth(fb, line) { return scaledWidth(fb, line.text, line.s); }
@@ -918,7 +900,6 @@ var Screens = (function () {
     var lay = spotifyLayout(fb, sp, Boolean(art));
     lay.lines.forEach(function (l) { drawSpotifyLine(fb, l, positionMs); });
     drawSpotifyProgress(fb, sp, positionMs, lay);
-    drawSpotifyRecord(fb, lay, positionMs);
   }
 
   /*
@@ -1808,9 +1789,7 @@ var Screens = (function () {
     spotifyLayout: spotifyLayout,
     drawSpotifyLine: drawSpotifyLine,
     drawSpotifyProgress: drawSpotifyProgress,
-    drawSpotifyRecord: drawSpotifyRecord,
-    spotifyRecordStep: spotifyRecordStep,
-    spotifyTitleLines: spotifyTitleLines,
+    spotifyTwoLines: spotifyTwoLines,
     buildPages: buildPages,
     drawPage: drawPage,
     drawLeaderboard: drawLeaderboard,
