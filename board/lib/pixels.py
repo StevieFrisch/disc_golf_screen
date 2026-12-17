@@ -10,11 +10,24 @@ Where the pixels go is a "canvas":
 
 Rounding follows JavaScript on purpose (Math.round and Math.floor), not Python's round(),
 which rounds halves to even and would make some dimmed colors differ by one.
+
+Speed (2026-12-17, measured on the S3: about 140 us a pixel through set_pixel): a color is worked
+out once per brightness (Framebuffer.value), rectangles are filled in one call, and letters fully
+on the canvas are copied from cached glyph bitmaps, both with CircuitPython's bitmaptools (C code)
+on the board. Everything else, and every canvas without bitmaptools (the laptop tests), takes the
+same per-pixel path as before, so the pixels are the same either way (tests/test_fast_canvas.py).
 """
 
 import math
 
 import font3x5
+
+try:
+    import bitmaptools  # CircuitPython's drawing helpers in C (fill_region, blit); not on the laptop
+except ImportError:
+    bitmaptools = None
+
+GLYPH_CACHE_MAX = 400  # cached glyph bitmaps (letter, scale, palette index) before starting over
 
 
 def js_round(v):
@@ -44,6 +57,21 @@ class RGBCanvas:
         i = (y * self.width + x) * 3
         return (self.pixels[i], self.pixels[i + 1], self.pixels[i + 2])
 
+    # The canvas side of Framebuffer.value: what put() and fill() take for a (dimmed) color.
+    def value(self, rgb):
+        return rgb
+
+    def put(self, x, y, v):
+        self.set(x, y, v)
+
+    def fill(self, x0, y0, x1, y1, v):
+        """[x0, x1) x [y0, y1), already inside the canvas."""
+        for yy in range(y0, y1):
+            for xx in range(x0, x1):
+                self.set(xx, yy, v)
+
+    blit_glyph = None  # no fast glyphs: Framebuffer draws them pixel by pixel
+
 
 class BitmapCanvas:
     """
@@ -51,7 +79,7 @@ class BitmapCanvas:
     shows them. Index 0 is always black. Up to len(palette) - 1 other colors at once.
     """
 
-    def __init__(self, bitmap, palette):
+    def __init__(self, bitmap, palette, tools=None):
         self.bitmap = bitmap
         self.palette = palette
         self.width = bitmap.width
@@ -59,6 +87,11 @@ class BitmapCanvas:
         self._slots = {}
         self.overflow = 0
         palette[0] = 0x000000
+        # bitmaptools on the board (tests pass a stand-in); without it, plain loops.
+        self.tools = bitmaptools if tools is None else tools
+        self._glyphs = {}
+        if not self.tools:
+            self.blit_glyph = None
 
     def clear(self):
         self.bitmap.fill(0)
@@ -87,6 +120,40 @@ class BitmapCanvas:
         v = self.palette[self.bitmap[x, y]]
         return ((v >> 16) & 255, (v >> 8) & 255, v & 255)
 
+    def value(self, rgb):
+        return self._index(rgb)
+
+    def put(self, x, y, v):
+        self.bitmap[x, y] = v
+
+    def fill(self, x0, y0, x1, y1, v):
+        """[x0, x1) x [y0, y1), already inside the canvas (fill_region refuses anything past it)."""
+        if self.tools:
+            self.tools.fill_region(self.bitmap, x0, y0, x1, y1, v)
+            return
+        b = self.bitmap
+        for yy in range(y0, y1):
+            for xx in range(x0, x1):
+                b[xx, yy] = v
+
+    def blit_glyph(self, key, rows, w, h, s, x, y, v):
+        """A letter at scale s with palette index v (not 0) at x, y, wholly inside the canvas: copied
+        from a cached bitmap; its unlit pixels are left alone (skip_source_index=0)."""
+        g = self._glyphs.get(key)
+        if g is None:
+            if len(self._glyphs) >= GLYPH_CACHE_MAX:
+                self._glyphs = {}
+            g = type(self.bitmap)(w * s, h * s, len(self.palette))
+            for r in range(h):
+                bits = rows[r]
+                for k in range(w):
+                    if bits & (1 << (w - 1 - k)):
+                        for dy in range(s):
+                            for dx in range(s):
+                                g[k * s + dx, r * s + dy] = v
+            self._glyphs[key] = g
+        self.tools.blit(self.bitmap, g, x, y, skip_source_index=0)
+
 
 class Framebuffer:
     """Same methods as js/display.js Framebuffer, in Python naming (set_pixel = setPixel)."""
@@ -97,19 +164,55 @@ class Framebuffer:
         self.font = font
         self.brightness = 1
         self.canvas = canvas if canvas is not None else RGBCanvas(width, height)
+        self._values = {}
+        self._values_b = None
+        # On the board, set_pixel writes the palette index straight into the Bitmap (each extra
+        # Python call costs tens of microseconds on the S3).
+        self._bm = canvas.bitmap if isinstance(canvas, BitmapCanvas) else None
 
     def clear(self):
         self.canvas.clear()
+        self._values = {}  # the canvas hands its palette slots out again
+
+    def value(self, c):
+        """The canvas value of color c at this brightness: worked out once per color."""
+        b = self.brightness
+        if b != self._values_b:
+            self._values = {}
+            self._values_b = b
+        key = c if type(c) is tuple else tuple(c)
+        v = self._values.get(key)
+        if v is None:
+            v = self.canvas.value((js_round(c[0] * b), js_round(c[1] * b), js_round(c[2] * b)))
+            self._values[key] = v
+        return v
 
     def set_pixel(self, x, y, c):
-        x = math.floor(x)
-        y = math.floor(y)
+        if type(x) is not int:
+            x = math.floor(x)
+        if type(y) is not int:
+            y = math.floor(y)
         if x < 0 or y < 0 or x >= self.width or y >= self.height:
             return
-        b = self.brightness
-        self.canvas.set(x, y, (js_round(c[0] * b), js_round(c[1] * b), js_round(c[2] * b)))
+        v = None
+        if self.brightness == self._values_b:
+            v = self._values.get(c if type(c) is tuple else tuple(c))
+        if v is None:
+            v = self.value(c)
+        bm = self._bm
+        if bm is not None:
+            bm[x, y] = v
+        else:
+            self.canvas.put(x, y, v)
 
     def fill_rect(self, x, y, w, h, c):
+        if type(x) is int and type(y) is int and type(w) is int and type(h) is int:
+            # Whole pixels (nearly always): the part inside the canvas in one call.
+            x0, y0 = max(x, 0), max(y, 0)
+            x1, y1 = min(x + w, self.width), min(y + h, self.height)
+            if x0 < x1 and y0 < y1:
+                self.canvas.fill(x0, y0, x1, y1, self.value(c))
+            return
         # Same stepping as the JS loops, which also handles fractional positions the same way.
         yy = y
         while yy < y + h:
@@ -133,16 +236,49 @@ class Framebuffer:
     def draw_text(self, text, x, y, c):
         # Note: JS walks UTF-16 units, Python walks characters; they differ only for emoji-like
         # characters, which do not occur in player or event names.
+        self.draw_glyphs(text, x, y, c, 1, True)
+
+    def draw_glyphs(self, text, x, y, c, s, unknown_as_question, x0=None, x1=None):
+        """Text at scale s (each font pixel an s x s block), unknown characters as '?' or blank, and
+        if x0 and x1 are given only the pixels between them (inclusive). draw_text and the screens'
+        draw_scaled and draw_clipped draw through here: a letter wholly on the canvas (and in the
+        window) is copied in one go when the canvas can, else pixel by pixel as before."""
         f = self.font
         text = str(text).upper()
-        unknown = f.GLYPHS["?"]
+        W, H, A = f.WIDTH, f.HEIGHT, f.ADVANCE
+        glyphs = f.GLYPHS
+        blit = self.canvas.blit_glyph
+        v = self.value(c) if blit else None
+        whole = blit is not None and v != 0 and type(x) is int and type(y) is int and y >= 0 and y + H * s <= self.height
+        windowed = x0 is not None
         for n in range(len(text)):
-            rows = f.GLYPHS.get(text[n], unknown)
-            for r in range(f.HEIGHT):
+            ch = text[n]
+            rows = glyphs.get(ch)
+            if rows is None:
+                if not unknown_as_question:
+                    continue
+                ch = "?"
+                rows = glyphs["?"]
+            gx = x + n * A * s
+            if windowed and (gx > x1 or gx + W * s <= x0):
+                continue
+            if whole and gx >= 0 and gx + W * s <= self.width and (not windowed or (gx >= x0 and gx + W * s - 1 <= x1)):
+                blit((ch, s, v), rows, W, H, s, gx, y, v)
+                continue
+            for r in range(H):
                 bits = rows[r]
-                for col in range(f.WIDTH):
-                    if bits & (1 << (f.WIDTH - 1 - col)):
-                        self.set_pixel(x + n * f.ADVANCE + col, y + r, c)
+                for k in range(W):
+                    if not bits & (1 << (W - 1 - k)):
+                        continue
+                    if s == 1:
+                        if not windowed or x0 <= gx + k <= x1:
+                            self.set_pixel(gx + k, y + r, c)
+                        continue
+                    for dy in range(s):
+                        for dx in range(s):
+                            px = gx + k * s + dx
+                            if not windowed or x0 <= px <= x1:
+                                self.set_pixel(px, y + r * s + dy, c)
 
     def draw_text_right(self, text, right_x, y, c):
         self.draw_text(text, right_x - self.text_width(text) + 1, y, c)

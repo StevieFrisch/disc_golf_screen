@@ -130,7 +130,7 @@ def main():
             print("FAIL  transit %s at %s" % (case["name"], first_diff(case["pixels"], hexof(fb))))
     weather_failures = 0
     for case in js["weather"]:
-        fb = pixels.Framebuffer(128, 64)
+        fb = fresh()
         screens.draw_weather(fb, case["w"], case["layout"], case["clock"], case["t"])
         if hexof(fb) != case["pixels"]:
             weather_failures += 1
@@ -145,7 +145,7 @@ def main():
     failures += weather_failures
     clock_failures = 0
     for case in js["clock"]:
-        fb = pixels.Framebuffer(128, 64)
+        fb = fresh()
         screens.draw_clock(fb, case["clock"], case["ms"], case["offset"])
         if hexof(fb) != case["pixels"]:
             clock_failures += 1

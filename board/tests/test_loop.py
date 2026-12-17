@@ -523,12 +523,20 @@ def times_of_requests(b, s, start, end):
     return out
 
 
+def spaced(got, every, first=0):
+    """Check-ins as asked: the first at `first`, then each `every` ms after the one before, or up to
+    TICK_WAIT_MS later while a playing song's second ticks over (board_app.wait_for_tick)."""
+    slack = board_app.TICK_WAIT_MS
+    return (bool(got) and first <= got[0] <= first + slack
+            and all(every <= b - a <= every + slack for a, b in zip(got, got[1:])))
+
+
 @test
 def spotify_checks_in_every_5_seconds_when_asked():
     b, s = make()
     s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds=5))
     got = times_of_requests(b, s, 0, 20100)
-    assert got == [0, 5000, 10000, 15000, 20000], got
+    assert len(got) == 4 and spaced(got, 5000), got
     assert b.status(20000)["checkinEveryMs"] == 5000
 
 
@@ -536,19 +544,19 @@ def spotify_checks_in_every_5_seconds_when_asked():
 def never_faster_than_5_seconds():
     b, s = make()
     s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds=1))
-    got = times_of_requests(b, s, 0, 10100)
-    assert got == [0, 5000, 10000], got
+    got = times_of_requests(b, s, 0, 10400)
+    assert len(got) == 3 and spaced(got, 5000), got
     s.answer = (200, spotify_reply(dict(SONG, progressMs=0), checkinSeconds="2"))
-    got = times_of_requests(b, s, 10100, 130100)
-    assert got == [15000, 75000], got  # the one already planned, then junk means once a minute
+    got2 = times_of_requests(b, s, 10400, 130100)
+    assert len(got2) == 2 and spaced(got2, 60000, got[-1] + 5000), got2  # the one already planned, then junk means once a minute
 
 
 @test
 def without_the_servers_ask_once_a_minute():
     b, s = make()
     s.answer = (200, spotify_reply(dict(SONG, progressMs=0)))
-    got = times_of_requests(b, s, 0, 120100)
-    assert got == [0, 60000, 120000], got
+    got = times_of_requests(b, s, 0, 121500)
+    assert len(got) == 3 and spaced(got, 60000), got
 
 
 @test
@@ -571,7 +579,7 @@ def failed_fast_check_in_waits_the_normal_minute():
     times_of_requests(b, s, 0, 100)
     s.down = True
     got = times_of_requests(b, s, 100, 70100)
-    assert got == [5000, 65000], got  # no hammering (and no quick restart) while the network is down
+    assert len(got) == 2 and spaced(got, 60000, 5000), got  # no hammering (and no quick restart) while the network is down
     assert b.screen(70000)[0] == "spotify"  # keeps the last song
 
 
@@ -688,11 +696,11 @@ def spotify_nothing_playing_shows_the_idle_screen():
 def spotify_reported_for_the_mirror_and_off_when_dark():
     b, s = make()
     s.answer = (200, spotify_reply())
-    run(b, 0, 60100)
+    run(b, 0, 61500)  # the second check-in may wait for the song's second to tick over (TICK_WAIT_MS)
     assert "&page=spotify&age=" in s.requests[1][0], s.requests[1][0]
     s.answer = (200, spotify_reply(on=False))
-    run(b, 60100, 120200)
-    assert b.screen(120200) == ("off",)
+    run(b, 61500, 123000)
+    assert b.screen(123000) == ("off",)
 
 
 @test
@@ -1013,6 +1021,128 @@ def color_test_redraws_only_when_the_family_or_pick_changes_then_pages_come_back
     s.answer = (200, reply([player(1, 1)]))
     run(b, 10200, 16000)
     assert b.screen(16000)[0] == "page", b.screen(16000)
+
+
+# ---------- the song's clock with slow check-ins (owner, 2026-12-17: the seconds stuttered) ----------
+
+def iso_at(ms_of_day):
+    ms_of_day %= 86400000
+    h, rest = divmod(ms_of_day, 3600000)
+    m, rest = divmod(rest, 60000)
+    s, ms = divmod(rest, 1000)
+    return "2026-12-16T%02d:%02d:%02d.%03dZ" % (h, m, s, ms)
+
+
+def play_with_slow_checkins(minutes=1.0, block_ms=800, song=None, events=None, board=None):
+    """The board playing a song while each check-in blocks its clock for block_ms (0.8 s on the S3),
+    and the server's Spotify readings are up to 4 s old and a few tenths of a second off, like the
+    real ones. events: {board ms: function(state)} to change the song (seek, pause, next song).
+    Returns (board, frames [(ms after drawing, shown second, true second)], check-ins [(start ms,
+    the board's song position then)])."""
+    T0 = 10 * 3600000  # the server's time of day at board time 0
+    # 437 ms into a second at board time 0: the song's ticks fall between the board's planned
+    # check-ins, as they do on the real board (with 0 they would line up by chance)
+    st = {"start": 60437, "since": 0, "playing": True, "item": dict(song or LONG)}  # position start at board time since
+    clock = [0]
+    starts = []
+    n = [0]
+
+    def true_pos(at):
+        return st["start"] + (at - st["since"] if st["playing"] else 0)
+
+    def checkin(rssi, report):
+        start = clock[0]
+        mine = holder[0].spotify if holder else None
+        starts.append((start, screens.spotify_position(mine[0], mine[1], start) if mine else None))
+        clock[0] += block_ms
+        k = n[0]
+        n[0] += 1
+        server = start + block_ms // 2
+        age = (k * 1300) % 4000             # the server's reading: 0 to 4 s old
+        jitter = ((k * 7) % 7 - 3) * 100    # Spotify's position: -0.3 s to +0.3 s off
+        read = server - age
+        item = dict(st["item"], progressMs=max(0, true_pos(read) + jitter), playing=st["playing"])
+        r = spotify_reply(item, checkinSeconds=5)
+        r["serverTime"] = iso_at(T0 + server)
+        r["spotify"]["readAt"] = iso_at(T0 + read)
+        return r
+
+    holder = []
+    b = board or board_app.Board(pixels.Framebuffer(128, 64), checkin)
+    holder.append(b)
+    frames = []
+    t = 0
+    while t < minutes * 60000:
+        for at in sorted(list((events or {}).keys())):
+            if at <= t:
+                events.pop(at)(st, t)
+        clock[0] = t
+        b.step(t, clock=lambda: clock[0])
+        if b._drawn and b._drawn[0] == "spotify":
+            frames.append((clock[0], b._drawn[2], true_pos(clock[0]) // 1000))
+        t = clock[0] + board_app.FRAME_MS
+    return b, frames, starts
+
+
+def seconds_shown(frames):
+    """[(second, ms it was on screen)] in order: from when it was drawn until the next one was (the
+    panels keep showing the last picture while a check-in blocks the board)."""
+    firsts = []
+    for at, sec, _ in frames:
+        if not firsts or firsts[-1][0] != sec:
+            firsts.append((sec, at))
+    return [(sec, nxt - at) for (sec, at), (_, nxt) in zip(firsts, firsts[1:])]
+
+
+@test
+def song_seconds_tick_steadily_through_slow_check_ins():
+    for block in (800, 1000):  # the median check-in on the S3, and about its slowest tenth
+        b, frames, starts = play_with_slow_checkins(minutes=1.0, block_ms=block)
+        steady_ticks(frames, starts)
+
+
+def steady_ticks(frames, starts):
+    shown = seconds_shown(frames)[3:]
+    secs = [s for s, _ in shown]
+    assert all(b2 - a == 1 for a, b2 in zip(secs, secs[1:])), "a second was skipped or shown twice: %s" % secs
+    lengths = [ms for _, ms in shown]
+    assert max(lengths) <= 1300 and min(lengths) >= 700, lengths
+    assert all(abs(sec - true) <= 1 for _, sec, true in frames[30:]), "the shown time drifted from the song"
+    assert len(starts) >= 10, starts
+
+
+@test
+def spotify_check_ins_start_just_after_a_tick():
+    """While a song plays, each check-in starts while the shown second is young (within
+    TICK_WINDOW_MS of its tick, give or take a frame), so its freeze falls between two ticks."""
+    b, frames, starts = play_with_slow_checkins(minutes=1.0)
+    late = [(s, pos % 1000) for s, pos in starts[1:] if pos is not None and pos % 1000 > board_app.TICK_WINDOW_MS + board_app.FRAME_MS]
+    assert not late, late
+
+
+@test
+def a_seek_a_pause_and_a_new_song_move_the_song_clock():
+    def seek(st, t):
+        st["start"] = 150000  # jumped ahead by about a minute and a half
+        st["since"] = t
+
+    def pause(st, t):
+        st["start"] = st["start"] + (t - st["since"])
+        st["since"] = t
+        st["playing"] = False
+
+    def next_song(st, t):
+        st["item"] = dict(SONG, title="Another Song")
+        st["start"] = 0
+        st["since"] = t
+        st["playing"] = True
+    b, frames, _ = play_with_slow_checkins(minutes=0.75, events={10000: seek, 25000: pause, 35000: next_song})
+    near = lambda at: [f for f in frames if at <= f[0] <= at + 8000][-1]
+    assert abs(near(10000)[1] - near(10000)[2]) <= 1, near(10000)  # followed the seek
+    paused = [f[1] for f in frames if 32000 <= f[0] <= 35000]
+    assert len(set(paused)) == 1, paused  # stands still while paused
+    after = [f for f in frames if f[0] >= 43000]
+    assert after and after[-1][1] <= 10 and b.spotify[0]["title"] == "Another Song", after[-1:]
 
 
 def main():

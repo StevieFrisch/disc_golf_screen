@@ -433,17 +433,9 @@ def scaled_width(fb, text, s):
 
 
 def draw_scaled(fb, text, x, y, c, s):
-    """Text s times bigger: each font pixel becomes an s x s block. Unknown characters are blank."""
-    f = fb.font
-    t = str(text).upper()
-    for i in range(len(t)):
-        g = f.GLYPHS.get(t[i])
-        if g is None:
-            continue
-        for r in range(f.HEIGHT):
-            for k in range(f.WIDTH):
-                if g[r] & (1 << (f.WIDTH - 1 - k)):
-                    fb.fill_rect(x + (i * f.ADVANCE + k) * s, y + r * s, s, s, c)
+    """Text s times bigger: each font pixel becomes an s x s block. Unknown characters are blank.
+    (Drawn by pixels.Framebuffer.draw_glyphs, which copies whole letters at once on the board.)"""
+    fb.draw_glyphs(text, x, y, c, s, False)
 
 
 def draw_highlight_page(fb, page, page_index, page_count):
@@ -911,25 +903,9 @@ def spotify_scroll(text_w, area_w, pos_ms):
 
 
 def draw_clipped(fb, text, x, y, c, s, x0, x1):
-    """Text at scale s drawn only between x0 and x1 (inclusive); unknown characters as '?'."""
-    f = fb.font
-    t = str(text).upper()
-    unknown = f.GLYPHS["?"]
-    for i in range(len(t)):
-        gx = x + i * f.ADVANCE * s
-        if gx > x1 or gx + f.WIDTH * s <= x0:
-            continue
-        g = f.GLYPHS.get(t[i], unknown)
-        for r in range(f.HEIGHT):
-            bits = g[r]
-            for k in range(f.WIDTH):
-                if not bits & (1 << (f.WIDTH - 1 - k)):
-                    continue
-                for dy in range(s):
-                    for dx in range(s):
-                        px = gx + k * s + dx
-                        if x0 <= px <= x1:
-                            fb.set_pixel(px, y + r * s + dy, c)
+    """Text at scale s drawn only between x0 and x1 (inclusive); unknown characters as '?'.
+    (Drawn by pixels.Framebuffer.draw_glyphs: whole letters inside the window in one go.)"""
+    fb.draw_glyphs(text, x, y, c, s, True, x0, x1)
 
 
 def spotify_two_lines(fb, title, max_w):

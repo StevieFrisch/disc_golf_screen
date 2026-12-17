@@ -34,6 +34,21 @@
   var FIRMWARE = "web-v21";
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
+  var SONG_CLOCK_SLACK_MS = 1500; /* a new reading moves the song's clock only when further off (a seek) */
+
+  /* The song keeps its own clock between check-ins, like board_app.py keep_song_clock (owner,
+     2026-12-17: following each reading made the seconds stutter). A new song, a pause or start, or a
+     reading more than SONG_CLOCK_SLACK_MS away moves it; else the new reading rides on the old clock. */
+  function keepSongClock(old, next, now) {
+    if (!old) return next;
+    var a = old.item, b = next.item;
+    var same = ["kind", "title", "album", "durationMs", "playing"].every(function (k) { return a[k] === b[k]; }) &&
+      JSON.stringify(a.artists || []) === JSON.stringify(b.artists || []);
+    if (!same || !b.playing) return next;
+    var was = Screens.spotifyPosition(a, old.base, now);
+    if (Math.abs(Screens.spotifyPosition(b, next.base, now) - was) > SONG_CLOCK_SLACK_MS) return next;
+    return { item: b, base: now - (was - (b.progressMs || 0)) };
+  }
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
   var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
     album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
@@ -238,7 +253,7 @@
       state.display = reply ? reply.display : null;
       state.timeBase = reply && reply.serverTime ? [Date.parse(reply.serverTime), Date.now()] : null;
       var sp = reply && reply.spotify;
-      if (sp && sp.item) state.spotify = { item: sp.item, base: Date.now() - Math.max(0, Date.parse(reply.serverTime) - Date.parse(sp.readAt)) };
+      if (sp && sp.item) state.spotify = keepSongClock(state.spotify, { item: sp.item, base: Date.now() - Math.max(0, Date.parse(reply.serverTime) - Date.parse(sp.readAt)) }, Date.now());
       if (state.spotify && state.spotify.item.art && (!state.art || state.art.id !== state.spotify.item.art) && mode === "server") {
         var wantArt = state.spotify.item.art;
         if (!state.artFailed || state.artFailed[0] !== wantArt || Date.now() - state.artFailed[1] >= 60000) {

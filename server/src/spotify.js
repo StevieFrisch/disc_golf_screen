@@ -310,9 +310,27 @@ export async function art(env, id) {
   return { id: stored.id, size: stored.size, palette: stored.palette, pixels: stored.pixels };
 }
 
+/*
+ * Featured artists in a title (owner, 2026-12-17: "Rein Me In (with Olivia Dean)", and she is listed
+ * as an artist): the board leaves out a "(feat. ...)", "(ft. ...)" or "(featuring ...)" credit in
+ * round or square brackets, and a "(with ...)" one when a name in it is one of the song's artists
+ * (so "Stay (With Me)" stays), so more titles fit. The phone keeps the full title.
+ */
+export function withoutFeatured(title, artists) {
+  const plain = (s) => forFont(s).toLowerCase();
+  const names = (artists || []).map(plain).filter(Boolean);
+  const out = String(title || "").replace(/\s*[([]\s*(feat\.?|ft\.?|featuring|with)\s+([^)\]]*)[)\]]/gi, (all, word, who) => {
+    if (word.toLowerCase() !== "with") return "";
+    const w = plain(who);
+    return names.some((n) => w.includes(n)) ? "" : all;
+  }).replace(/\s+/g, " ").trim();
+  return out || String(title || "");
+}
+
 function itemForBoard(item, cover) {
   const { url, cover: coverUrl, coverId: id, ...rest } = item;  // the board cannot open links
-  const out = { ...rest, title: forFont(item.title), artists: item.artists.map(forFont), album: item.album == null ? null : forFont(item.album) };
+  const out = { ...rest, title: forFont(withoutFeatured(item.title, item.artists)), artists: item.artists.map(forFont),
+    album: item.album == null ? null : forFont(item.album) };
   if (cover && id && cover.id === id && !cover.failed) out.art = id;
   return out;
 }

@@ -30,6 +30,12 @@ FIRMWARE = "py-v21"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
+# The song's clock (owner, 2026-12-17: the seconds stuttered): a new reading moves it only when it is
+# further off than this (a seek), and a Spotify check-in, which blocks the S3 for about 0.8 s, waits
+# up to TICK_WAIT_MS for the shown second to tick over first, so the freeze falls between two ticks.
+SONG_CLOCK_SLACK_MS = 1500
+TICK_WAIT_MS = 1200
+TICK_WINDOW_MS = 350       # check in while the shown second is at most this old
 LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
@@ -157,12 +163,15 @@ class Board:
                     self.restart_hook()
                 self.boot()
             return False
-        self.last_checkin_ms = (clock() - now) if clock else None
+        got = clock() if clock else now
+        self.last_checkin_ms = (got - now) if clock else None
         self.check_ins += 1
         self.failures_in_row = 0
         self.last_error = None
         self.last_ok_at = now
-        self.apply(reply, now)
+        # The server wrote the reply about halfway through the request (it blocks the S3 for most of a
+        # second), so its times are taken as that moment on our clock.
+        self.apply(reply, now + (got - now) // 2)
         self.update_art(now)
         return True
 
@@ -214,6 +223,7 @@ class Board:
         self.data_version += 1
         t = life.ms_of_day(reply.get("serverTime") or "")
         self.time_base = None if t is None else (t, now)
+        old_song = self.spotify
         self.spotify = None
         sp = reply.get("spotify")
         if sp and sp.get("item"):
@@ -222,7 +232,7 @@ class Board:
             age = 0 if (t is None or read is None) else (t - read) % 86400000
             if age > 86400000 - 60000:  # read a moment after the reply's time (not a day ago)
                 age = 0
-            self.spotify = (sp["item"], now - age)
+            self.spotify = self.keep_song_clock(old_song, (sp["item"], now - age), now)
         tr = reply.get("transit")
         # MBTA departures, one row per followed direction: their seconds count from the reply's time, which is now on our clock.
         self.transit = (tr, now) if isinstance(tr, dict) and isinstance(tr.get("rows"), list) else None
@@ -247,6 +257,38 @@ class Board:
                 if now < end < nxt:
                     nxt = end
         self.next_checkin_at = nxt
+
+    def keep_song_clock(self, old, new, now):
+        """The song keeps its own clock between check-ins (the board's clock is steady): Spotify's
+        readings come a few tenths of a second early or late, and following each one made the seconds
+        skip (owner, 2026-12-17). A new song, a pause or start, or a reading more than
+        SONG_CLOCK_SLACK_MS away (a seek) moves it; else the new reading only replaces the song's
+        details, on the old clock."""
+        if not old:
+            return new
+        a, b = old[0], new[0]
+        if any(a.get(k) != b.get(k) for k in ("kind", "title", "artists", "album", "durationMs", "playing")) or not b.get("playing"):
+            return new
+        was = screens.spotify_position(a, old[1], now)
+        if abs(screens.spotify_position(b, new[1], now) - was) > SONG_CLOCK_SLACK_MS:
+            return new
+        return (b, now - (was - (b.get("progressMs") or 0)))
+
+    def wait_for_tick(self, now):
+        """True while a due check-in should wait: a playing song's shown second has not just ticked
+        over (see TICK_WAIT_MS). Never past TICK_WAIT_MS, nor at the end of a song."""
+        if self.next_checkin_at is None or now - self.next_checkin_at > TICK_WAIT_MS or not self.spotify_shown():
+            return False
+        sp, base = self.spotify
+        if not sp.get("playing"):
+            return False
+        pos = screens.spotify_position(sp, base, now)
+        dur = sp.get("durationMs") or 0
+        if dur and pos >= dur:
+            return False
+        drawn = self._drawn
+        ticked = drawn is not None and drawn[0] == "spotify" and drawn[2] == pos // 1000 and pos % 1000 <= TICK_WINDOW_MS
+        return not ticked
 
     def clock_shown(self):
         """The Clock state (it needs the server's time to draw)."""
@@ -291,8 +333,10 @@ class Board:
         if self.started_at is None:
             self.started_at = now
             self.page_started = now
-        if self.next_checkin_at is None or now >= self.next_checkin_at:
+        if (self.next_checkin_at is None or now >= self.next_checkin_at) and not self.wait_for_tick(now):
             self.do_checkin(now, clock)
+            if clock:
+                now = clock()  # the check-in took a while: draw what is true now
         if self.update is not None and now >= self.update_until:
             self.update = None
         self.frame += 1

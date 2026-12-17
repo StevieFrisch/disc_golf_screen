@@ -273,6 +273,26 @@ await check("the board gets plain letters (its font), the full text stays for th
   eq(JSON.parse(env.DB.rows.get("spotify_now")).item.title, "Café", "saved as Spotify sent it");
 });
 
+await check("the board's title leaves out featured artists' credits; the phone keeps them", async () => {
+  const w = spotify.withoutFeatured;
+  eq(w("Rein Me In (with Olivia Dean)", ["Sam Fender", "Olivia Dean"]), "Rein Me In");
+  eq(w("Song (feat. Someone Else)", ["Main"]), "Song", "feat. always goes");
+  eq(w("Song [ft. A & B]", ["Main"]), "Song");
+  eq(w("Song (Featuring Ann)", ["Main"]), "Song");
+  eq(w("Under Pressure (with David Bowie) - Remastered", ["Queen", "David Bowie"]), "Under Pressure - Remastered");
+  eq(w("Stay (With Me)", ["Sam Smith"]), "Stay (With Me)", "with someone who is not an artist stays");
+  eq(w("Dance (with Beyoncé)", ["Beyonce"]), "Dance", "accents do not matter");
+  eq(w("(feat. Only A Credit)", ["X"]), "(feat. Only A Credit)", "never an empty title");
+  eq(w("Plain Title", ["X"]), "Plain Title");
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = { ...SONG, item: { ...SONG.item, name: "Rein Me In (with Olivia Dean)", artists: [{ name: "Sam Fender" }, { name: "Olivia Dean" }] } };
+  await spotify.poll(env, T0 + 60000);
+  eq((await spotify.forBoard(env, T0 + 61000)).item.title, "Rein Me In");
+  eq(JSON.parse(env.DB.rows.get("spotify_now")).item.title, "Rein Me In (with Olivia Dean)", "kept in full for the phone");
+});
+
 await check("the phone gets the song in full with its link, only while fresh and signed in", async () => {
   const env = env0();
   const fake = (globalThis.fetch = fakeSpotify());
