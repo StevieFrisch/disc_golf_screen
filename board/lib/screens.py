@@ -732,15 +732,9 @@ def draw_idle(fb, snapshot, frame):
         fb.draw_text_center("CHECK BACK SOON", 40 + oy, COLOR["dim"])
 
 
-HELLO = "HELLO WORLD :)"
-
-
 def draw_loading(fb):
-    """Start-up screen until the first check-in (owner, 2026-12-17; was LOADING SCORES): the
-    words at 2x in white, centered. Same pixels as drawLoading in js/screens.js."""
-    s = 2
-    draw_scaled(fb, HELLO, (fb.width - scaled_width(fb, HELLO, s)) // 2,
-                (fb.height - fb.font.HEIGHT * s) // 2, COLOR["text"], s)
+    """Start-up until the first check-in brings something to show (owner, 2026-12-17): nothing, a
+    dark board; then the sunrise (sunrise.py). HELLO WORLD and LOADING SCORES before it went."""
 
 
 # ---------- update screen (owner, 2026-12-17; pixel map in js/screens.js drawUpdate) ----------

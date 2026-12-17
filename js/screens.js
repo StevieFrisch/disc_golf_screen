@@ -605,17 +605,10 @@ var Screens = (function () {
   }
 
   /*
-   * Start-up screen, shown from power-on until the first check-in brings something to show (owner,
-   * 2026-12-17, option A of hello-world-options.png; it said LOADING SCORES before):
-   *   "HELLO WORLD :)" at 2x in white, centered (x 9-118, y 27-36 on 128 x 64). The font has no
-   *   lowercase, so it reads in capitals.
+   * Start-up (owner, 2026-12-17): the board is dark until its first check-in brings something to
+   * show, then plays the sunrise (js/sunrise.js). HELLO WORLD (and LOADING SCORES before it) went.
    */
-  var HELLO = "HELLO WORLD :)";
-  function drawLoading(fb) {
-    var s = 2;
-    drawScaled(fb, HELLO, Math.floor((fb.width - scaledWidth(fb, HELLO, s)) / 2),
-      Math.floor((fb.height - fb.font.height * s) / 2), COLOR.text, s);
-  }
+  function drawLoading(fb) { /* nothing: a dark board */ }
 
   /*
    * Update screen (owner, 2026-12-17, layout B of update-screen-options.png): shown for UPDATE_MS

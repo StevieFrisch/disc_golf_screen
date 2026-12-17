@@ -197,17 +197,23 @@ def animations():
     """The idle animations and the Game of Life, drawn in full and by changes only, on the stand-in."""
     import test_idles
     import test_life
+    import test_sunrise
     plain = pixels.Framebuffer
     pixels.Framebuffer = FastFramebuffer
-    test_idles.subprocess, test_life.subprocess = CutFrames(test_idles.subprocess), CutFrames(test_life.subprocess)
+    mods = (test_idles, test_life, test_sunrise)
+    for m in mods:
+        m.subprocess = CutFrames(m.subprocess)
     try:
         print("The idle animations on the board's canvas:")
         a = test_idles.main()
         print("The Game of Life on the board's canvas:")
         b = test_life.main()
+        print("The boot animation (sunrise) on the board's canvas:")
+        b = (b or 0) + (test_sunrise.main() or 0)
     finally:
         pixels.Framebuffer = plain
-        test_idles.subprocess, test_life.subprocess = test_idles.subprocess.real, test_life.subprocess.real
+        for m in mods:
+            m.subprocess = m.subprocess.real
     return (a or 0) + (b or 0)
 
 

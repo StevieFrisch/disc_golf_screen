@@ -13,7 +13,11 @@ Rules (same as board-sim.html):
   live mirror can follow the board.
 - A failed check-in keeps the last scores. After RESTART_AFTER_FAILURES failures in a row,
   restart: on the S3 a full reset; by default (laptop, tests) scores are dropped and the
-  loading screen shows until a check-in works, like board-sim.html.
+  board is dark until a check-in works, like board-sim.html.
+- Start-up (owner, 2026-12-17): dark until the first check-in brings something to show, then the
+  boot animation (sunrise.py, a new seed each start), black for sunrise.BLACK_MS, then the board
+  state. No check-ins while it plays. An update screen due at the start shows first; a dark board
+  (switched off, quiet hours off) skips it.
 - Pages change every pageSeconds; after a check-in the page on screen stays if it still exists.
 - Screens: event pages, idle (no live rounds, animated at 10 frames a second), the idle animations
   (Game of Life, and idles.py: night, rain, warp, fish, fire, snake, maze, ants), loading, dark.
@@ -25,6 +29,7 @@ in Python on the S3 is slow: event pages are drawn once, the idle animation ever
 import idles
 import life
 import screens
+import sunrise
 
 FIRMWARE = "py-v21"
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
@@ -44,13 +49,15 @@ RESTART_AFTER_FAILURES = 5
 
 
 class Board:
-    def __init__(self, fb, checkin, restart=None, checkin_ms=CHECKIN_MS, rssi=None, fetch_art=None):
+    def __init__(self, fb, checkin, restart=None, checkin_ms=CHECKIN_MS, rssi=None, fetch_art=None, intro=True):
         """
         fb: pixels.Framebuffer. checkin: callable(rssi, report) returning the server's reply or
         raising; report is {"page": key, "age": ms} for the page on screen, or None.
         restart: called after too many failed check-ins (code.py passes a full reset).
         rssi: optional callable returning the Wi-Fi signal, sent with each check-in.
+        intro: play the boot animation at start-up (the tests of the steady state leave it out).
         """
+        self.play_intro = intro
         self.fb = fb
         self.checkin = checkin
         # Downloads an album cover by id (checkin.Checkin.fetch_art); without it, no covers.
@@ -79,10 +86,14 @@ class Board:
 
     def show_update(self, info, now):
         """Show the update screen (installed, failed or download failed) for screens.UPDATE_MS from
-        now, over whatever else is on screen; check-ins and pages go on underneath (owner, 2026-12-17)."""
+        now, over whatever else is on screen; check-ins and pages go on underneath (owner, 2026-12-17).
+        The boot animation waits for it (and starts again after it, if it was playing)."""
         self.update = info
         self.update_until = now + screens.UPDATE_MS
         self.update_seq += 1
+        if self.intro is not None:
+            self.intro = None
+            self.intro_pending = True
 
     def boot(self):
         self.snapshot = None
@@ -111,6 +122,9 @@ class Board:
         self.anim_at = None     # when its last tick was due
         self._anim_drawn = None  # the animation last drawn (a new one is drawn in full)
         self.time_base = None   # (ms of day UTC from the server, our ms then), for the clock
+        self.intro = None       # the boot animation (sunrise.Sunrise) while it plays, then its black
+        self.intro_at = None    # board ms it started
+        self.intro_pending = self.play_intro  # plays once a check-in brings something to show
 
     # ---------- settings from the server ----------
 
@@ -333,12 +347,16 @@ class Board:
         if self.started_at is None:
             self.started_at = now
             self.page_started = now
-        if (self.next_checkin_at is None or now >= self.next_checkin_at) and not self.wait_for_tick(now):
+        if self.intro is not None and now >= self.intro_end():
+            self.intro = None  # the sunrise and its black are over: pages start fresh
+            self.page_started = now
+        if self.intro is None and (self.next_checkin_at is None or now >= self.next_checkin_at) and not self.wait_for_tick(now):
             self.do_checkin(now, clock)
             if clock:
                 now = clock()  # the check-in took a while: draw what is true now
         if self.update is not None and now >= self.update_until:
             self.update = None
+        self.step_intro(now)
         self.frame += 1
         self.step_life(now)
         self.step_anim(now)
@@ -351,14 +369,31 @@ class Board:
                 self.page_started += self.page_ms()
         return self.draw(clock, now)
 
+    def intro_end(self):
+        return self.intro_at + (sunrise.TICKS + 1) * sunrise.TICK_MS + sunrise.BLACK_MS
+
+    def step_intro(self, now):
+        """The boot animation: starts once a check-in brought something to show and no update screen
+        is up (step() ends it, after its last step and the black that follows)."""
+        if self.intro is not None:
+            return
+        if not self.intro_pending or not self.snapshot or self.update is not None:
+            return
+        self.intro_pending = False
+        if not self.is_on():
+            return  # a dark board stays dark
+        base = self.time_base[0] + (now - self.time_base[1]) if self.time_base else 0
+        self.intro = sunrise.Sunrise(sunrise.h32((base + now) & 0xFFFFFFFF))
+        self.intro_at = now
+
     def idle_screen(self):
         asked = self.display.get("idle") if self.display else None
         return asked if asked == "life" or asked in idles.NAMES else "basket"
 
     def idle_shown(self, now):
         """The idle screen is on screen (no pages, nothing else showing)."""
-        return (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
-                and not self.transit_shown(now) and not self.weather_shown())
+        return (self.is_on() and self.snapshot and self.intro is None and not self.pages and not self.clock_shown()
+                and not self.spotify_shown() and not self.transit_shown(now) and not self.weather_shown())
 
     def step_anim(self, now):
         """Another idle animation: one tick per idles.TICK_MS while it is on screen (a few at most per frame)."""
@@ -381,8 +416,9 @@ class Board:
 
     def step_life(self, now):
         """Game of Life: one tick per life.TICK_MS while it is on screen (a few at most per frame)."""
-        if not (self.is_on() and self.snapshot and not self.pages and not self.clock_shown() and not self.spotify_shown()
-                and not self.transit_shown(now) and not self.weather_shown() and self.idle_screen() == "life"):
+        if not (self.is_on() and self.snapshot and self.intro is None and not self.pages and not self.clock_shown()
+                and not self.spotify_shown() and not self.transit_shown(now) and not self.weather_shown()
+                and self.idle_screen() == "life"):
             self.life = None
             return
         if self.life is None:
@@ -412,6 +448,11 @@ class Board:
             return ("update", self.update_seq, screens.update_countdown_width(self.fb, left), self.fb.brightness)
         if not self.snapshot:
             return ("loading",)
+        if self.intro is not None:
+            t = (now if now is not None else self.intro_at) - self.intro_at
+            if t >= (sunrise.TICKS + 1) * sunrise.TICK_MS:
+                return ("intro_black",)
+            return ("intro", self.intro.seed, t // sunrise.TICK_MS, self.fb.brightness)
         if self.colortest_shown():
             ct = self.display["colorTest"]
             return ("colortest", ct.get("id"), ct.get("picked"), ct.get("n"), ct.get("count"),
@@ -485,6 +526,13 @@ class Board:
             before = self._drawn
             full = not (before and before[0] == "life" and before[4] == want[4])
             self.life.draw(fb, want[3], want[5], full)
+            self._drawn = want
+            if clock:
+                self.last_draw_ms = clock() - started
+            return True
+        if kind == "intro":
+            fb.clear()
+            self.intro.draw(fb, want[2])
             self._drawn = want
             if clock:
                 self.last_draw_ms = clock() - started
@@ -607,6 +655,7 @@ class Board:
             "frame": self.frame,
             "life": [self.life.seed, self.life.tick, self.life.gen] if self.life is not None else None,
             "anim": [self.anim_name, self.anim.seed, self.anim.tick] if self.anim is not None else None,
+            "intro": [self.intro.seed, self._drawn[2]] if self.intro is not None and self._drawn and self._drawn[0] == "intro" else None,
             "weather": self._weather[0] if self.weather_shown() and self._weather else None,
             "pageIndex": self.page_index if page else None,
             "pageCount": len(self.pages),

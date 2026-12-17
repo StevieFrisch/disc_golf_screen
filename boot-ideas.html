@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boot animation ideas</title>
+  <link rel="stylesheet" href="css/sim.css">
+  <style>
+    .boot-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 10px 0 0; max-width: 746px; }
+    .boot-controls .seed { color: var(--muted); font-size: 0.85rem; margin-left: auto; font-variant-numeric: tabular-nums; }
+    .then { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+  </style>
+</head>
+<body>
+  <main class="ideas">
+    <h1>Boot animation ideas</h1>
+    <p class="lead"><strong>Picked: 10. Sunrise</strong> (2026-12-17), now the board's start-up. Mockups for the screen that replaces HELLO WORLD: a short animation once the board has started and heard from the server, then the first real screen. Each one is built from a random number, so the board would play a different version every time it starts. They loop here with a new version each time; New version shows another, Play again repeats the one on screen. <a href="idle-ideas.html">Idle screen ideas</a> | <a href="index.html">Back to the simulator</a></p>
+    <p class="note">All of them run at the board's speed (10 steps a second) on the real 128 x 64 grid, font and colors. "Work for the board" is how much changes each step: Python on the board is slow, so the light ones would look the same on the panels and the heavy ones a little slower. The hand-off at the end copies the first screen in pieces, which is cheap on the board.</p>
+    <div class="then">
+      <label for="then">Then shows</label>
+      <select id="then">
+        <option value="spotify">Spotify Now Playing</option>
+        <option value="golf:events">PDGA Leaderboard</option>
+        <option value="clock:digits">Clock</option>
+        <option value="weather:now">Weather</option>
+        <option value="transit">MBTA Tracker</option>
+      </select>
+    </div>
+
+    <h2 class="round-title">Round 2: nature <span class="tag">new</span></h2>
+    <p class="note">Built from the trees of round 1 (Growth). Each one ends with the first screen coming in, like the others.</p>
+
+    <section class="concept" aria-labelledby="b8" data-boot="seasons">
+      <h2 id="b8">8. Seasons</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 8. Seasons"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The trees from Growth, dressed for the season: blossoms in spring, leaves in summer, autumn leaves that fall to the ground, snow that settles on the branches in winter. On the board the season would follow the calendar.</dd></div>
+        <div><dt>Random each time</dt><dd>the trees (how many, where, every branch), and here the season too</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: a few pixels a step, a little more while snow or leaves fall</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b9" data-boot="meadow">
+      <h2 id="b9">9. Meadow</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 9. Meadow"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Grass sprouts along the bottom and sways, flowers grow and bloom on curved stems, then a butterfly flutters across.</dd></div>
+        <div><dt>Random each time</dt><dd>every blade of grass, how many flowers, where, their colors and shapes, the butterfly's color and path</dd></div>
+        <div><dt>Work for the board</dt><dd>light: the grass tips sway, about 100 pixels a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b10" data-boot="sunrise">
+      <h2 id="b10">10. Sunrise</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 10. Sunrise"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Three hill ridges draw in under a starry sky, the stars fade as the sun comes up behind the far hills, and a few birds fly across. Small pines dot the near hill.</dd></div>
+        <div><dt>Random each time</dt><dd>the shape of every ridge, where the sun rises, the pines, the stars, the birds</dd></div>
+        <div><dt>Work for the board</dt><dd>very light</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b11" data-boot="pond">
+      <h2 id="b11">11. Rain on a pond</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 11. Rain on a pond"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Raindrops land on a pond and ripples spread out around two or three lily pads; when the rain stops a lotus opens on one of the pads.</dd></div>
+        <div><dt>Random each time</dt><dd>where and when each drop lands and how far its ripple spreads, the lily pads, the lotus color</dd></div>
+        <div><dt>Work for the board</dt><dd>light to medium: each ripple ring is redrawn as it grows</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b12" data-boot="flock">
+      <h2 id="b12">12. Murmuration</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 12. Murmuration"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>A flock of 90 starlings swirls across a dusky sky, stretching and folding, over a tree line with the sun going down.</dd></div>
+        <div><dt>Random each time</dt><dd>how the flock moves and changes shape, where the sun sets, the tree line</dd></div>
+        <div><dt>Work for the board</dt><dd>light: 90 birds, one pixel each</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b13" data-boot="flowers">
+      <h2 id="b13">13. Wildflowers</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 13. Wildflowers"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>One to three flowers grow: stems and leaves first, then the seeds spiral out from the middle the way a real sunflower's do (the golden angle), then the petals open around them.</dd></div>
+        <div><dt>Random each time</dt><dd>how many flowers, their kinds (sunflower, daisy, coneflower, aster, cornflower), sizes and how they are turned</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: a few seeds or petals a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b14" data-boot="fireflies">
+      <h2 id="b14">14. Fireflies</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea: 14. Fireflies"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Night: a moon, a line of pine trees, and fireflies that drift up and blink on and off.</dd></div>
+        <div><dt>Random each time</dt><dd>the trees, the moon's corner, where each firefly flies and how it blinks</dd></div>
+        <div><dt>Work for the board</dt><dd>very light</dd></div>
+      </dl>
+    </section>
+
+    <h2 class="round-title">Round 1</h2>
+
+    <section class="concept" aria-labelledby="b1" data-boot="assemble">
+      <h2 id="b1">1. Assemble</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 1: Assemble"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Colored dots scattered over the board fly together and land as LE_MATRIX in big letters, then the first screen comes in square by square.</dd></div>
+        <div><dt>Random each time</dt><dd>where the dots start (everywhere, from the edges, from the middle, from below), their colors, the order they arrive, the name's two colors</dd></div>
+        <div><dt>Work for the board</dt><dd>light: about 100 small squares a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b2" data-boot="circuit">
+      <h2 id="b2">2. Circuit</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 2: Circuit"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Circuit-board traces grow in from the edges to the pins of a chip in the middle; when they all arrive the chip outline appears and the name lights letter by letter. The first screen wipes in from the left.</dd></div>
+        <div><dt>Random each time</dt><dd>which pins are used (12 to 18), where each trace starts and bends, its speed and delay, the two colors</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: a few pixels per trace a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b3" data-boot="spiro">
+      <h2 id="b3">3. Spirograph</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 3: Spirograph"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Two pens draw a spirograph pattern on each panel, the color shifting along the line, then the first screen opens out from the middle in a circle.</dd></div>
+        <div><dt>Random each time</dt><dd>each pattern's gear sizes and pen distance (hundreds of possible shapes), the two colors</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: about 20 short lines a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b4" data-boot="tiles">
+      <h2 id="b4">4. Tile wave</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 4: Tile wave"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>128 squares pop on in a wave, shading from one color to another, then pop off in the same wave, each one turning into its piece of the first screen.</dd></div>
+        <div><dt>Random each time</dt><dd>the wave (diagonal from a corner, ripple from a point, spiral, columns, scattered), where it starts, the two colors</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: a handful of squares a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b5" data-boot="growth">
+      <h2 id="b5">5. Growth</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 5: Growth"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Two or three trees grow up from the bottom, branching as they go, and blossom at the tips. The first screen comes in square by square.</dd></div>
+        <div><dt>Random each time</dt><dd>how many trees and where, every branch's angle and length, how deep they branch, the blossom colors</dd></div>
+        <div><dt>Work for the board</dt><dd>very light: one or two pixels per growing tip a step</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b6" data-boot="poweron">
+      <h2 id="b6">6. Power on</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 6: Power on"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>Like an old TV warming up: a dot, a line across the middle, the line opens into colored static, and the first screen settles out of the static.</dd></div>
+        <div><dt>Random each time</dt><dd>the static's three colors and pattern, the order the screen comes through</dd></div>
+        <div><dt>Work for the board</dt><dd>the heaviest: the static redraws about 500 blocks a step (one fill each, so still fine on the board)</dd></div>
+      </dl>
+    </section>
+
+    <section class="concept" aria-labelledby="b7" data-boot="drop">
+      <h2 id="b7">7. Drop</h2>
+      <div class="bezel"><canvas role="img" aria-label="Boot idea 7: Drop"></canvas></div>
+      <div class="boot-controls"><button type="button" data-act="new">New version</button><button type="button" data-act="again">Play again</button><span class="seed" aria-live="polite"></span></div>
+      <dl class="facts">
+        <div><dt>Idea</dt><dd>The letters of LE_MATRIX drop in and bounce, a white shine sweeps across, then they fall away and the first screen rolls down from the top.</dd></div>
+        <div><dt>Random each time</dt><dd>the order the letters fall (left, right, from the middle, shuffled), when each one falls away, the two colors</dd></div>
+        <div><dt>Work for the board</dt><dd>light: nine letters a step</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="js/font.js"></script>
+  <script src="js/display.js"></script>
+  <script src="js/wxicons.js"></script>
+  <script src="js/screens.js"></script>
+  <script src="js/thumbs.js"></script>
+  <script src="js/boot-ideas.js"></script>
+</body>
+</html>

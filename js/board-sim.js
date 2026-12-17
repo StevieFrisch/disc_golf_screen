@@ -3,7 +3,7 @@
  *
  * This is the reference for the CircuitPython code in board/: the same loop, timings and
  * rules, so the page is a working board before the hardware arrives. Version 2 shows every
- * layout (Scores, Highlights, One list), the idle screen and the loading screen.
+ * layout (Scores, Highlights, One list), the idle screen and, at start-up, the sunrise.
  *
  * What it does, like the real board will:
  * - Checks in every 60 s: GET /api/board with the board token (saved in this browser by the
@@ -15,7 +15,9 @@
  *   live mirror can follow it.
  * - A failed check-in keeps the last scores on screen. After RESTART_AFTER_FAILURES failures
  *   in a row it restarts (like the controller's watchdog would): scores are dropped and
- *   the loading screen shows until a check-in works.
+ *   the board is dark until a check-in works.
+ * - Start-up: dark until a check-in brings something to show, then the sunrise (js/sunrise.js),
+ *   black for a quarter second, then the board state.
  * - Shows colors as the panels will: brightness scales colors, then each color channel is cut
  *   to the panel's color depth (BIT_DEPTH bits; red and blue have at most 5, green 6), so
  *   very dim pixels can go black, as on the real LEDs.
@@ -97,7 +99,8 @@
 
   function boot() {
     state = { snapshot: null, display: null, pages: [], pageIndex: 0, pageStarted: Date.now(), frame: 0,
-      life: null, lifeAt: 0, anim: null, weather: null, animName: null, animAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null };
+      life: null, lifeAt: 0, anim: null, weather: null, animName: null, animAt: 0, timeBase: null, spotify: null, art: null, artFailed: null, transit: null,
+      intro: null, introAt: 0, introPending: true };
     fb.brightness = 1;
   }
 
@@ -174,9 +177,26 @@
     return rows && rows.length ? "MBTA departures: " + rows.map(function (r) { return r.badge + " " + r.headsign + " " + r.label + (r.live ? " (live)" : " (scheduled)"); }).join(", ") : "MBTA arrivals";
   }
 
+  /* Start-up (owner, 2026-12-17; like the board): dark until a check-in brings something to show, then
+     the sunrise (js/sunrise.js, a new seed each start), black for Sunrise.BLACK_MS, then the board state.
+     No check-ins while it plays; an update screen shows first; a dark board skips it. */
+  function introEnd() { return state.introAt + (Sunrise.TICKS + 1) * Sunrise.TICK_MS + Sunrise.BLACK_MS; }
+  function stepIntro(now) {
+    if (state.intro) {
+      if (now >= introEnd()) { state.intro = null; state.pageStarted = now; }
+      return;
+    }
+    if (!state.introPending || !state.snapshot || updateShown(now)) return;
+    state.introPending = false;
+    if (state.display && !state.display.on) return;
+    var base = state.timeBase ? state.timeBase[0] + now - state.timeBase[1] : 0;
+    state.intro = Sunrise.make(Sunrise.h32((base + now) >>> 0));
+    state.introAt = now;
+  }
+
   /* Game of Life: one tick per Life.TICK_MS while it is on screen, a few at most per frame (like the board). */
   function stepLife(now) {
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || idleScreen() !== "life") {
+    if ((state.display && !state.display.on) || state.intro || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || idleScreen() !== "life") {
       state.life = null;
       return;
     }
@@ -192,7 +212,7 @@
   /* Another idle animation (js/idles.js): one tick per Idles.TICK_MS while it is on screen (like the board). */
   function stepAnim(now) {
     var name = idleScreen();
-    if ((state.display && !state.display.on) || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || Idles.NAMES.indexOf(name) === -1) {
+    if ((state.display && !state.display.on) || state.intro || !state.snapshot || state.pages.length || clockShown() || weatherShown() || spotifyShown() || transitShown(now) || Idles.NAMES.indexOf(name) === -1) {
       state.anim = null;
       return;
     }
@@ -352,6 +372,7 @@
       /* Pages keep a fixed schedule (no drift, so the phone's mirror stays in step); after a long stall, start fresh. */
       state.pageStarted = now - state.pageStarted >= 2 * pageMs() ? now : state.pageStarted + pageMs();
     }
+    stepIntro(now);
     stepLife(now);
     stepAnim(now);
     fb.clear();
@@ -359,6 +380,10 @@
     if (state.display && !state.display.on) { /* quiet hours, turned off: dark */ }
     else if (shownUpdate) Screens.drawUpdate(fb, shownUpdate.u, shownUpdate.left);
     else if (!state.snapshot) Screens.drawLoading(fb);
+    else if (state.intro) {
+      var it = now - state.introAt;
+      if (it < (Sunrise.TICKS + 1) * Sunrise.TICK_MS) Sunrise.draw(fb, state.intro, Math.floor(it / Sunrise.TICK_MS));
+    }
     else if (colorTestShown()) Screens.drawColorTest(fb, colorTestShown());
     else if (clockShown()) Screens.drawClock(fb, clockInfo(), clockNow(now), clockOffset());
     else if (weatherShown()) { var wn = weatherNow(now); Screens.drawWeather(fb, state.weather, wn.layout, wn.clock, wn.t); }
@@ -476,7 +501,7 @@
     if (st.pageKey && state.snapshot) {
       Screens.buildPages(state.snapshot, Screens.rowsPerPage(fb.height), st.layout).forEach(function (p) { if (p.key === st.pageKey) page = p; });
     }
-    var what = st.screen === "loading" ? "loading screen" : st.screen === "off" ? "nothing (board off)"
+    var what = st.screen === "loading" ? "dark until the first check-in" : st.screen === "intro" || st.screen === "intro_black" ? "the sunrise (start-up)" : st.screen === "off" ? "nothing (board off)"
       : st.screen === "idle" ? "idle screen (nobody followed is at a live event)"
       : st.screen === "spotify" ? spotifyText(py.status.reply && py.status.reply.spotify && py.status.reply.spotify.item)
       : st.screen === "transit" ? "MBTA arrivals (Transit state)"
@@ -499,7 +524,7 @@
     var fellBack = asked && LAYOUTS_SUPPORTED.indexOf(asked) === -1;
     fillKv("dbg-board", [
       ["Software", FIRMWARE + " (browser version of the S3 code)"],
-      ["Layouts it has", "Scores, Highlights, One list, Results, idle (disc and basket, Game of Life, night sky, digital rain, warp, aquarium, campfire, snake, maze, ants), loading"],
+      ["Layouts it has", "Scores, Highlights, One list, Results, idle (disc and basket, Game of Life, night sky, digital rain, warp, aquarium, campfire, snake, maze, ants), the sunrise at start-up"],
       ["Layout asked for", asked ? asked + (fellBack ? ": not in this version, showing Scores" : "") : "none yet", fellBack ? "warn" : ""],
       ["Demo mode", dbg.raw && dbg.raw.demo ? "on: made-up rounds" : "off", dbg.raw && dbg.raw.demo ? "warn" : ""],
       ["Running for", up < 120 ? up + " s" : Math.round(up / 60) + " min"],
@@ -522,7 +547,8 @@
     ]);
     renderDisplay();
     var page = state.pages[state.pageIndex];
-    var what = !state.snapshot ? "loading screen"
+    var what = !state.snapshot ? "dark until the first check-in"
+      : state.intro ? "the sunrise (start-up)"
       : state.display && !state.display.on ? "nothing (board off)"
       : spotifyShown() ? spotifyText(state.spotify.item)
       : transitShown(Date.now()) ? transitText(transitRows(Date.now()))
@@ -574,6 +600,8 @@
     ref.clear();
     var snap = state.snapshot;
     if (f.screen === "loading") Screens.drawLoading(ref);
+    else if (f.screen === "intro" && f.intro) Sunrise.draw(ref, Sunrise.make(f.intro[0]), f.intro[1]);
+    else if (f.screen === "intro_black") { /* black between the sunrise and the board state */ }
     else if (f.screen === "spotify" && f.spotify) {
       if (f.spotify[2] && (!py.art || py.art.id !== f.spotify[2])) { loadPyArt(); return; }  /* cover not here yet */
       Screens.drawSpotify(ref, f.spotify[0], f.spotify[1], f.spotify[2] ? py.art : null);
@@ -679,7 +707,7 @@
   } else {
     renderStatus();
     checkIn();
-    setInterval(function () { if (!checking && Date.now() >= dbg.nextAt) checkIn(); }, 100);
+    setInterval(function () { if (!checking && !state.intro && Date.now() >= dbg.nextAt) checkIn(); }, 100);
     setInterval(tick, FRAME_MS);
     setInterval(renderStatus, 1000);
   }

@@ -18,6 +18,7 @@ import idles  # noqa: E402
 import life  # noqa: E402
 import pixels  # noqa: E402
 import screens  # noqa: E402
+import sunrise  # noqa: E402
 
 LIVE = {"id": "e", "name": "Cedar Ridge Open", "status": "live", "round": 2, "totalRounds": 3, "color": [60, 200, 90]}
 
@@ -66,11 +67,13 @@ class FakeServer:
         return r
 
 
-def make(server=None, restart=None):
+def make(server=None, restart=None, intro=False):
+    """A board and its fake server. Without the boot animation unless asked: most rules are about
+    the running board (the start-up rules are near the end)."""
     server = server or FakeServer()
     fb = pixels.Framebuffer(128, 64)
     b = board_app.Board(fb, checkin.Checkin(server, "http://server.test/", "secret-token", board_app.FIRMWARE),
-                        restart=restart, rssi=lambda: -61)
+                        restart=restart, rssi=lambda: -61, intro=intro)
     return b, server
 
 
@@ -1143,6 +1146,117 @@ def a_seek_a_pause_and_a_new_song_move_the_song_clock():
     assert len(set(paused)) == 1, paused  # stands still while paused
     after = [f for f in frames if f[0] >= 43000]
     assert after and after[-1][1] <= 10 and b.spotify[0]["title"] == "Another Song", after[-1:]
+
+
+# ---------- start-up: dark, the sunrise, black, then the board state (owner, 2026-12-17) ----------
+
+INTRO_MS = (sunrise.TICKS + 1) * sunrise.TICK_MS   # the sunrise's steps
+INTRO_END = INTRO_MS + sunrise.BLACK_MS           # and the black after it
+
+
+@test
+def start_up_is_dark_then_the_sunrise_then_black_then_the_board_state():
+    s = FakeServer()
+    s.answer = (200, reply([player(1, 1), player(2, 2), player(3, 3), player(4, 4), player(5, 5)], brightness=0.5))
+    s.down = True
+    b, _ = make(s, intro=True)
+    run(b, 0, 1000)
+    assert b.screen(900) == ("loading",) and not any(b.fb.canvas.pixels), "dark until a check-in works"
+    s.down = False
+    run(b, 60000, 60100)
+    t0 = b.intro_at
+    assert t0 == 60000, t0
+    kinds = []
+    t = 60100
+    while t < t0 + INTRO_END + 60000:
+        b.step(t)
+        kind = b.screen(t)[0]
+        kinds.append((t - t0, kind))
+        if kind == "intro":
+            want = pixels.Framebuffer(128, 64)
+            want.brightness = 0.5
+            sunrise.Sunrise(b.intro.seed).draw(want, (t - t0) // sunrise.TICK_MS)
+            assert bytes(b.fb.canvas.pixels) == bytes(want.canvas.pixels), "sunrise step %d" % ((t - t0) // 100)
+        elif kind == "intro_black":
+            assert not any(b.fb.canvas.pixels), "black after the sunrise"
+        t += board_app.FRAME_MS
+    for at, kind in kinds:
+        want = "intro" if at < INTRO_MS else "intro_black" if at < INTRO_END else "page"
+        assert kind == want, "%d ms after the start: %s, want %s" % (at, kind, want)
+    first_page = min(at for at, kind in kinds if kind == "page")
+    assert INTRO_END <= first_page < INTRO_END + board_app.FRAME_MS, first_page
+    assert b.page_started is not None
+
+
+@test
+def pages_start_fresh_after_the_sunrise():
+    s = FakeServer()
+    s.answer = (200, reply([player(i, i) for i in range(1, 9)], pageSeconds=8))
+    b, _ = make(s, intro=True)
+    run(b, 0, INTRO_END + 7900)
+    assert b.page_index == 0, "the first page gets its full 8 s after the sunrise"
+    run(b, INTRO_END + 7900, INTRO_END + 8300)
+    assert b.page_index == 1
+
+
+@test
+def no_check_ins_while_the_sunrise_plays():
+    s = FakeServer()
+    s.answer = (200, reply([player(1, 1)], checkinSeconds=5))
+    b, _ = make(s, intro=True)
+    got = times_of_requests(b, s, 0, 20000)
+    assert got[0] == 0, got
+    assert all(not (0 < t < INTRO_END) for t in got), got
+    assert INTRO_END <= got[1] < INTRO_END + board_app.FRAME_MS, got
+    assert all(4900 <= b2 - a <= 5100 for a, b2 in zip(got[1:], got[2:])), got
+
+
+@test
+def an_update_screen_at_the_start_shows_first_then_the_sunrise():
+    b, s = make(intro=True)
+    b.show_update(INSTALLED, 0)  # like app.py's pending update after going back from a failed release
+    run(b, 0, 9900)
+    assert b.screen(9800)[0] == "update" and b.intro is None
+    run(b, 9900, 10100)
+    assert b.screen(10000)[0] == "intro", b.screen(10000)
+    run(b, 10100, 10000 + INTRO_END + 200)
+    assert b.screen(10000 + INTRO_END + 100)[0] == "page"
+
+
+@test
+def an_update_screen_during_the_sunrise_comes_first_and_the_sunrise_plays_after():
+    b, s = make(intro=True)
+    run(b, 0, 2000)
+    assert b.intro is not None
+    b.show_update(INSTALLED, 2000)
+    run(b, 2000, 11900)
+    assert b.screen(11800)[0] == "update" and b.intro is None
+    run(b, 11900, 12200)
+    assert b.screen(12100)[0] == "intro" and b.intro_at == 12000, (b.screen(12100), b.intro_at)
+
+
+@test
+def a_dark_board_skips_the_sunrise_and_it_never_plays_later():
+    s = FakeServer()
+    s.answer = (200, reply([player(1, 1)], on=False))
+    b, _ = make(s, intro=True)
+    run(b, 0, 1000)
+    assert b.screen(900) == ("off",) and b.intro is None
+    s.answer = (200, reply([player(1, 1)]))
+    run(b, 1000, 60200)
+    assert b.screen(60100)[0] == "page" and b.intro is None
+
+
+@test
+def the_sunrise_plays_once_and_each_start_gets_its_own():
+    seeds = set()
+    for start in (0, 1234, 98765, 5000000):
+        b, s = make(intro=True)
+        run(b, start, start + 200)
+        seeds.add(b.intro.seed)
+        drew = [b.screen(t)[0] for t in range(start + INTRO_END, start + 180000, 5000) if b.step(t) or True]
+        assert "intro" not in drew and b.intro is None, drew
+    assert len(seeds) == 4, seeds
 
 
 def main():
