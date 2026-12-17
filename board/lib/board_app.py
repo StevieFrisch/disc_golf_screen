@@ -492,9 +492,9 @@ class Board:
                 else:
                     self.one_mem = None
                 return ("transit1", screens.transit_one_state(self.transit[0], el, self.one_mem), self.clock_text(t), self.fb.brightness)
-            # The list has no clock since layout F (owner, 2026-12-17): only a row's change redraws it.
+            # Layout F (owner, 2026-12-17): the clock only with 4 rows or fewer, in the 5th row's place.
             return ("transit", tuple((r["badge"], r["color"], r["textColor"], r["headsign"], r["label"], r["live"], r["icon"], r["label2"], r["live2"], r["soon2"], r["bus"]) for r in rows),
-                    "", self.fb.brightness)
+                    self.clock_text(t) if len(rows) < screens.TRANSIT_ROWS else "", self.fb.brightness)
         self.one_mem = None
         if not self.pages and self.anim is not None:
             return ("anim", self.anim_name, self.anim.seed, self.anim.tick, self.clock_text(now if now is not None else self.anim_at), self.fb.brightness)
@@ -583,12 +583,16 @@ class Board:
             before = self._drawn
             rows = self._transit[0]
             if before and before[0] == "transit" and before[3] == want[3]:
-                # Same brightness: only the rows that changed.
+                # Same brightness: only the rows that changed; the last row's place also when the clock
+                # there changes (its minute, or rows coming and going past 4).
+                last = screens.TRANSIT_ROWS - 1
                 for i in range(screens.TRANSIT_ROWS):
                     old = before[1][i] if i < len(before[1]) else None
                     new = want[1][i] if i < len(want[1]) else None
-                    if old != new:
+                    if old != new or (i == last and before[2] != want[2]):
                         screens.draw_transit_row(fb, i, rows[i] if i < len(rows) else None)
+                        if i == last and len(rows) < screens.TRANSIT_ROWS:
+                            screens.draw_transit_clock(fb, want[2])
             else:
                 fb.clear()
                 screens.draw_transit(fb, self.transit[0], self._transit[1], want[2])

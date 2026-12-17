@@ -921,6 +921,8 @@ var Screens = (function () {
    *            departures, "3, 12 MIN" (the first's MIN dropped when both are minutes; "ARR, 6 MIN"),
    *            each part in its own color; the second at the right edge, the first 4 px left of it
    *            with the live icon (if the first is live) before it
+   *   clock    with 4 rows or fewer (owner, 2026-12-17): the clock in the 5th row's place, medium font,
+   *            gray, right edge x 126, y 53 (drawTransitClock, after the 5th row was cleared)
    * Time (the MBTA's display guidelines): "BRD" while a subway train boards, else "ARR" (subway) or
    * "NOW" (bus) at 30 s or less (amber), else whole minutes rounded half up ("4 MIN"; "1H 5M" from
    * an hour). A trip whose departure has passed is gone. Where it goes is cut to fit before the time.
@@ -1008,6 +1010,11 @@ var Screens = (function () {
     var left = right - mediumWidth(label) + 1;
     mediumText(fb, label, left, y, c);
     return left;
+  }
+
+  /* The clock in the 5th row's place (with 4 rows or fewer), on that row's cleared pixels. */
+  function drawTransitClock(fb, clock) {
+    if (clock) mediumText(fb, clock, fb.width - 2 - mediumWidth(clock) + 1, (TRANSIT_ROWS - 1) * TRANSIT_PITCH + 1, TRANSIT.band);
   }
 
   /* Row i (0 to 4): its 9 rows of pixels cleared, then drawn (row null: left empty). */
@@ -1390,6 +1397,7 @@ var Screens = (function () {
     if (transit && transit.one && transit.rows && transit.rows.length) { drawTransitOne(fb, transit, elapsedMs, clock, mem); return; }
     var rows = transitRows(transit, elapsedMs);
     for (var i = 0; i < TRANSIT_ROWS; i++) drawTransitRow(fb, i, rows[i] || null);
+    if (rows.length < TRANSIT_ROWS) drawTransitClock(fb, clock);
   }
 
   /* ---------- weather (board version 15, owner's feature 6) ----------
@@ -1802,6 +1810,7 @@ var Screens = (function () {
     clockAt: clockAt,
     CLOCK_STYLES: CLOCK_STYLES,
     drawTransitRow: drawTransitRow,
+    drawTransitClock: drawTransitClock,
     transitRows: transitRows,
     transitLabel: transitLabel,
     drawSpotify: drawSpotify,

@@ -1146,6 +1146,12 @@ def draw_transit_time(fb, label, right, y, c):
     return left
 
 
+def draw_transit_clock(fb, clock):
+    """The clock in the 5th row's place (with 4 rows or fewer, owner 2026-12-17), on that row's cleared pixels."""
+    if clock:
+        medium_text(fb, clock, fb.width - 2 - medium_width(clock) + 1, (TRANSIT_ROWS - 1) * TRANSIT_PITCH + 1, TRANSIT["band"])
+
+
 def draw_transit_row(fb, i, row):
     """Row i (0 to 4): its 9 rows of pixels cleared, then drawn (row None: left empty). Layout F
     (owner, 2026-12-17); pixel map in js/screens.js."""
@@ -1377,6 +1383,8 @@ def draw_transit(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
     rows = transit_rows(transit, elapsed_ms)
     for i in range(TRANSIT_ROWS):
         draw_transit_row(fb, i, rows[i] if i < len(rows) else None)
+    if len(rows) < TRANSIT_ROWS:
+        draw_transit_clock(fb, clock)
 
 
 # ---------- Clock (port of the clock part of js/screens.js; pixel map there) ----------

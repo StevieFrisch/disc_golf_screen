@@ -910,6 +910,38 @@ def transit_row_moves_to_its_next_departure_and_live_changes_redraw():
     assert [r["badge"] for r in b3._transit[0]] == ["R0", "R4", "R5", "R6", "R7"], b3._transit[0]
 
 
+
+@test
+def transit_clock_shows_with_4_rows_or_fewer_ticks_each_minute_and_gives_way_to_a_5th_row():
+    four = [arrival("RED", 300, 340, "Ashmont"), arrival("OR", 400, 440, "Oak Grove", color=(237, 139, 0)),
+            arrival("39", 500, 500, "Forest Hills", bus=True, color=(255, 199, 44)), arrival("RED", 600, 640, "Alewife")]
+    five = four + [arrival("GLE", 700, 720, "Heath Street", color=(0, 132, 61))]
+    b, s = make()
+    s.answer = (200, transit_reply(four, checkinSeconds=600))
+    b.checkin_ms = 600000
+
+    def drawn_right(t):
+        rows = b.transit[0]["rows"]
+        want = transit_screen(rows, t - b.transit[1], b.clock_text(t) if len(screens.transit_rows(b.transit[0], t - b.transit[1])) < 5 else "")
+        assert b.fb.canvas.pixels == want, "at %d ms" % t
+
+    run(b, 0, 100)
+    assert b.screen(0)[2] == "7:42 AM", b.screen(0)
+    drawn_right(0)
+    run(b, 100, 61000)  # the minute ticks over at 60 s: only the clock's row is redrawn
+    assert b.screen(60900)[2] == "7:43 AM", b.screen(60900)
+    drawn_right(60900)
+    s.answer = (200, transit_reply(five, checkinSeconds=600))
+    b.next_checkin_at = 61000
+    run(b, 61000, 61200)
+    assert b.screen(61100)[2] == "" and len(b._transit[0]) == 5, b.screen(61100)
+    drawn_right(61100)
+    s.answer = (200, transit_reply(four, checkinSeconds=600))
+    b.next_checkin_at = 70000
+    run(b, 70000, 70200)
+    assert b.screen(70100)[2] == b.clock_text(70100) != "", b.screen(70100)  # back with 4 rows (the fake server says 12:42 again)
+    drawn_right(70100)
+
 # ---------- update screen (owner, 2026-12-17) ----------
 
 INSTALLED = {"kind": "installed", "release": 11, "was": 10, "files": 11, "kb": 194, "start": "RELOAD", "startS": 6, "rssi": -44, "memKb": 1650}
