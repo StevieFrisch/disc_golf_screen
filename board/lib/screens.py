@@ -23,7 +23,6 @@ EVENT_ROWS = 4
 COLOR = {
     "text": (235, 235, 235),
     "dim": (120, 120, 120),
-    "header": (28, 28, 28),
     "dotOff": (45, 45, 45),
     "under": (70, 230, 90),
     "even": (235, 235, 235),
@@ -32,7 +31,6 @@ COLOR = {
     "amber": (255, 176, 0),
     "gray": (110, 110, 110),
     "disc": (255, 70, 170),
-    "stripe": (14, 14, 14),
 }
 
 RESULT = {
@@ -367,12 +365,11 @@ def draw_event_page(fb, page, page_index, page_count):
     """Pixel map: see drawEventPage in js/screens.js."""
     w = fb.width
     ev = page["event"]
-    fb.fill_rect(0, 0, w, HEADER_H, scale(ev["color"], 0.3))
     rnd = round_text(ev)
     fb.draw_text_right(rnd, w - 3, 2, COLOR["text"])
     div = " " + page["division"] if page["division"] else ""
     room = w - 3 - fb.text_width(rnd) - 6 - 2 - fb.text_width(div)
-    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 2, 2, COLOR["text"])
+    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 2, 2, ev["color"])
 
     y = 22
     if page["leader"]:
@@ -457,8 +454,7 @@ def draw_highlight_page(fb, page, page_index, page_count):
     left = 64
     right = left - 3
 
-    fb.fill_rect(0, 0, left, HEADER_H, scale(ev["color"], 0.3))
-    fb.draw_text(fb.fit(event_code(ev) + (" " + p["division"] if p.get("division") else "") + " " + round_text(ev), left - 4), 2, 2, COLOR["text"])
+    fb.draw_text(fb.fit(event_code(ev) + (" " + p["division"] if p.get("division") else "") + " " + round_text(ev), left - 4), 2, 2, ev["color"])
 
     ln = last_name(p)
     if scaled_width(fb, ln, 2) <= left - 4:
@@ -496,7 +492,6 @@ def draw_highlight_page(fb, page, page_index, page_count):
             fb.fill_rect(x0 + i * step, 57, step - 1, 2, result_color(st - par) if st is not None and par is not None else RESULT["unplayed"])
 
     fb.fill_rect(left, 0, 1, fb.height - 1, COLOR["dotOff"])
-    fb.fill_rect(left + 1, 0, w - left - 1, HEADER_H, COLOR["header"])
     fb.draw_text("PLAYERS", left + 3, 2, COLOR["dim"])
     fb.draw_text_right("LAST", w - 2, 2, COLOR["dim"])
     for r, row in enumerate(page["others"]):
@@ -525,16 +520,14 @@ def _js_str(v):
 # ---------- One list layout ----------
 
 def draw_header(fb, events):
-    """One event: its name and round on its color. Several: a legend of codes and rounds in their colors."""
+    """One event: its name in its color and the round. Several: a legend of codes and rounds in their colors."""
     w = fb.width
     if len(events) == 1:
         ev = events[0]
-        fb.fill_rect(0, 0, w, HEADER_H, scale(ev["color"], 0.3))
         rnd = round_text(ev)
         fb.draw_text_right(rnd, w - 3, 2, COLOR["text"])
-        fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), w - 3 - fb.text_width(rnd) - 6 - 2), 2, 2, COLOR["text"])
+        fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), w - 3 - fb.text_width(rnd) - 6 - 2), 2, 2, ev["color"])
         return
-    fb.fill_rect(0, 0, w, HEADER_H, COLOR["header"])
     x = 2
     for ev in events:
         label = event_code(ev) + " " + format_round(ev)
@@ -552,8 +545,6 @@ def draw_list_page(fb, page, page_index, page_count):
         p = row["player"]
         y = HEADER_H + i * ROW_H
         ty = y + 2
-        if i % 2 == 1:
-            fb.fill_rect(0, y, w, ROW_H, COLOR["stripe"])
         fb.draw_text(event_code(row["event"]), 1, ty, row["event"]["color"])
         fb.draw_text_right(format_place(p), 27, ty, COLOR["dim"])
         fb.draw_text(fb.fit(board_name(p), 94 - 31), 31, ty, COLOR["text"])
@@ -630,12 +621,11 @@ def draw_results_page(fb, page, page_index, page_count):
     gap = 13 if shown > 4 else 15
     edges = [105 - (shown - 1 - k) * gap for k in range(shown)]
 
-    fb.fill_rect(0, 0, w, HEADER_H, scale(ev["color"], 0.3))
     title = results_title(ev, page["rounds"])
     fb.draw_text_right(title, w - 3, 2, COLOR["text"])
     div = " " + page["division"] if page["division"] else ""
     room = w - 3 - fb.text_width(title) - 6 - 2 - fb.text_width(div)
-    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 2, 2, COLOR["text"])
+    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 2, 2, ev["color"])
 
     for c in range(shown):
         fb.draw_text_right("R" + str(first + c + 1), edges[c], 11, COLOR["gray"])
@@ -646,8 +636,6 @@ def draw_results_page(fb, page, page_index, page_count):
     rows = ([page["leader"]] if page["leader"] else []) + page["rows"]
     for i, p in enumerate(rows):
         y = 20 + i * ROW_H
-        if i % 2 == 1:
-            fb.fill_rect(0, y - 2, w, ROW_H, COLOR["stripe"])
         is_leader = bool(page["leader"]) and i == 0
         fb.draw_text_right(format_place(p), 15, y, COLOR["amber"] if is_leader else COLOR["dim"])
         name = board_name(p)
@@ -918,7 +906,8 @@ def draw_spotify_progress(fb, sp, position_ms, lay):
     """The bar and the two times; they move in whole seconds."""
     paused = not sp.get("playing")
     position_ms = (int(max(0, position_ms or 0)) // 1000) * 1000
-    fb.fill_rect(lay["barX"], lay["barY"], lay["barW"], 3, SPOTIFY["bar"])
+    fb.fill_rect(lay["barX"], lay["barY"], lay["barW"], 3, BLACK)
+    fb.fill_rect(lay["barX"], lay["barY"] + 1, lay["barW"], 1, SPOTIFY["bar"])
     fb.fill_rect(lay["barX"], lay["timeY"], lay["right"] - lay["barX"] + 1, 5, BLACK)
     dur = sp.get("durationMs") or 0
     pos = max(0, min(position_ms or 0, dur if dur else float("inf")))
@@ -945,7 +934,6 @@ def draw_art(fb, art, x0, y0):
 def draw_spotify_band(fb, sp):
     paused = not sp.get("playing")
     band = COLOR["amber"] if paused else SPOTIFY["green"]
-    fb.fill_rect(0, 0, fb.width, 7, scale(band, 0.25))
     fb.draw_text("PAUSED ON SPOTIFY" if paused else "NOW PLAYING ON SPOTIFY", 2, 1, band)
 
 
@@ -1028,8 +1016,19 @@ def transit_rows(transit, elapsed_ms):
     return rows
 
 
+def badge_color(c):
+    """A route's badge text color: its own color raised so its brightest part is at least 200 (see js/screens.js)."""
+    m = max(c[0], c[1], c[2])
+    if m >= 200:
+        return tuple(c)
+    if m <= 0:
+        return (200, 200, 200)
+    return (c[0] * 200 // m, c[1] * 200 // m, c[2] * 200 // m)
+
+
 def draw_transit_band(fb, clock):
-    fb.fill_rect(0, 0, fb.width, 7, scale(TRANSIT["band"], 0.25))
+    """The header row, cleared first: the board redraws it alone when the clock's minute changes."""
+    fb.fill_rect(0, 0, fb.width, 7, BLACK)
     fb.draw_text("NEXT ARRIVALS", 2, 1, TRANSIT["band"])
     if clock:
         fb.draw_text_right(clock, fb.width - 3, 1, TRANSIT["band"])
@@ -1043,8 +1042,7 @@ def draw_transit_row(fb, i, row):
     if not row:
         return
     b = row["badge"][:3]
-    fb.fill_rect(0, y, 15, 7, row["color"])
-    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, row["textColor"])
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, y + 1, badge_color(row["color"]))
     c = TRANSIT["soon"] if row["soon"] else TRANSIT["live"] if row.get("live") else TRANSIT["sched"]
     label2 = row.get("label2")
     if label2:
@@ -1071,8 +1069,8 @@ def draw_transit_row(fb, i, row):
 
 # One train (port of the one-train part of js/screens.js; pixel map there).
 ONE = {"body": (170, 172, 182), "roof": (120, 122, 130), "win": (24, 30, 44), "door": (140, 142, 150), "gap": (8, 8, 10),
-       "wheel": (50, 50, 55), "lamp": (255, 235, 170), "band": (16, 16, 20), "tile": (36, 36, 42), "edge": (45, 40, 35),
-       "floor": (58, 58, 62), "light": (235, 235, 235), "trainWin": (30, 30, 40), "tail": (255, 230, 180)}
+       "wheel": (50, 50, 55), "lamp": (255, 235, 170), "light": (235, 235, 235), "trainWin": (30, 30, 40),
+       "tail": (255, 230, 180)}
 
 
 def _num(v):
@@ -1187,8 +1185,7 @@ def _one_strip(fb, transit, elapsed_ms, st, clock):
     col = r.get("color") or (120, 120, 120)
     lst = one_next(transit, elapsed_ms)
     b = str(r.get("badge") or "?")[:3]
-    fb.fill_rect(0, 0, 15, 7, col)
-    fb.draw_text(b, (15 - fb.text_width(b)) // 2, 1, r.get("textColor") or (255, 255, 255))
+    fb.draw_text(b, (15 - fb.text_width(b)) // 2, 1, badge_color(col))
     fb.draw_text(fb.fit("TO " + (one.get("to") or ""), fb.width - 2 - 18), 18, 1, TRANSIT["sched"])
     codes = one.get("stations") or []
     n = len(codes)
@@ -1234,17 +1231,11 @@ def _one_platform(fb, transit, elapsed_ms, mem, clock):
     r = transit["rows"][0]
     col = r.get("color") or (120, 120, 120)
     lst = one_next(transit, elapsed_ms)
-    fb.fill_rect(0, 0, fb.width, 11, ONE["band"])
     fb.fill_rect(0, 11, fb.width, 1, col)
     name = fb.fit(one.get("stop") or "", 60)
     fb.draw_text(name, 3, 3, (255, 255, 255))
     nw = fb.text_width(name)
     fb.draw_text_right(fb.fit(one.get("to") or "", fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT["sched"])
-    row = 0
-    while 14 + row * 6 < 46:
-        for x in range(0 if row % 2 else 4, fb.width, 8):
-            fb.fill_rect(x, 14 + row * 6, 6, 1, ONE["tile"])
-        row += 1
     here = mem is not None and mem["leaveAt"] is None
     if here or lst:
         big = ("BOARDING" if mem["open"] else "ARRIVING") if here else one_big(lst[0][1])
@@ -1253,8 +1244,6 @@ def _one_platform(fb, transit, elapsed_ms, mem, clock):
         _one_car(fb, mem["x"] - 100, 27, col, mem["open"], False)
         _one_car(fb, mem["x"] - 50, 27, col, mem["open"], False)
         _one_car(fb, mem["x"], 27, col, mem["open"], True)
-    fb.fill_rect(0, 46, fb.width, 2, ONE["edge"])
-    fb.fill_rect(0, 50, fb.width, 14, ONE["floor"])
     for dx in range(0, fb.width, 4):
         fb.fill_rect(dx, 50, 2, 2, TRANSIT["soon"])
     if clock:
@@ -1425,9 +1414,10 @@ def _clock_words(fb, t):
             on.add(r * 15 + c + i)
     for r in range(len(WORDS)):
         for i in range(15):
-            fb.draw_text(WORDS[r][i], 5 + i * 8, 2 + r * 7, CK["warm"] if (r * 15 + i) in on else (34, 30, 26))
-    for k in range(4):
-        fb.fill_rect(52 + k * 7, 60, 3, 2, CK["amber"] if k < t[1] % 5 else (34, 30, 26))
+            if (r * 15 + i) in on:
+                fb.draw_text(WORDS[r][i], 5 + i * 8, 2 + r * 7, CK["warm"])
+    for k in range(t[1] % 5):
+        fb.fill_rect(52 + k * 7, 60, 3, 2, CK["amber"])
 
 
 def _clock_binary(fb, t):
@@ -1438,10 +1428,12 @@ def _clock_binary(fb, t):
         for b in range(4):
             y = 40 - b * 10
             on = digits[i] & (1 << b)
-            fb.fill_rect(x, y, 7, 7, cols[i] if on else (30, 30, 34))
-            if on:
-                for px, py in ((x, y), (x + 6, y), (x, y + 6), (x + 6, y + 6)):
-                    fb.set_pixel(px, py, (0, 0, 0))
+            if not on:
+                fb.set_pixel(x + 3, y + 3, (60, 60, 66))
+                continue
+            fb.fill_rect(x, y, 7, 7, cols[i])
+            for px, py in ((x, y), (x + 6, y), (x, y + 6), (x + 6, y + 6)):
+                fb.set_pixel(px, py, (0, 0, 0))
         fb.draw_text(str(digits[i]), x + 2, 52, scale(cols[i], 0.7))
 
 
@@ -1489,9 +1481,8 @@ def _clock_edge(fb, t, dt):
             pts.append((126 - (d - 188), 62))
         else:
             pts.append((1, 62 - (d - 314)))
-    for k in range(60):
-        c = (CK["white"] if k == t[1] - 1 else (0, 150, 255)) if k < t[1] else (22, 26, 34)
-        fb.fill_rect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, c)
+    for k in range(t[1]):
+        fb.fill_rect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, CK["white"] if k == t[1] - 1 else (0, 150, 255))
     fb.fill_rect(pts[t[2]][0] - 1, pts[t[2]][1] - 1, 2, 2, CK["amber"])
     txt = _hm12(t)
     w = scaled_width(fb, txt, 3)
@@ -1531,8 +1522,8 @@ WEATHER_CLOCK = ("now", "hours", "precip", "scene")   # the layouts that show th
 WET_MILS = 4   # 0.004 inch in 15 minutes counts as rain or snow
 WX = {
     "text": (230, 230, 235), "dim": (120, 122, 135), "faint": (40, 40, 50), "amber": (255, 170, 40), "rain": (70, 140, 255),
-    "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (80, 130, 200), "windNow": (120, 175, 255), "fill": (45, 28, 6),
-    "warm": (22, 16, 4), "grass": (20, 45, 20), "snowGround": (150, 160, 180), "bolt": (255, 190, 30), "fogBand": (55, 58, 66),
+    "snow": (200, 220, 255), "place": (150, 140, 110), "wind": (80, 130, 200), "windNow": (120, 175, 255),
+    "grass": (40, 100, 40), "snowGround": (150, 160, 180), "bolt": (255, 190, 30), "fogBand": (55, 58, 66),
 }
 _BLACK = (0, 0, 0)
 
@@ -1754,11 +1745,6 @@ def _wx_graph(fb, w):
         t = mn if t is None else t
         ys.append((top + bot) // 2 if mx == mn else bot - ((t - mn) * (bot - top)) // (mx - mn))
     for i in range(n - 1):
-        for x in range(xs[i], xs[i + 1]):
-            y = ys[i] + ((ys[i + 1] - ys[i]) * (x - xs[i])) // (xs[i + 1] - xs[i])
-            if bot - y > 0:
-                fb.fill_rect(x, y + 1, 1, bot - y, WX["fill"])
-    for i in range(n - 1):
         _wx_line(fb, xs[i], ys[i], xs[i + 1], ys[i + 1], WX["amber"])
     fb.draw_text(str(mx), 1, top - 2, WX["dim"])
     fb.draw_text(str(mn), 1, bot - 4, WX["dim"])
@@ -1874,7 +1860,7 @@ def _wx_scene(fb, w, clock, t):
     now = w["now"]
     k = now.get("k")
     snowy = k == "snow"
-    fb.fill_rect(0, 56, 128, 8, WX["snowGround"] if snowy else WX["grass"])
+    fb.fill_rect(0, 56, 128, 1, WX["snowGround"] if snowy else WX["grass"])
     if k in ("clear", "partly"):
         _wx_icon(fb, "clear", "L", 92, 3)
     if k in ("clearn", "partlyn"):
@@ -1918,7 +1904,7 @@ def _wx_scene(fb, w, clock, t):
     if place:
         fb.draw_text(place, 3, 35, WX["place"])
     if clock:
-        fb.draw_text_right(clock, 126, 58, (60, 65, 80) if snowy else (90, 120, 90))
+        fb.draw_text_right(clock, 126, 58, WX["dim"])
 
 
 def _wx_uv_day(fb, w):
@@ -2008,8 +1994,6 @@ def _wx_wind_week(fb, w):
         cx = 9 + i * 18
         wd = d.get("wd") or ""
         wk = wd in ("FRI", "SAT", "SUN")
-        if wk:
-            fb.fill_rect(cx - 8, 8, 16, 56, WX["warm"])
         _wx_mid(fb, wd, cx, 10, WX["amber"] if wk else WX["dim"])
         _wx_arrow(fb, cx, 22, 4, d.get("d"), WX["text"])
         _wx_mid2(fb, _wx_num(d.get("w")), cx, 30, WX["text"], 2)

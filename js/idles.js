@@ -2,10 +2,10 @@
  * Idle animations (owner's picks 2026-12-16 from idle-ideas.html, ideas 2 to 9), each with a clock
  * worked into the scene. The Game of Life stays in js/life.js.
  *
- *   night  twinkling stars, a moon, a skyline with windows
+ *   night  twinkling stars, a moon, a skyline (its outline only) with windows
  *   rain   amber streaks falling
  *   warp   stars streaming out of the middle
- *   fish   an aquarium: fish, bubbles, weed, sand
+ *   fish   an aquarium: fish, bubbles, weed, a row of sand grains
  *   fire   a campfire over two logs
  *   snake  a snake steering itself to food
  *   maze   a maze carving itself, then solved
@@ -118,7 +118,8 @@ var Idles = (function () {
   var kinds = {};
 
   /* ---------- night ---------- */
-  var BLD = [14, 14, 30], MOON = [255, 240, 190];
+  /* The skyline is drawn as its outline (owner, 2026-12-16: nothing lit behind the windows). */
+  var BLD = [36, 36, 70], MOON = [255, 240, 190];
   kinds.night = kind({
     start: function () {
       var seed = this.seed, x = 0, k = 0, b = [], me = this, m = new Map();
@@ -130,7 +131,16 @@ var Idles = (function () {
         k++;
       }
       this.b = b;
-      b.forEach(function (bd) { rect(m, bd.x, H - bd.h, bd.w, bd.h, BLD); });
+      var top = [], c, y;
+      for (c = 0; c < W; c++) top.push(H);
+      b.forEach(function (bd) { for (var cc = bd.x; cc < bd.x + bd.w && cc < W; cc++) top[cc] = H - bd.h; });
+      for (c = 0; c < W; c++) {
+        if (top[c] < H) px(m, c, top[c], BLD);
+        if (c + 1 < W && top[c] !== top[c + 1]) {
+          var at = top[c] < top[c + 1] ? c : c + 1;
+          for (y = Math.min(top[c], top[c + 1]); y < Math.max(top[c], top[c + 1]); y++) px(m, at, y, BLD);
+        }
+      }
       disc(m, 100, 13, 6, MOON);
       var cut = new Map();
       disc(cut, 103, 11, 6, MOON);
@@ -223,11 +233,7 @@ var Idles = (function () {
   var WEED = [12, 40, 77, 104, 118];
   kinds.fish = kind({
     start: function () {
-      for (var x = 0; x < W; x++) {
-        this.put(61 * W + x, [60, 50, 25]);
-        if ((x * 7) % 5 < 3) this.put(62 * W + x, [90, 75, 35]);
-        this.put(63 * W + x, [60, 50, 25]);
-      }
+      for (var x = 0; x < W; x++) if ((x * 7) % 5 < 3) this.put(62 * W + x, [90, 75, 35]);
       this.fish = [];
       for (var i = 0; i < 4; i++) {
         var hf = hash(this.seed, 6, i);

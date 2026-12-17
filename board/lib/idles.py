@@ -203,7 +203,7 @@ class Base:
 
 
 # ---------- night ----------
-BLD = (14, 14, 30)
+BLD = (36, 36, 70)   # the skyline is drawn as its outline (owner, 2026-12-16: nothing lit behind the windows)
 MOON = (255, 240, 190)
 
 
@@ -220,8 +220,17 @@ class Night(Base):
             k += 1
         self.b = b
         m = {}
+        top = [H] * W
         for bd in b:
-            rect(m, bd[0], H - bd[2], bd[1], bd[2], BLD)
+            for c in range(bd[0], min(W, bd[0] + bd[1])):
+                top[c] = H - bd[2]
+        for c in range(W):
+            if top[c] < H:
+                px(m, c, top[c], BLD)
+            if c + 1 < W and top[c] != top[c + 1]:
+                at = c if top[c] < top[c + 1] else c + 1
+                for y in range(min(top[c], top[c + 1]), max(top[c], top[c + 1])):
+                    px(m, at, y, BLD)
         disc(m, 100, 13, 6, MOON)
         cut = {}
         disc(cut, 103, 11, 6, MOON)
@@ -333,10 +342,8 @@ WEED = (12, 40, 77, 104, 118)
 class Fish(Base):
     def start(self):
         for x in range(W):
-            self.put(61 * W + x, (60, 50, 25))
             if (x * 7) % 5 < 3:
                 self.put(62 * W + x, (90, 75, 35))
-            self.put(63 * W + x, (60, 50, 25))
         self.fish = []
         for i in range(4):
             hf = hsh(self.seed, 6, i)

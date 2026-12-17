@@ -24,8 +24,6 @@ var Screens = (function () {
   var COLOR = {
     text: [235, 235, 235],
     dim: [120, 120, 120],
-    header: [28, 28, 28],
-    stripe: [14, 14, 14],
     dotOff: [45, 45, 45],
     under: [70, 230, 90],
     even: [235, 235, 235],
@@ -210,14 +208,12 @@ var Screens = (function () {
     var W = fb.width;
     if (events.length === 1) {
       var ev = events[0];
-      fb.fillRect(0, 0, W, HEADER_H, scale(ev.color, 0.3));
       var round = formatRound(ev) + (!ev.roundLabel && ev.round && ev.totalRounds ? "/" + ev.totalRounds : "");
       fb.drawTextRight(round, W - 3, 2, COLOR.text);
-      fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), W - 3 - fb.textWidth(round) - 6 - 2), 2, 2, COLOR.text);
+      fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), W - 3 - fb.textWidth(round) - 6 - 2), 2, 2, ev.color);
       return;
     }
     /* Legend: "CRO R2  LSC R1  GPI R3", each in its event color. */
-    fb.fillRect(0, 0, W, HEADER_H, COLOR.header);
     var x = 2;
     events.forEach(function (ev) {
       var label = eventCode(ev) + " " + formatRound(ev);
@@ -229,7 +225,8 @@ var Screens = (function () {
 
   /*
    * Event page pixel map (128 x 64):
-   *   y 0-8    header band in the event color: short name + division (left), round (right)
+   *   y 2-6    header: short name + division in the event color (left), round white (right); nothing
+   *            lit behind it (the owner, 2026-12-16, after seeing the panels: text on a lit band is unreadable)
    *   y 12     leader row (place amber; name amber, or white when the leader is a favorite)
    *   y 19     thin separator
    *   y 22, 31, 40, 49   favorites
@@ -247,12 +244,11 @@ var Screens = (function () {
 
   function drawEventPage(fb, page, pageIndex, pageCount) {
     var W = fb.width, ev = page.event;
-    fb.fillRect(0, 0, W, HEADER_H, scale(ev.color, 0.3));
     var round = formatRound(ev) + (!ev.roundLabel && ev.round && ev.totalRounds ? "/" + ev.totalRounds : "");
     fb.drawTextRight(round, W - 3, 2, COLOR.text);
     var div = page.division ? " " + page.division : "";
     var room = W - 3 - fb.textWidth(round) - 6 - 2 - fb.textWidth(div);
-    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 2, 2, COLOR.text);
+    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 2, 2, ev.color);
 
     var y = 22;
     if (page.leader) {
@@ -335,7 +331,7 @@ var Screens = (function () {
 
   /*
    * Highlights pixel map (128 x 64, split at the seam between the two panels):
-   *   left panel  x 0-63:  y 0-8 header band in the event color (code, division, round)
+   *   left panel  x 0-63:  y 2-6 header in the event color (code, division, round), on black
    *                        y 12 last name at 2x (1x if too long), y 25 total to par at 3x,
    *                        "TODAY" + this round (right), y 43 place + holes, y 50 last hole
    *                        and its result, y 57 one cell per hole colored by result
@@ -349,9 +345,8 @@ var Screens = (function () {
     var W = fb.width, p = page.featured, ev = page.event;
     var LEFT = 64, R = LEFT - 3;
 
-    fb.fillRect(0, 0, LEFT, HEADER_H, scale(ev.color, 0.3));
     var round = formatRound(ev) + (!ev.roundLabel && ev.round && ev.totalRounds ? "/" + ev.totalRounds : "");
-    fb.drawText(fb.fit(eventCode(ev) + (p.division ? " " + p.division : "") + " " + round, LEFT - 4), 2, 2, COLOR.text);
+    fb.drawText(fb.fit(eventCode(ev) + (p.division ? " " + p.division : "") + " " + round, LEFT - 4), 2, 2, ev.color);
 
     var ln = lastName(p);
     if (scaledWidth(fb, ln, 2) <= LEFT - 4) drawScaled(fb, ln, 2, 12, COLOR.text, 2);
@@ -383,7 +378,6 @@ var Screens = (function () {
     }
 
     fb.fillRect(LEFT, 0, 1, fb.height - 1, COLOR.dotOff);
-    fb.fillRect(LEFT + 1, 0, W - LEFT - 1, HEADER_H, COLOR.header);
     fb.drawText("PLAYERS", LEFT + 3, 2, COLOR.dim);
     fb.drawTextRight("LAST", W - 2, 2, COLOR.dim);
     page.others.forEach(function (row, r) {
@@ -458,7 +452,7 @@ var Screens = (function () {
 
   /*
    * Results page pixel map (128 x 64):
-   *   y 0-8    header band in the event color: short name + division (left), FINAL or AFTER R2/4 (right)
+   *   y 2-6    header: short name + division in the event color (left), FINAL or AFTER R2/4 white (right)
    *   y 11     column labels R1.. (right edges 15 px apart, the last at x=105; 13 px apart for 5 rounds)
    *            and TOT (right edge x=126)
    *   y 17     separator
@@ -474,12 +468,11 @@ var Screens = (function () {
     var edges = [];
     for (var k = 0; k < shown; k++) edges.push(105 - (shown - 1 - k) * gap);
 
-    fb.fillRect(0, 0, W, HEADER_H, scale(ev.color, 0.3));
     var title = resultsTitle(ev, page.rounds);
     fb.drawTextRight(title, W - 3, 2, COLOR.text);
     var div = page.division ? " " + page.division : "";
     var room = W - 3 - fb.textWidth(title) - 6 - 2 - fb.textWidth(div);
-    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 2, 2, COLOR.text);
+    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 2, 2, ev.color);
 
     for (var c = 0; c < shown; c++) fb.drawTextRight("R" + (first + c + 1), edges[c], 11, COLOR.gray);
     fb.drawTextRight("TOT", 126, 11, COLOR.gray);
@@ -489,7 +482,6 @@ var Screens = (function () {
     var rows = (page.leader ? [page.leader] : []).concat(page.rows);
     rows.forEach(function (p, i) {
       var y = 20 + i * ROW_H;
-      if (i % 2 === 1) fb.fillRect(0, y - 2, W, ROW_H, COLOR.stripe);
       var isLeader = page.leader && i === 0;
       fb.drawTextRight(formatPlace(p), 15, y, isLeader ? COLOR.amber : COLOR.dim);
       var name = boardName(p);
@@ -537,7 +529,6 @@ var Screens = (function () {
       var p = row.player;
       var y = HEADER_H + i * ROW_H;
       var ty = y + 2;
-      if (i % 2 === 1) fb.fillRect(0, y, W, ROW_H, COLOR.stripe);
       fb.drawText(eventCode(row.event), 1, ty, row.event.color);
       fb.drawTextRight(formatPlace(p), 27, ty, COLOR.dim);
       fb.drawText(fb.fit(boardName(p), 94 - 31), 31, ty, COLOR.text);
@@ -623,19 +614,20 @@ var Screens = (function () {
    * song is now (spotifyPosition); art = { size, palette, index } (the album cover, or null).
    *
    * Without a cover:
-   *   y 0-6    band (dim green; dim amber when paused), "NOW PLAYING ON SPOTIFY" or
-   *            "PAUSED ON SPOTIFY" at x 2, y 1
+   *   y 1-5    "NOW PLAYING ON SPOTIFY" in green, or "PAUSED ON SPOTIFY" in amber, at x 2 (no band:
+   *            the owner, 2026-12-16, after seeing the panels: nothing lit behind text)
    *   y 11-20  title at 2x if it fits in 124 px; then artists (joined by ", ") y 25, album y 32
    *   else     title on two lines at 1x (y 11, 18), split between whole words (spotifyTitleLines);
    *            only the second line scrolls, and only if the rest is still too wide (owner,
    *            2026-12-16); then artists and album 7 px apart from 2 px under the title
-   *   x 2-125  every line; y 50-52 progress bar x 2-125; y 57 time so far (left) and length
+   *   x 2-125  every line; y 50-52 progress bar x 2-125 (the track a single gray line on y 51, the
+   *            part played 3 px tall); y 57 time so far (left) and length
    *            (right edge x 125)
    *   x 117-125, y 40-48  a small record over the right end of the bar, turning at 33 rpm (owner,
    *            2026-12-16), one of 8 steps by the song position (spotifyRecordStep), so it stands
    *            still while paused
    * With a cover (owner's layout A):
-   *   y 0-6    the same band
+   *   y 1-5    the same header
    *   x 0-47, y 10-57  the cover
    *   x 52-125 title y 13, artists y 23, album y 31 (all 1x), bar y 45-47, times y 51
    * Text wider than its space scrolls (spotifyScroll): still for SCROLL_PAUSE_MS, then one pixel
@@ -772,7 +764,8 @@ var Screens = (function () {
   function drawSpotifyProgress(fb, sp, positionMs, lay) {
     var paused = !sp.playing;
     positionMs = Math.floor(Math.max(0, positionMs || 0) / 1000) * 1000;
-    fb.fillRect(lay.barX, lay.barY, lay.barW, 3, SPOTIFY.bar);
+    fb.fillRect(lay.barX, lay.barY, lay.barW, 3, [0, 0, 0]);
+    fb.fillRect(lay.barX, lay.barY + 1, lay.barW, 1, SPOTIFY.bar);
     fb.fillRect(lay.barX, lay.timeY, lay.right - lay.barX + 1, 5, [0, 0, 0]);
     var dur = sp.durationMs || 0, pos = Math.max(0, Math.min(positionMs || 0, dur || Infinity));
     if (dur > 0) {
@@ -794,7 +787,6 @@ var Screens = (function () {
   function drawSpotify(fb, sp, positionMs, art) {
     var W = fb.width, paused = !sp.playing;
     var band = paused ? COLOR.amber : SPOTIFY.green;
-    fb.fillRect(0, 0, W, 7, scale(band, 0.25));
     fb.drawText(paused ? "PAUSED ON SPOTIFY" : "NOW PLAYING ON SPOTIFY", 2, 1, band);
     if (art) drawArt(fb, art, 0, 10);
     var lay = spotifyLayout(fb, sp, Boolean(art));
@@ -812,10 +804,11 @@ var Screens = (function () {
    * Rows shown: those with a departure that has not left (its first such one), at most 6; with more,
    * starred rows first, then the soonest of the rest (ties: his order). Then in his order ("fixed")
    * or soonest on top ("soonest"). Pixel map:
-   *   y 0-6    dim gray band, "NEXT ARRIVALS" at x 2, y 1; the clock right edge x 125
-   *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (7 tall, the route's color, its text
-   *            centered at y + 1, in the route's text color: buses are black on yellow, so their
-   *            number is unlit pixels), where it goes at x 18, and the time with its right edge at x 126
+   *   y 1-5    "NEXT ARRIVALS" gray at x 2; the clock right edge x 125 (no band)
+   *   rows     6 rows from y 9, 9 px apart: badge x 0-14 (the route's text centered at y + 1 in the
+   *            route's color, badgeColor, on black: nothing lit behind text, the owner 2026-12-16
+   *            after seeing the panels; buses yellow), where it goes at x 18, and the time with its
+   *            right edge at x 126
    *   live     a real-time prediction: the time in white with the live icon (5 x 5, arcs from its
    *            bottom right corner) 2 px left of it; a timetable time is gray with no icon
    *            transit.liveIcon false (phone switch): no icon, live times only by their color
@@ -870,8 +863,16 @@ var Screens = (function () {
     });
   }
 
+  /* A route's badge text color: the route's own color, raised so its brightest part is at least 200
+     (the MBTA's blue, green and commuter rail purple are too dark for text on black). */
+  function badgeColor(c) {
+    var m = Math.max(c[0], c[1], c[2]);
+    return m >= 200 ? c.slice() : m <= 0 ? [200, 200, 200] : [Math.floor(c[0] * 200 / m), Math.floor(c[1] * 200 / m), Math.floor(c[2] * 200 / m)];
+  }
+
+  /* The header row, cleared first: the board redraws it alone when the clock's minute changes. */
   function drawTransitBand(fb, clock) {
-    fb.fillRect(0, 0, fb.width, 7, scale(TRANSIT.band, 0.25));
+    fb.fillRect(0, 0, fb.width, 7, [0, 0, 0]);
     fb.drawText("NEXT ARRIVALS", 2, 1, TRANSIT.band);
     if (clock) fb.drawTextRight(clock, fb.width - 3, 1, TRANSIT.band);
   }
@@ -882,8 +883,7 @@ var Screens = (function () {
     fb.fillRect(0, y, fb.width, 8, [0, 0, 0]);
     if (!row) return;
     var b = row.badge.slice(0, 3);
-    fb.fillRect(0, y, 15, 7, row.color);
-    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, row.textColor);
+    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), y + 1, badgeColor(row.color));
     var c = row.soon ? TRANSIT.soon : row.live ? TRANSIT.live : TRANSIT.sched, timeLeft;
     if (row.label2) {
       var w2 = fb.textWidth(row.label2), mins = / MIN$/;
@@ -911,7 +911,7 @@ var Screens = (function () {
    * go (seconds until it is at his stop, or null), mine (the next departure's train) }] }.
    * Departures: the row's, labels as in the rows ("ARR" and "BRD" spelled out: "ARRIVING", "BOARDING").
    * Strip pixel map:
-   *   y 0-6    badge x 0-14 as in the rows, "TO <where>" gray at x 18
+   *   y 1-5    badge x 0-14 as in the rows, "TO <where>" gray at x 18
    *   y 23-26  trains, 8 x 4 centered on the station position (whole pixels, rounded down): the line's
    *            color, dimmer (55%) for others; 3 windows on y 24; a headlight on y 25 at the front
    *            (amber: the next train); a train with go moves toward his stop, reaching it go seconds
@@ -924,8 +924,9 @@ var Screens = (function () {
    *            (its stops' names say little: just the dots)
    *   y 46-55  the next time at 2x at x 2 in its color; the clock gray, right edge x 125, y 52
    * Platform pixel map:
-   *   y 0-10   dark band: stop name at x 3, y 3, where it goes gray right edge x 125; y 11 the line color
-   *   y 12-45  wall with faint tiles every 6 rows; the next time at 2x centered at y 15 ("ARRIVING"
+   *   y 3-7    stop name white at x 3, where it goes gray right edge x 125; y 11 a line in the line color
+   *            (no band, wall tiles or floor: nothing lit behind text, the owner 2026-12-16)
+   *   y 12-45  the next time at 2x centered at y 15 ("ARRIVING"
    *            while a train pulls in, "BOARDING" while it stands with open doors)
    *   y 27-45  three cars (body, line-color stripe, windows, two doors each, front nose), the front car
    *            at x: pulling in over the last 30 s (x from -60 to 70, slowing down), standing at 70 with
@@ -934,11 +935,10 @@ var Screens = (function () {
    *            that started to pull in never goes back, and one at the platform stays with its doors
    *            open until it is gone from the departures (the server keeps a train standing at the
    *            platform listed until the MBTA shows it has left)
-   *   y 46-47  platform edge; y 50-63 platform, amber dots every 4 px on y 50-51, the clock at y 56,
-   *            right edge x 125
+   *   y 50-51  the platform's edge: amber dots every 4 px; the clock at y 56, right edge x 125
    */
   var ONE = { body: [170, 172, 182], roof: [120, 122, 130], win: [24, 30, 44], door: [140, 142, 150], gap: [8, 8, 10],
-    wheel: [50, 50, 55], lamp: [255, 235, 170], band: [16, 16, 20], tile: [36, 36, 42], edge: [45, 40, 35], floor: [58, 58, 62],
+    wheel: [50, 50, 55], lamp: [255, 235, 170],
     light: [235, 235, 235], trainWin: [30, 30, 40], tail: [255, 230, 180] };
 
   /* The single row's departures that have not left, with their labels. */
@@ -1031,8 +1031,7 @@ var Screens = (function () {
   function drawOneStrip(fb, transit, elapsedMs, st, clock) {
     var one = transit.one || {}, r = transit.rows[0], col = r.color || [120, 120, 120], list = oneNext(transit, elapsedMs);
     var b = String(r.badge || "?").slice(0, 3);
-    fb.fillRect(0, 0, 15, 7, col);
-    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), 1, r.textColor || [255, 255, 255]);
+    fb.drawText(b, Math.floor((15 - fb.textWidth(b)) / 2), 1, badgeColor(col));
     fb.drawText(fb.fit("TO " + (one.to || ""), fb.width - 2 - 18), 18, 1, TRANSIT.sched);
     var codes = one.stations || [], n = codes.length, here = one.here || 0;
     if (n) {
@@ -1064,15 +1063,11 @@ var Screens = (function () {
 
   function drawOnePlatform(fb, transit, elapsedMs, mem, clock) {
     var one = transit.one || {}, r = transit.rows[0], col = r.color || [120, 120, 120], list = oneNext(transit, elapsedMs);
-    fb.fillRect(0, 0, fb.width, 11, ONE.band);
     fb.fillRect(0, 11, fb.width, 1, col);
     var name = fb.fit(one.stop || "", 60);
     fb.drawText(name, 3, 3, [255, 255, 255]);
     var nw = fb.textWidth(name);
     fb.drawTextRight(fb.fit(one.to || "", fb.width - 3 - (3 + nw + 5)), fb.width - 3, 3, TRANSIT.sched);
-    for (var row = 0; 14 + row * 6 < 46; row++) {
-      for (var x = row % 2 ? 0 : 4; x < fb.width; x += 8) fb.fillRect(x, 14 + row * 6, 6, 1, ONE.tile);
-    }
     var here = mem && mem.leaveAt === null;
     if (here || list.length) {
       var big = here ? (mem.open ? "BOARDING" : "ARRIVING") : oneBig(list[0].label);
@@ -1083,8 +1078,6 @@ var Screens = (function () {
       drawOneCar(fb, mem.x - 50, 27, col, mem.open, false);
       drawOneCar(fb, mem.x, 27, col, mem.open, true);
     }
-    fb.fillRect(0, 46, fb.width, 2, ONE.edge);
-    fb.fillRect(0, 50, fb.width, 14, ONE.floor);
     for (var dx = 0; dx < fb.width; dx += 4) fb.fillRect(dx, 50, 2, 2, TRANSIT.soon);
     if (clock) fb.drawTextRight(clock, fb.width - 3, 56, [200, 200, 200]);
   }
@@ -1098,13 +1091,15 @@ var Screens = (function () {
    *   digits   "3:42" at 5x centered at y 10 (warm white), "PM" small after it, "WEDNESDAY DEC 16" y 46
    *   analog   a dotted ring (r 29 around 31, 31), 12 ticks, hour, minute and red second hands; the
    *            time at 2x at x 70, y 12, the weekday and date under it
-   *   words    an 8 x 15 letter grid, the words of the time lit ("IT IS TWENTY MINUTES TO FOUR", to
-   *            the five minutes below, AM or PM), 4 dots at y 60 for the minutes past those five
-   *   binary   15:42:27 as six columns of 4 dots (1, 2, 4, 8 from the bottom), the digit under each
+   *   words    an 8 x 15 letter grid, only the words of the time drawn ("IT IS TWENTY MINUTES TO FOUR",
+   *            to the five minutes below, AM or PM; the other letters dark), a dot at y 60 for each
+   *            minute past those five
+   *   binary   15:42:27 as six columns of 4 squares (1, 2, 4, 8 from the bottom), an off bit a single
+   *            gray dot in its middle, the digit under each
    *   sun      today's arc from sunrise (left) to sunset (right), the sun on it by the time; "SUNSET
    *            IN 31 MIN" (at night "SUNRISE 7:08") on top; the time at 2x under the horizon
-   *   edge     60 dots around the edge from the top middle, one lit each minute, an amber dot for the
-   *            seconds; the time at 3x in the middle, the date under it
+   *   edge     dots around the edge from the top middle, one for each minute gone by (the rest dark),
+   *            an amber dot for the seconds; the time at 3x in the middle, the date under it
    *   corner   just "3:42 PM", small and gray, in the bottom right corner
    */
   var SIN120 = [0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,809,839,866,891,914,934,951,966,978,988,995,999,1000,999,995,988,978,966,951,934,914,891,866,839,809,777,743,707,669,629,588,545,500,454,407,358,309,259,208,156,105,52,0,-52,-105,-156,-208,-259,-309,-358,-407,-454,-500,-545,-588,-629,-669,-707,-743,-777,-809,-839,-866,-891,-914,-934,-951,-966,-978,-988,-995,-999,-1000,-999,-995,-988,-978,-966,-951,-934,-914,-891,-866,-839,-809,-777,-743,-707,-669,-629,-588,-545,-500,-454,-407,-358,-309,-259,-208,-156,-105,-52];
@@ -1191,8 +1186,8 @@ var Screens = (function () {
     else lit = lit.concat(mins[60 - m5], ["TO", HOUR_WORDS[(h + 1) % 12]]);
     var on = {};
     lit.forEach(function (w) { var a = WORD_AT[w]; for (var i = 0; i < a[2]; i++) on[a[0] * 15 + a[1] + i] = true; });
-    for (var r = 0; r < WORDS.length; r++) for (var i = 0; i < 15; i++) fb.drawText(WORDS[r].charAt(i), 5 + i * 8, 2 + r * 7, on[r * 15 + i] ? CK.warm : [34, 30, 26]);
-    for (var k = 0; k < 4; k++) fb.fillRect(52 + k * 7, 60, 3, 2, k < t.m % 5 ? CK.amber : [34, 30, 26]);
+    for (var r = 0; r < WORDS.length; r++) for (var i = 0; i < 15; i++) if (on[r * 15 + i]) fb.drawText(WORDS[r].charAt(i), 5 + i * 8, 2 + r * 7, CK.warm);
+    for (var k = 0; k < t.m % 5; k++) fb.fillRect(52 + k * 7, 60, 3, 2, CK.amber);
   }
   function drawClockBinary(fb, t) {
     var digits = [Math.floor(t.h / 10), t.h % 10, Math.floor(t.m / 10), t.m % 10, Math.floor(t.s / 10), t.s % 10];
@@ -1201,8 +1196,9 @@ var Screens = (function () {
       var x = 14 + i * 17 + (i >> 1) * 6;
       for (var b = 0; b < 4; b++) {
         var y = 40 - b * 10, on = digits[i] & (1 << b);
-        fb.fillRect(x, y, 7, 7, on ? cols[i] : [30, 30, 34]);
-        if (on) { fb.setPixel(x, y, [0, 0, 0]); fb.setPixel(x + 6, y, [0, 0, 0]); fb.setPixel(x, y + 6, [0, 0, 0]); fb.setPixel(x + 6, y + 6, [0, 0, 0]); }
+        if (!on) { fb.setPixel(x + 3, y + 3, [60, 60, 66]); continue; }
+        fb.fillRect(x, y, 7, 7, cols[i]);
+        fb.setPixel(x, y, [0, 0, 0]); fb.setPixel(x + 6, y, [0, 0, 0]); fb.setPixel(x, y + 6, [0, 0, 0]); fb.setPixel(x + 6, y + 6, [0, 0, 0]);
       }
       fb.drawText(String(digits[i]), x + 2, 52, scale(cols[i], 0.7));
     }
@@ -1235,7 +1231,7 @@ var Screens = (function () {
       if (d < 126) { x = 1 + d; y = 1; } else if (d < 188) { x = 126; y = 1 + d - 126; } else if (d < 314) { x = 126 - (d - 188); y = 62; } else { x = 1; y = 62 - (d - 314); }
       pts.push([x, y]);
     }
-    for (k = 0; k < 60; k++) fb.fillRect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, k < t.m ? (k === t.m - 1 ? CK.white : [0, 150, 255]) : [22, 26, 34]);
+    for (k = 0; k < t.m; k++) fb.fillRect(pts[k][0] - 1, pts[k][1] - 1, 2, 2, k === t.m - 1 ? CK.white : [0, 150, 255]);
     fb.fillRect(pts[t.s][0] - 1, pts[t.s][1] - 1, 2, 2, CK.amber);
     var txt = hm12(t), w = scaledWidth(fb, txt, 3);
     drawScaled(fb, txt, Math.floor((fb.width - w) / 2), 16, CK.white, 3);
@@ -1281,19 +1277,19 @@ var Screens = (function () {
    *   days      five columns at x 13 + 25 i: day (today amber), icon M, high, low, chance; band y 49:
    *             NOW, temperature, condition, place right
    *   graph     temperature 2x, icon S, place, H and L of the 24 hours; line chart x 14-126, y 17-42
-   *             with a soft fill; chance bars y 45-51; times y 57
+   *             (the line only: nothing filled under it); chance bars y 45-51; times y 57
    *   precip    rain or snow this hour: a message 2x (SNOW NOW, RAIN IN 25 MIN, DRY THIS HOUR) at y 1, when it
    *             stops or starts y 13, place right; eight 15-minute bars at x 4 + 15 i (bottom y 45, this hour
    *             bright, the next dimmer, a line at x 63), NOW 30M 1H 90M 2H y 49; this hour's amount or chance
    *             y 57, clock right
-   *   scene     ground y 56-63, sky by condition (sun or moon, drifting clouds, rain, snow, lightning,
+   *   scene     the ground a line at y 56 (nothing filled under it, so the clock below is on black), sky by condition (sun or moon, drifting clouds, rain, snow, lightning,
    *             fog), temperature 3x, condition, H/L and place on a dark patch, clock bottom right
    *   uvday     UV now 2x and its level; place; sunscreen hours and the peak right; a bar per hour
    *             6 AM to 9 PM at x 8 + 7 i in the UV colors (bottom y 49), now marked, times y 57
    *   windday   wind now 2x, gusts, place, peak; a bar per hour 6 AM to 9 PM with gust marks and
    *             arrows every 3 hours; hours past dimmer; now marked; times y 57
    *   windweek  seven columns at x 9 + 18 i: day, arrow, top speed 2x, gusts, bars; Friday to Sunday
-   *             on a warm band
+   *             named in amber (no band behind them)
    *   discgolf  WEEKEND AHEAD (the owner's name for it, 2026-12-16) and the course, cut to 70 px; three columns of 43: day, icon M, high 2x, low, wind arrow,
    *             speed and gusts, UV and its level
    */
@@ -1303,8 +1299,8 @@ var Screens = (function () {
   var WET_MILS = 4;   /* 0.004 inch in 15 minutes counts as rain or snow (server/src/weather.js) */
   var WX = {
     text: [230, 230, 235], dim: [120, 122, 135], faint: [40, 40, 50], amber: [255, 170, 40], rain: [70, 140, 255],
-    snow: [200, 220, 255], place: [150, 140, 110], wind: [80, 130, 200], windNow: [120, 175, 255], fill: [45, 28, 6],
-    warm: [22, 16, 4], grass: [20, 45, 20], snowGround: [150, 160, 180], bolt: [255, 190, 30], fogBand: [55, 58, 66]
+    snow: [200, 220, 255], place: [150, 140, 110], wind: [80, 130, 200], windNow: [120, 175, 255],
+    grass: [40, 100, 40], snowGround: [150, 160, 180], bolt: [255, 190, 30], fogBand: [55, 58, 66]
   };
   var WX_SIZES = { L: 24, M: 14, S: 10 };
   function fd(a, b) { return Math.floor(a / b); }
@@ -1433,12 +1429,6 @@ var Screens = (function () {
       var t = hours[i].t === null ? min : hours[i].t;
       ys.push(max === min ? fd(top + bot, 2) : bot - fd((t - min) * (bot - top), max - min));
     }
-    for (i = 0; i < n - 1; i++) {
-      for (var x = xs[i]; x < xs[i + 1]; x++) {
-        var y = ys[i] + fd((ys[i + 1] - ys[i]) * (x - xs[i]), xs[i + 1] - xs[i]);
-        if (bot - y > 0) fb.fillRect(x, y + 1, 1, bot - y, WX.fill);
-      }
-    }
     for (i = 0; i < n - 1; i++) wxLine(fb, xs[i], ys[i], xs[i + 1], ys[i + 1], WX.amber);
     wxText(fb, String(max), 1, top - 2, WX.dim);
     wxText(fb, String(min), 1, bot - 4, WX.dim);
@@ -1507,7 +1497,7 @@ var Screens = (function () {
   /* The living scene, frame t (one per 100 ms of the server's time). */
   function drawWxScene(fb, w, clock, t) {
     var k = w.now.k, snowy = k === "snow", i;
-    fb.fillRect(0, 56, 128, 8, snowy ? WX.snowGround : WX.grass);
+    fb.fillRect(0, 56, 128, 1, snowy ? WX.snowGround : WX.grass);
     if (k === "clear" || k === "partly") wxIcon(fb, "clear", "L", 92, 3);
     if (k === "clearn" || k === "partlyn") wxIcon(fb, "clearn", "L", 92, 3);
     if (k !== "clear" && k !== "clearn" && k !== "fog") {
@@ -1544,7 +1534,7 @@ var Screens = (function () {
     wxText(fb, w.now.name, 3, 21, WX.text);
     wxText(fb, "H" + wxNum(w.now.hi) + " L" + wxNum(w.now.lo), 3, 28, WX.dim);
     if (w.place) wxText(fb, w.place, 3, 35, WX.place);
-    if (clock) wxRight(fb, clock, 126, 58, snowy ? [60, 65, 80] : [90, 120, 90]);
+    if (clock) wxRight(fb, clock, 126, 58, WX.dim);
   }
   /* A cloud for the scene: the big cloudy icon's front cloud shape, in one color. */
   function drawWxCloud(fb, x, y, c) {
@@ -1608,7 +1598,6 @@ var Screens = (function () {
     for (i = 0; i < days.length; i++) max = Math.max(max, days[i].g || 0, days[i].w || 0);
     for (i = 0; i < days.length; i++) {
       var d = days[i], cx = 9 + i * 18, wk = d.wd === "FRI" || d.wd === "SAT" || d.wd === "SUN";
-      if (wk) fb.fillRect(cx - 8, 8, 16, 56, WX.warm);
       wxMid(fb, d.wd, cx, 10, wk ? WX.amber : WX.dim);
       wxArrow(fb, cx, 22, 4, d.d, WX.text);
       wxMid2(fb, wxNum(d.w), cx, 30, WX.text, 2);
