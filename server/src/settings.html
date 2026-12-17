@@ -396,7 +396,11 @@
     h1 { color: var(--accent); text-shadow: 0 0 18px rgba(255, 181, 71, 0.35); }
     .back { color: var(--accent); }
     /* The header (title, power switch, status) ends in a faint amber line (owner, 2026-12-16: a small difference from the rest). */
-    a.status#board-status { display: flex; width: 100%; padding-bottom: 12px; margin-bottom: 2px; border-bottom: 1px solid rgba(255, 181, 71, 0.28); }
+    a.status#board-status { display: flex; width: 100%; }
+    /* The header's faint amber line, under the status and the version lines (2026-12-17). */
+    .head-info { padding-bottom: 12px; margin-bottom: 2px; border-bottom: 1px solid rgba(255, 181, 71, 0.28); }
+    .versions { margin: 2px 0 0 16px; font-size: 0.8125rem; line-height: 1.45; color: var(--muted); }
+    .versions span { display: block; }
     #brightness-value, #quiet-dim-value { color: var(--accent); }
     input.num { color: var(--accent); }
     .banner { background: #241d10; color: #f3d98b; }
@@ -438,7 +442,10 @@
       <h1>le_matrix</h1>
       <input type="checkbox" id="power" aria-label="Board on">
     </header>
-    <a class="status" id="board-status" href="#home"><span class="dot" aria-hidden="true"></span><span>Loading...</span></a>
+    <div class="head-info">
+      <a class="status" id="board-status" href="#home"><span class="dot" aria-hidden="true"></span><span>Loading...</span></a>
+      <p class="versions" id="versions" hidden><span id="ver-board"></span><span id="ver-server"></span></p>
+    </div>
     <p class="banner" id="sample-banner" hidden>Showing made-up sample players until the PDGA connection is set up.</p>
 
     <!-- ================= Home ================= -->
@@ -1187,6 +1194,39 @@
       }
 
       /* ---------- status ---------- */
+
+      /* "today 11:54 AM", "yesterday 9:05 PM" or "Dec 14, 3:10 PM", in his time zone. */
+      function whenText(iso) {
+        var d = new Date(iso);
+        if (!iso || isNaN(d)) return "";
+        var tz = (data.settings && data.settings.timeZone) || undefined;
+        var day = function (x) { return x.toLocaleDateString("en-US", { timeZone: tz, year: "numeric", month: "short", day: "numeric" }); };
+        var time = d.toLocaleTimeString("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+        var dd = day(d);
+        if (dd === day(new Date())) return "today " + time;
+        if (dd === day(new Date(Date.now() - 86400000))) return "yesterday " + time;
+        return d.toLocaleDateString("en-US", { timeZone: tz, month: "short", day: "numeric" }) + ", " + time;
+      }
+
+      /* Top of the page: the release the board runs (its software, when it was installed) and the server's version. */
+      function renderVersions() {
+        var v = data.versions || {}, st = data.status || {}, b = v.board, s = v.server, parts;
+        if (b) {
+          parts = [b.version === 0 ? "Version 0 (copied over USB)" : "Release " + b.version];
+          if (b.title) parts.push(b.title);
+          if (st.fw) parts.push("software " + st.fw);
+          if (b.installedAt) parts.push("installed " + whenText(b.installedAt));
+          $("ver-board").textContent = parts.join(" · ");
+        }
+        $("ver-board").hidden = !b;
+        if (s) {
+          parts = ["Server version " + s.id];
+          if (s.deployedAt) parts.push("deployed " + whenText(s.deployedAt));
+          $("ver-server").textContent = parts.join(" · ");
+        }
+        $("ver-server").hidden = !s;
+        $("versions").hidden = !b && !s;
+      }
 
       function renderStatus() {
         var st = data.status;
@@ -2052,6 +2092,7 @@
 
       function render() {
         renderStatus();
+        renderVersions();
         $("sample-banner").hidden = data.source !== "sample";
         $("power").checked = data.settings.power !== false;
         renderStates();
@@ -3010,7 +3051,7 @@
       /* Keep the board status fresh while the page is open. */
       setInterval(function () {
         if (document.visibilityState !== "visible" || !data) return;
-        request("GET").then(function (d) { data.status = d.status; data.spotify = d.spotify; data.transit = d.transit; data.display = d.display; renderStatus(); renderSpotify(); trAt = Date.now(); renderTransitNow(); }).catch(function () {});
+        request("GET").then(function (d) { data.status = d.status; data.versions = d.versions; data.spotify = d.spotify; data.transit = d.transit; data.display = d.display; renderStatus(); renderVersions(); renderSpotify(); trAt = Date.now(); renderTransitNow(); }).catch(function () {});
       }, 30000);
     })();
   </script>

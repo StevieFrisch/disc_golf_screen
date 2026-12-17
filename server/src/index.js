@@ -513,18 +513,29 @@ async function handleLookup(env, url) {
   }
 }
 
+/* The server's own version, for the top of the phone page: Cloudflare's version id (first 8
+   characters) and when it was deployed ([version_metadata] in wrangler.toml). Null where missing. */
+function serverVersion(env) {
+  const m = env.CF_VERSION_METADATA;
+  if (!m || !m.id) return null;
+  return { id: String(m.id).slice(0, 8), deployedAt: m.timestamp || null };
+}
+
 async function settingsPayload(env) {
   const now = new Date();
   const source = sourceFor(env);
   const settings = await loadSettings(env);
   const reply = await boardReply(env, settings, await currentSnapshot(env, settings), now);
+  const rawStatus = await getValue(env, "board_status");
   return {
     settings,
-    status: boardStatus(await getValue(env, "board_status"), now),
+    status: boardStatus(rawStatus, now),
+    /* Top of the phone page: the release the board runs and when it was installed, and the server's version. */
+    versions: { board: await releases.runningRelease(env, rawStatus), server: serverVersion(env) },
     source: source.name,
     showing: activeSource(env, settings).name,
     players: await playersPayload(env, settings, now),
-    patchNotes: await releases.patchNotes(env, await getValue(env, "board_status")),
+    patchNotes: await releases.patchNotes(env, rawStatus),
     roster: source.roster,
     nameSearch: source === pdga && pdga.restReady(env),
     spotify: await spotify.status(env, now.getTime()),

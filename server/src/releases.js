@@ -155,6 +155,16 @@ export async function updateStatus(env, boardStatus) {
 }
 
 /* Patch notes for the phone: installed releases with notes, up to the one the board runs. */
+/* The release the board runs, for the top of the phone page: its number, patch notes title and when
+   it was installed (null when it came over USB or before installs were recorded). Null if unknown. */
+export async function runningRelease(env, boardStatus) {
+  const rel = boardStatus && boardStatus.rel != null ? boardStatus.rel : null;
+  if (rel == null) return null;
+  const [stored, list] = await Promise.all([getValue(env, "release_installed"), listReleases(env)]);
+  const r = list.find((x) => x.version === rel);
+  return { version: rel, title: r && r.title ? r.title : "", installedAt: (stored || {})[rel] || null };
+}
+
 export async function patchNotes(env, boardStatus) {
   const [stored, list] = await Promise.all([getValue(env, "release_installed"), listReleases(env)]);
   const installed = stored || {};
