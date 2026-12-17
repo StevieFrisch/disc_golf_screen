@@ -103,6 +103,9 @@ Open `index.html` in a browser. To view it in Claude's in-app browser pane, serv
 - Score colors: green under par, white for E, red over par.
 - After a round: keep showing final round results (F in the holes column) while the event is live, until the next round starts. Idle screen only when no followed player is at a live event (event status "complete" or none live).
 
+## Start-up screen
+"HELLO WORLD :)" at 2x in white, centered (owner, 2026-12-17, option A of four rendered in `hello-world-options.png`, not committed; the font has no lowercase). Replaces LOADING SCORES: `Screens.drawLoading` / `screens.draw_loading`, shown from power-on until the first check-in brings something to show. Board version unchanged (the mirror never draws it). On the board since release 11 (owner's go, patch notes "Hello world"; installed 16:07 UTC with one reload).
+
 ## Idle screen
 Pixel-art basket with a small disc-throw animation, "NO LIVE ROUNDS", then "NEXT UP" with the next upcoming event and its date. The owner said to keep it as is for now and decide later (ideas raised: clock, last results, lower brightness at night).
 

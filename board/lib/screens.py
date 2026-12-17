@@ -740,8 +740,15 @@ def draw_idle(fb, snapshot, frame):
         fb.draw_text_center("CHECK BACK SOON", 40 + oy, COLOR["dim"])
 
 
+HELLO = "HELLO WORLD :)"
+
+
 def draw_loading(fb):
-    fb.draw_text_center("LOADING SCORES", fb.height // 2 - 3, COLOR["dim"])
+    """Start-up screen until the first check-in (owner, 2026-12-17; was LOADING SCORES): the
+    words at 2x in white, centered. Same pixels as drawLoading in js/screens.js."""
+    s = 2
+    draw_scaled(fb, HELLO, (fb.width - scaled_width(fb, HELLO, s)) // 2,
+                (fb.height - fb.font.HEIGHT * s) // 2, COLOR["text"], s)
 
 
 # Spotify "now playing" (feature 3). Same pixel map as drawSpotify in js/screens.js, with or

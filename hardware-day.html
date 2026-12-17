@@ -31,7 +31,7 @@
       <li><strong>Power on.</strong> The board shows the six test screens, 8 seconds each, over and over. Compare each with the previews below.</li>
       <li><strong>Back to the scoreboard.</strong> Unplug the supply. Hold the S3's UP button and plug it into the laptop (laptop mode; keep holding a second), then run:
         <pre><code>python3 board/tools/copy_to_board.py --test-pattern off</code></pre>
-        Unplug from the laptop, back on the supply. The board shows "LOADING SCORES", then the scores (or the idle basket when nobody is playing).</li>
+        Unplug from the laptop, back on the supply. The board shows "HELLO WORLD :)" (it said "LOADING SCORES" before 2026-12-17), then the scores (or the idle basket when nobody is playing).</li>
       <li><strong>Brightness.</strong> On the phone settings page, set the brightness to the lowest level that was readable on screen 4.</li>
       <li><strong>Check laptop mode.</strong> With the board on the laptop <em>without</em> holding UP, <code>copy_to_board.py</code> must say the drive is read-only; holding UP while plugging in must let it copy. If UP does nothing, tell Claude (the button's pin may differ).</li>
       <li><strong>Try a cloud update.</strong> With the board running on the supply:

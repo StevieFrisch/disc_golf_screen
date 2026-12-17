@@ -604,8 +604,17 @@ var Screens = (function () {
     }
   }
 
+  /*
+   * Start-up screen, shown from power-on until the first check-in brings something to show (owner,
+   * 2026-12-17, option A of hello-world-options.png; it said LOADING SCORES before):
+   *   "HELLO WORLD :)" at 2x in white, centered (x 9-118, y 27-36 on 128 x 64). The font has no
+   *   lowercase, so it reads in capitals.
+   */
+  var HELLO = "HELLO WORLD :)";
   function drawLoading(fb) {
-    fb.drawTextCenter("LOADING SCORES", Math.floor(fb.height / 2) - 3, COLOR.dim);
+    var s = 2;
+    drawScaled(fb, HELLO, Math.floor((fb.width - scaledWidth(fb, HELLO, s)) / 2),
+      Math.floor((fb.height - fb.font.height * s) / 2), COLOR.text, s);
   }
 
   /*
