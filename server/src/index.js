@@ -192,17 +192,21 @@ async function handleBoard(request, env, url) {
   const age = Number(url.searchParams.get("age"));
   const rel = url.searchParams.has("rel") && /^\d{1,6}$/.test(url.searchParams.get("rel")) ? Number(url.searchParams.get("rel")) : null;
   await releases.noteBoardReport(env, rel, (url.searchParams.get("upd") || "").slice(0, 100), now);
-  /* Why the chip last started (rr) and the seconds since (upt), from board version 17: a restart is
-     a check-in whose uptime went down; the last 20 are kept in board_boots for the debug views. */
+  /* Why the chip last started (rr) and the seconds since (upt), from board version 17; the last 20
+     restarts are kept in board_boots for the debug views. */
   const fw = (url.searchParams.get("fw") || "").slice(0, 20) || null;
   const uptRaw = Number(url.searchParams.get("upt"));
   const upt = url.searchParams.has("upt") && Number.isFinite(uptRaw) ? Math.max(0, Math.round(uptRaw)) : null;
   const rr = (url.searchParams.get("rr") || "").replace(/[^A-Z_?]/g, "").slice(0, 20) || null;
-  if (upt !== null) {
+  /* A restart is a start time more than 20 s away from the last one (uptime alone misses two starts
+     that each checked in once at 0 s, found on the real board). */
+  const bootAt = upt !== null ? new Date(now.getTime() - upt * 1000).toISOString() : null;
+  if (bootAt) {
     const before = await getValue(env, "board_status");
-    if (!before || typeof before.upt !== "number" || upt < before.upt) {
+    const prev = before && before.bootAt ? Date.parse(before.bootAt) : NaN;
+    if (!Number.isFinite(prev) || Math.abs(Date.parse(bootAt) - prev) > 20000) {
       const boots = (await getValue(env, "board_boots")) || [];
-      boots.push({ at: new Date(now.getTime() - upt * 1000).toISOString(), rr, rel, fw });
+      boots.push({ at: bootAt, rr, rel, fw });
       await putValue(env, "board_boots", boots.slice(-20));
     }
   }
@@ -212,6 +216,7 @@ async function handleBoard(request, env, url) {
     fw,
     rr,
     upt,
+    bootAt,
     rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
     pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
