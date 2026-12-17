@@ -143,11 +143,13 @@ def main(up):
 
     # The picture lives in one bitmap for the whole run; the panels can be stopped and started
     # again around flash access and keep showing it.
-    bitmap = displayio.Bitmap(WIDTH, HEIGHT, 256)
-    palette = displayio.Palette(256)
+    # Colors straight in the bitmap as RGB565 (no palette, so no limit on colors: the warp animation
+    # needs up to 435; owner, 2026-12-17). The panels show exactly what the palette gave them.
+    bitmap = displayio.Bitmap(WIDTH, HEIGHT, 65536)
+    shader = displayio.ColorConverter(input_colorspace=displayio.Colorspace.RGB565)
     group = displayio.Group()
-    group.append(displayio.TileGrid(bitmap, pixel_shader=palette))
-    fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.BitmapCanvas(bitmap, palette))
+    group.append(displayio.TileGrid(bitmap, pixel_shader=shader))
+    fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.Rgb565Canvas(bitmap))
     panels = [None, None]  # the running display and its RGBMatrix, or None while the panels are off
 
     def panels_on():

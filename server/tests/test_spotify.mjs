@@ -260,7 +260,12 @@ await check("sign out forgets the tokens and what was playing", async () => {
 await check("the board gets plain letters (its font), the full text stays for the phone", async () => {
   eq(spotify.forFont("Beyoncé"), "Beyonce");
   eq(spotify.forFont("Sigur Rós – Ágætis byrjun"), "Sigur Ros - Agaetis byrjun");
-  eq(spotify.forFont("Don’t Stop “Believin’”… [Live]"), "Don't Stop 'Believin''... (Live)");
+  eq(spotify.forFont("Don’t Stop “Believin’”… [Live]"), "Don't Stop \"Believin'\"... [Live]", "the font has \" [ ] { } since 2026-12-17");
+  eq(spotify.forFont("Money $$$ @ 50% off * {x} | <y> ~ ^ ` \\"), "Money $$$ @ 50% off * {x} | <y> ~ ^ ` \\", "every keyboard character stays");
+  eq(spotify.forFont("Love ♥ Song 🎵🔥"), "Love <3 Song", "hearts spelled, emoji left out");
+  eq(spotify.forFont("½ Way™ ² → ★"), "1/2 WayTM 2 -> *");
+  eq(spotify.forFont("Ｆｕｌｌ ﬁne © 2024 £5 €3"), "Full fine (C) 2024 GBP5 EUR3");
+  eq(spotify.forFont("👍🏽"), "", "only emoji: nothing");
   eq(spotify.forFont("Straße  Ørsted\u00a0Łódź"), "Strasse Orsted Lodz");
   eq(spotify.forFont("東京"), "東京", "no spelling for it: the board shows ?");
   const env = env0();

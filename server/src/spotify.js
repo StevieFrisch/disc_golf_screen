@@ -277,16 +277,34 @@ export async function poll(env, now = Date.now()) {
   return null;
 }
 
-/*
- * The board's font has plain capitals, digits and a few signs: accents are dropped ("Beyonce"),
- * a few letters and curly quotes are spelled out, anything else stays (the board shows "?").
- * Only for the board; the phone shows the full text.
- */
 const SPELL = { "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "đ": "d", "Đ": "D",
-  "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH", "ı": "i", "‘": "'", "’": "'", "‚": ",", "“": "'", "”": "'", "\"": "'", "–": "-", "—": "-",
-  "…": "...", "×": "x", "[": "(", "]": ")", "{": "(", "}": ")", "\u00a0": " " };
+  "ð": "d", "Ð": "D", "þ": "th", "Þ": "TH", "ı": "i",
+  /* quotes and dashes: the font has ' and " */
+  "‘": "'", "’": "'", "‚": ",", "‛": "'", "′": "'", "‹": "'", "›": "'", "“": "\"", "”": "\"", "„": "\"", "‟": "\"", "″": "\"",
+  "«": "\"", "»": "\"", "‐": "-", "‑": "-", "‒": "-", "–": "-", "—": "-", "―": "-", "−": "-",
+  /* symbols spelled with what the font has (owner, 2026-12-17: "$" showed as "?"; the font now has
+     every keyboard character) */
+  "×": "x", "÷": "/", "±": "+/-", "⁄": "/", "·": "-", "•": "-", "©": "(C)", "®": "(R)", "℗": "(P)",
+  "€": "EUR", "£": "GBP", "¥": "YEN", "¢": "c", "¿": "?", "¡": "!", "§": "S", "¶": "P",
+  "→": "->", "←": "<-", "↑": "^", "↓": "v", "↔": "<->", "⇒": "=>", "⇐": "<=",
+  "♥": "<3", "❤": "<3", "♡": "<3", "★": "*", "☆": "*", "✩": "*", "✪": "*", "✭": "*", "✮": "*", "✯": "*", "✰": "*",
+  "✓": "v", "✔": "v", "✗": "x", "✘": "x", "\u00a0": " " };
+
+/* Emoji and other pictures: left out on the board (they would show as "?"). */
+function decorative(cp) {
+  return (cp >= 0x1f000 && cp <= 0x1faff) || (cp >= 0x2600 && cp <= 0x27bf) || (cp >= 0x2b00 && cp <= 0x2bff) ||
+    (cp >= 0x2190 && cp <= 0x21ff) || (cp >= 0xfe00 && cp <= 0xfe0f) || cp === 0x200d || (cp >= 0xe0020 && cp <= 0xe007f);
+}
+
+/*
+ * Text for the board's font: letters without accents, other scripts' compatibility forms folded
+ * (NFKD: full-width letters, ligatures, superscripts, fractions, "TM"), the symbols in SPELL spelled
+ * out, emoji left out. What is left outside the font (other alphabets) shows as "?" on the board.
+ * Used for Spotify, MBTA and weather text. The phone keeps the full text.
+ */
 export function forFont(text) {
-  return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]|["\[\]{}]/g, (c) => SPELL[c] || c)
+  return String(text).normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x20-\x7e]/gu, (c) => (c in SPELL ? SPELL[c] : decorative(c.codePointAt(0)) ? "" : c))
     .replace(/\s+/g, " ").trim();
 }
 

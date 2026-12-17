@@ -148,6 +148,7 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
     ["long title, very", { ...song, title: "This Is a Very Long Song Title That Goes On and On Well Past Two Whole Lines of Text" }, 30000],
     ["long single word", { ...song, title: "Supercalifragilisticexpialidociouslyextraordinarilylong" }, 30000],
     ["double spaces, lower case", { ...song, title: "  hello   there  world  is  long enough " }, 30000],
+    ["every keyboard sign", { ...song, title: "$ Money $ @ 50% {Live} <3", artists: ["A$AP Rocky", "*NSYNC"], album: "~ ^ ` \\ | ; > [x] = \"_\"" }, 30000],
     ["empty title", { ...song, title: "" }, 30000],
     ["many artists", { ...song, artists: ["Simon & Garfunkel", "Crosby, Stills, Nash & Young", "Someone Else Entirely"] }, 30000],
     ["no artists, no album", { ...song, artists: [], album: null }, 30000],

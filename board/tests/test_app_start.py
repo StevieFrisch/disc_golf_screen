@@ -102,7 +102,7 @@ def install_fakes(w):
     class Bitmap:
         def __init__(self, width, height, colors):
             self.width, self.height = width, height
-            self.data = bytearray(width * height)
+            self.data = [0] * (width * height)  # RGB565 values, up to 65535
 
         def __setitem__(self, xy, v):
             self.data[xy[1] * self.width + xy[0]] = v
@@ -127,7 +127,8 @@ def install_fakes(w):
         w.note("release displays")
 
     mod("displayio", Bitmap=Bitmap, Palette=Palette, Group=Group, TileGrid=lambda bitmap, pixel_shader: (bitmap, pixel_shader),
-        release_displays=release_displays)
+        release_displays=release_displays, ColorConverter=lambda input_colorspace=None, dither=False: ("converter", input_colorspace),
+        Colorspace=types.SimpleNamespace(RGB565="RGB565", RGB888="RGB888"))
 
     class Display:
         def __init__(self, matrix, auto_refresh=True):

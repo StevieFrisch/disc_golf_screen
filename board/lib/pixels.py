@@ -5,8 +5,11 @@ Matrix Portal S3) and on normal Python (for the pixel-by-pixel tests in board/te
 
 Where the pixels go is a "canvas":
 - RGBCanvas: a plain RGB byte array, like the browser's Framebuffer.pixels. Used by tests.
-- BitmapCanvas: a displayio Bitmap plus Palette, which is what the LED panels show on the S3.
-  Each distinct color gets a palette slot; slots are handed out again after clear().
+- Rgb565Canvas: a displayio Bitmap of RGB565 values shown through a ColorConverter: what the LED
+  panels show on the S3 since 2026-12-17. Any number of colors (the warp animation needs up to 435).
+- BitmapCanvas: a displayio Bitmap plus Palette (the board's canvas before 2026-12-17). Each
+  distinct color gets a palette slot; slots are handed out again after clear(); more than 255
+  colors between clears show as the last slot's color.
 
 Rounding follows JavaScript on purpose (Math.round and Math.floor), not Python's round(),
 which rounds halves to even and would make some dimmed colors differ by one.
@@ -136,6 +139,9 @@ class BitmapCanvas:
             for xx in range(x0, x1):
                 b[xx, yy] = v
 
+    def glyph_bitmap(self, w, h):
+        return type(self.bitmap)(w, h, len(self.palette))
+
     def blit_glyph(self, key, rows, w, h, s, x, y, v):
         """A letter at scale s with palette index v (not 0) at x, y, wholly inside the canvas: copied
         from a cached bitmap; its unlit pixels are left alone (skip_source_index=0)."""
@@ -143,7 +149,7 @@ class BitmapCanvas:
         if g is None:
             if len(self._glyphs) >= GLYPH_CACHE_MAX:
                 self._glyphs = {}
-            g = type(self.bitmap)(w * s, h * s, len(self.palette))
+            g = self.glyph_bitmap(w * s, h * s)
             for r in range(h):
                 bits = rows[r]
                 for k in range(w):
@@ -153,6 +159,49 @@ class BitmapCanvas:
                                 g[k * s + dx, r * s + dy] = v
             self._glyphs[key] = g
         self.tools.blit(self.bitmap, g, x, y, skip_source_index=0)
+
+
+def rgb565(rgb):
+    """The 16-bit color the panels get: 5 bits red, 6 green, 5 blue, cut off (not rounded), exactly
+    as displayio turned palette colors into the RGBMatrix's pixels (checked on the board,
+    2026-12-17: all 8,192 framebuffer values the same either way)."""
+    return ((rgb[0] & 0xF8) << 8) | ((rgb[1] & 0xFC) << 3) | (rgb[2] >> 3)
+
+
+class Rgb565Canvas(BitmapCanvas):
+    """
+    Pixels in a displayio Bitmap of RGB565 values (value_count 65536), shown through
+    displayio.ColorConverter(input_colorspace=Colorspace.RGB565). No palette, so no limit on the
+    number of colors (owner, 2026-12-17: the warp animation's stars showed wrong colors once the
+    palette's 255 slots were full). Fills and letter copies work as on BitmapCanvas.
+    """
+
+    def __init__(self, bitmap, tools=None):
+        self.bitmap = bitmap
+        self.palette = None
+        self.width = bitmap.width
+        self.height = bitmap.height
+        self.overflow = 0
+        self.tools = bitmaptools if tools is None else tools
+        self._glyphs = {}
+        if not self.tools:
+            self.blit_glyph = None
+
+    def clear(self):
+        self.bitmap.fill(0)
+
+    def value(self, rgb):
+        return rgb565(rgb)
+
+    def set(self, x, y, rgb):
+        self.bitmap[x, y] = rgb565(rgb)
+
+    def get(self, x, y):
+        v = self.bitmap[x, y]
+        return ((v >> 11) << 3, ((v >> 5) & 0x3F) << 2, (v & 0x1F) << 3)
+
+    def glyph_bitmap(self, w, h):
+        return type(self.bitmap)(w, h, 65536)
 
 
 class Framebuffer:

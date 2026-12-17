@@ -1,9 +1,11 @@
 """
-The board's fast drawing (board/lib/pixels.py, 2026-12-17: a color's palette index worked out once,
-rectangles filled and letters copied with bitmaptools) draws exactly what the browser code draws.
+The board's drawing (board/lib/pixels.py, 2026-12-17: colors straight in an RGB565 bitmap, a
+color's value worked out once, rectangles filled and letters copied with bitmaptools) draws exactly
+what the browser code draws, at the panels' color precision (5 bits red and blue, 6 green: all the
+panels can show, and what the palette gave them before; checked on the board).
 
-Every screen of test_screens.py is drawn again on a BitmapCanvas over stand-ins for displayio's
-Bitmap and Palette and for bitmaptools. The stand-ins refuse what the real ones refuse (checked on
+Every screen of test_screens.py, and every frame of the idle animations and the Game of Life, is
+drawn again on an Rgb565Canvas over stand-ins for displayio's Bitmap and for bitmaptools. The stand-ins refuse what the real ones refuse (checked on
 the board): fill_region raises past the bitmap's edge, blit raises for a negative x or y, clips at
 the right and bottom edges and skips source index 0. Then rules for the edges, each drawn on both a
 plain RGB canvas and the stand-in canvas: clipping, letters off the edges and in windows, black
@@ -77,18 +79,53 @@ TOOLS = Tools()
 
 
 def fast_fb():
-    return pixels.Framebuffer(128, 64, canvas=pixels.BitmapCanvas(Bitmap(128, 64, 256), [0] * 256, tools=TOOLS))
+    return pixels.Framebuffer(128, 64, canvas=pixels.Rgb565Canvas(Bitmap(128, 64, 65536), tools=TOOLS))
+
+
+FRAME_HEX = 128 * 64 * 3 * 2
+
+
+def cut(raw):
+    """RGB888 bytes at the panels' precision (5, 6 and 5 bits, cut off like rgb565)."""
+    b = bytearray(raw)
+    for i in range(0, len(b), 3):
+        b[i] &= 0xF8
+        b[i + 1] &= 0xFC
+        b[i + 2] &= 0xF8
+    return bytes(b)
 
 
 def rgb_of(fb):
     c = fb.canvas
     if isinstance(c, pixels.RGBCanvas):
-        return bytes(c.pixels)
+        return cut(c.pixels)
     out = bytearray()
     for y in range(fb.height):
         for x in range(fb.width):
             out.extend(c.get(x, y))
     return bytes(out)
+
+
+def cut_frames(value):
+    """The browser's whole-frame pixels (hex) in a test's JSON, cut to the panels' precision."""
+    if isinstance(value, str) and len(value) == FRAME_HEX:
+        return cut(bytes.fromhex(value)).hex()
+    if isinstance(value, list):
+        return [cut_frames(v) for v in value]
+    if isinstance(value, dict):
+        return {k: cut_frames(v) for k, v in value.items()}
+    return value
+
+
+class CutFrames:
+    """Stands in for a test module's subprocess: the browser's frames come back cut."""
+
+    def __init__(self, real):
+        self.real = real
+
+    def check_output(self, *a, **k):
+        import json
+        return json.dumps(cut_frames(json.loads(self.real.check_output(*a, **k))))
 
 
 failures = []
@@ -136,7 +173,7 @@ def edges():
     same("clear hands palette slots out again", cleared)
 
 
-class ViewCanvas(pixels.BitmapCanvas):
+class ViewCanvas(pixels.Rgb565Canvas):
     """The stand-in canvas, readable like an RGBCanvas (for the animation tests)."""
 
     @property
@@ -149,28 +186,11 @@ class ViewCanvas(pixels.BitmapCanvas):
 
 
 class FastFramebuffer(pixels.Framebuffer):
-    """For the animations: a palette with room for every color. The board's has 255 slots, and the
-    warp animation at full brightness needs more (a known problem from before the fast drawing,
-    reported below); this checks only that the fast path draws the same pixels."""
+    """The board's canvas, readable like an RGBCanvas, for the animation tests (warp at full
+    brightness included: it needs up to 435 colors, which the old 255-slot palette could not hold)."""
 
     def __init__(self, width, height, font=pixels.font3x5, canvas=None):
-        super().__init__(width, height, font, canvas or ViewCanvas(Bitmap(width, height, 4096), [0] * 4096, tools=TOOLS))
-
-
-def palette_need():
-    """Known problem (2026-12-17, from before this change): animations that never clear keep
-    adding colors, and the board's palette has 255 slots. Reports the most colors one needs."""
-    import json
-    import subprocess
-    js = json.loads(subprocess.check_output(["node", os.path.join(HERE, "js_idles.js")], cwd=ROOT))
-    worst = (0, None)
-    for run in js["runs"]:
-        seen = set()
-        for hx in run["frames"].values():
-            raw = bytes.fromhex(hx)
-            seen.update(raw[i:i + 3] for i in range(0, len(raw), 3))
-        worst = max(worst, (len(seen), "%s seed %d brightness %s" % (run["name"], run["seed"], run["brightness"])))
-    print("KNOWN  most colors one animation needs: %d (%s); the board's palette has 255" % worst)
+        super().__init__(width, height, font, canvas or ViewCanvas(Bitmap(width, height, 65536), tools=TOOLS))
 
 
 def animations():
@@ -179,13 +199,15 @@ def animations():
     import test_life
     plain = pixels.Framebuffer
     pixels.Framebuffer = FastFramebuffer
+    test_idles.subprocess, test_life.subprocess = CutFrames(test_idles.subprocess), CutFrames(test_life.subprocess)
     try:
-        print("The idle animations on the board's fast canvas:")
+        print("The idle animations on the board's canvas:")
         a = test_idles.main()
-        print("The Game of Life on the board's fast canvas:")
+        print("The Game of Life on the board's canvas:")
         b = test_life.main()
     finally:
         pixels.Framebuffer = plain
+        test_idles.subprocess, test_life.subprocess = test_idles.subprocess.real, test_life.subprocess.real
     return (a or 0) + (b or 0)
 
 
@@ -193,10 +215,11 @@ def main():
     import test_screens as ts
     ts.fresh = fast_fb
     ts.hexof = lambda fb: rgb_of(fb).hex()
-    print("Every screen of test_screens.py on the board's fast canvas:")
+    ts.subprocess = CutFrames(ts.subprocess)
+    print("Every screen of test_screens.py on the board's canvas:")
     code = ts.main()
+    ts.subprocess = ts.subprocess.real
     code = (code or 0) + animations()
-    palette_need()
     edges()
     for f in failures:
         print("FAIL  " + f)
@@ -204,7 +227,7 @@ def main():
         failures.append("the fast path was not used (fills %d, glyph copies %d)" % (TOOLS.fills, TOOLS.blits))
         print("FAIL  " + failures[-1])
     ok = not code and not failures
-    print("fast canvas: %s (%d fills and %d glyph copies made)" % ("all passed" if ok else "FAILED", TOOLS.fills, TOOLS.blits))
+    print("board canvas: %s (%d fills and %d glyph copies made)" % ("all passed" if ok else "FAILED", TOOLS.fills, TOOLS.blits))
     return 0 if ok else 1
 
 
