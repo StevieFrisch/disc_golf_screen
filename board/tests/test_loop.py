@@ -773,7 +773,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v21"
+    assert board_app.FIRMWARE == "py-v22"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
@@ -878,6 +878,31 @@ def clocks_with_seconds_check_in_every_10_s_just_after_a_second_ticks():
             assert all((437 + at) % 1000 <= board_app.TICK_WINDOW_MS for at in asked[1:]), (style, [(437 + at) % 1000 for at in asked])
         else:
             assert all(b2 - a == 10000 for a, b2 in zip(asked, asked[1:])), (style, asked)  # no seconds shown: no waiting
+
+@test
+def world_clock_draws_its_cities_and_redraws_each_minute():
+    """Owner, 2026-12-17: the world clock style (1A, 2B, 3B by how many cities); no seconds, so a redraw a minute."""
+    for n, most in ((1, 3), (2, 3), (4, 3)):
+        b, s = make()
+        world = [{"label": "LONDON", "offset": 0, "rise": 480, "set": 952}, {"label": "TOKYO", "offset": 540, "rise": 405, "set": 990},
+                 {"label": "SYDNEY", "offset": 660, "rise": 342, "set": 1200}, {"label": "KOLKATA", "offset": 330, "rise": 370, "set": 1015}][:n]
+        r = reply([], events=UPCOMING, idle="basket", state="clock", utcOffset=-300,
+                  clock={"style": "world", "date": "2026-12-16", "wd": 3, "rise": 427, "set": 973, "world": world,
+                         "days": ["DEC 14", "DEC 15", "DEC 16", "DEC 17", "DEC 18"]})
+        r["serverTime"] = "2026-12-16T20:42:00.000Z"
+        s.answer = (200, r)
+        b.checkin_ms = 600000
+        t, redraws = 0, 0
+        while t < 61000:
+            if b.step(t):
+                redraws += 1
+                fb = pixels.Framebuffer(128, 64)
+                screens.draw_clock(fb, r["display"]["clock"], b.clock_ms(t), -300)
+                assert b.fb.canvas.pixels == fb.canvas.pixels, (n, t)
+            t += board_app.FRAME_MS
+        assert redraws <= most, (n, redraws)  # the first drawing and once a minute
+        assert not b.wait_for_tick(b.next_checkin_at or 0), "no seconds: check-ins do not wait for a tick"
+
 
 @test
 def transit_with_nothing_left_shows_the_idle_screen():

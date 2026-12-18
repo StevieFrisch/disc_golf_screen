@@ -23,7 +23,8 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?weather=<layout>|all (made-up weather), ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner
+ * ?weather=<layout>|all (made-up weather), ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner|world
+ * (the world clock with ?world=1..4 made-up cities, default 2)
  * (sample data only; with a server the phone decides).
  *
  * ?source=python shows the board's real Python code instead (board/tools/run_on_laptop.py,
@@ -33,7 +34,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v21";
+  var FIRMWARE = "web-v22";  // 22: the world clock (2026-12-17)
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   var SONG_CLOCK_SLACK_MS = 1500; /* a new reading moves the song's clock only when further off (a seek) */
@@ -130,7 +131,14 @@
     if (state.display) return state.display.state === "clock" && state.display.clock ? state.display.clock : null;
     if (mode !== "sample" || !params.get("clock")) return null;
     var d = new Date(), pad = function (n) { return (n < 10 ? "0" : "") + n; };
-    return { style: params.get("clock"), date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), wd: d.getDay(), rise: 427, set: 973 };
+    var info = { style: params.get("clock"), date: d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()), wd: d.getDay(), rise: 427, set: 973 };
+    if (info.style === "world") {
+      var n = Math.max(1, Math.min(4, parseInt(params.get("world"), 10) || 2)), MON = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+      info.world = [{ label: "LONDON", offset: 0, rise: 484, set: 953 }, { label: "TOKYO", offset: 540, rise: 405, set: 990 },
+        { label: "SYDNEY", offset: 660, rise: 342, set: 1200 }, { label: "KOLKATA", offset: 330, rise: 370, set: 1015 }].slice(0, n);
+      info.days = [-2, -1, 0, 1, 2].map(function (k) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + k); return MON[x.getMonth()] + " " + x.getDate(); });
+    }
+    return info;
   }
   function clockShown() {
     return Boolean(clockInfo() && !(state.display && !state.display.on) && state.snapshot && !state.pages.length && (state.timeBase || mode === "sample"));

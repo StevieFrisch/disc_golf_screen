@@ -1236,9 +1236,21 @@ var Screens = (function () {
    *   edge     dots around the edge from the top middle, one for each minute gone by (the rest dark),
    *            an amber dot for the seconds; the time at 3x in the middle, the date under it
    *   corner   just "3:42 PM", small and gray, in the bottom right corner
+   *   world    (owner, 2026-12-17; options 1A, 2B and 3B of worldclock-options.png) clock.world = 1 to 4
+   *            cities [{ label, offset (minutes from UTC now), rise, set (minutes after the city's own
+   *            midnight) }] and clock.days = his date two days either side ("DEC 16"; days[2] today).
+   *            The layout follows how many: one (1A) the city top left (medium), sun or moon top right,
+   *            its time in warm digits at 5x as the digits clock, its day and date at y 45, how far from
+   *            home at y 55; two (2B) stacked halves: sun or moon x 1, the city x 15 (y + 5), its short
+   *            day and how far at y + 17, the time at 3x ending at x 112 (y + 8), AM/PM x 116, a line
+   *            at y 31; three or four (3B) cards two per panel (three: the third across the bottom):
+   *            the city, sun or moon at its right, the time at 2x (y + 11), the day and how far (y + 24;
+   *            across: y + 16 at x 70), lines at x 63 and y 31. Sun: day there (rise <= its time < set);
+   *            amber: another day than his. A name too wide for the medium font is small, shortened
+   *            at whole words. No cities: the digits clock.
    */
   var SIN120 = [0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,809,839,866,891,914,934,951,966,978,988,995,999,1000,999,995,988,978,966,951,934,914,891,866,839,809,777,743,707,669,629,588,545,500,454,407,358,309,259,208,156,105,52,0,-52,-105,-156,-208,-259,-309,-358,-407,-454,-500,-545,-588,-629,-669,-707,-743,-777,-809,-839,-866,-891,-914,-934,-951,-966,-978,-988,-995,-999,-1000,-999,-995,-988,-978,-966,-951,-934,-914,-891,-866,-839,-809,-777,-743,-707,-669,-629,-588,-545,-500,-454,-407,-358,-309,-259,-208,-156,-105,-52];
-  var CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
+  var CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner", "world"];
   var DAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
   var MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
   var CK = { warm: [255, 190, 120], gray: [120, 120, 120], amber: [255, 140, 0], white: [255, 255, 255] };
@@ -1271,7 +1283,8 @@ var Screens = (function () {
   function clockState(clock, msUtc, offset) {
     var st = clockStyle(clock), t = clockAt(msUtc, offset);
     var secs = st === "analog" || st === "binary" || st === "edge";
-    return [st, t.h, t.m, secs ? t.s : -1, String(clock.date || ""), clock.wd, clock.rise, clock.set].join("|");
+    var world = st === "world" ? JSON.stringify([clock.world || [], clock.days || []]) : "";
+    return [st, t.h, t.m, secs ? t.s : -1, String(clock.date || ""), clock.wd, clock.rise, clock.set, world].join("|");
   }
 
   function clockLine(fb, x0, y0, x1, y1, c, w) {
@@ -1373,16 +1386,107 @@ var Screens = (function () {
     fb.drawTextCenter(joinText(joinText(dt.short, dt.md), ampm(t)), 40, CK.gray);
   }
 
+  /* ---------- the world clock ---------- */
+  var WORLD_LINE = [70, 70, 70];
+  /* Each city now: its time, how many days from his (-1, 0, 1), its weekday and date, day or night there, minutes from his time. */
+  function worldCities(clock, msUtc, offset) {
+    var um = mod(Math.floor(msUtc / 60000), 1440), home = Math.floor((um + Math.floor(offset || 0)) / 1440);
+    return (Array.isArray(clock.world) ? clock.world : []).slice(0, 4).map(function (c) {
+      c = c && typeof c === "object" ? c : {};
+      var off = typeof c.offset === "number" ? Math.floor(c.offset) : 0, local = um + off;
+      var shift = Math.floor(local / 1440) - home, lm = mod(local, 1440);
+      var rise = typeof c.rise === "number" ? c.rise : 360, set = typeof c.set === "number" ? c.set : 1080;
+      var wd = typeof clock.wd === "number" && Math.floor(clock.wd) === clock.wd ? mod(clock.wd + shift, 7) : null;
+      return { label: String(c.label || "?"), t: { h: Math.floor(lm / 60), m: lm % 60, s: 0 }, shift: shift, wd: wd,
+        md: (Array.isArray(clock.days) ? clock.days[shift + 2] : "") || "", day: lm >= rise && lm < set, diff: off - Math.floor(offset || 0) };
+    });
+  }
+  /* How far from his time: "+14H", "+5:30H", "-3H"; long: "+14 HRS FROM HOME", "SAME TIME AS HOME". */
+  function worldDiff(min, long) {
+    var a = Math.abs(min), h = Math.floor(a / 60), m = a % 60;
+    var s = (min < 0 ? "-" : "+") + h + (m ? ":" + (m < 10 ? "0" : "") + m : "");
+    if (!long) return s + "H";
+    if (!min) return "SAME TIME AS HOME";
+    return s + (a === 60 ? " HR" : " HRS") + " FROM HOME";
+  }
+  function worldDay(c, short) { return c.wd === null ? "" : short ? DAYS[c.wd].slice(0, 3) : DAYS[c.wd]; }
+  function worldSky(fb, c, x, y) { wxIcon(fb, c.day ? "clear" : "clearn", "S", x, y); }
+  /* Text cut to w pixels in the small font: whole words dropped from the end, then letters. */
+  function worldFit(fb, t, w) {
+    var words = t.split(" ");
+    while (fb.textWidth(t) > w && words.length > 1) { words.pop(); t = words.join(" "); }
+    while (t.length && fb.textWidth(t) > w) t = t.slice(0, -1);
+    return t.replace(/\s+$/, "");
+  }
+  /* A name in w pixels: medium when it fits, else small; two: on two small lines (y - 1, y + 5) when one
+     is not enough (the first line as many whole words as fit); else shortened. */
+  function worldName(fb, name, x, y, w, c, two) {
+    if (mediumWidth(name) <= w) { mediumText(fb, name, x, y, c); return; }
+    if (fb.textWidth(name) <= w || !two || name.indexOf(" ") === -1) { fb.drawText(worldFit(fb, name, w), x, y + 1, c); return; }
+    var words = name.split(" "), n = 1;
+    while (n < words.length - 1 && fb.textWidth(words.slice(0, n + 1).join(" ")) <= w) n++;
+    fb.drawText(worldFit(fb, words.slice(0, n).join(" "), w), x, y - 1, c);
+    fb.drawText(worldFit(fb, words.slice(n).join(" "), w), x, y + 5, c);
+  }
+  function drawWorldOne(fb, c) {
+    worldName(fb, c.label, 2, 2, 110, CK.warm);
+    worldSky(fb, c, 116, 1);
+    var txt = hm12(c.t), w = scaledWidth(fb, txt, 5), x = Math.floor((fb.width - w) / 2) - 6;
+    drawScaled(fb, txt, x, 13, CK.warm, 5);
+    fb.drawText(ampm(c.t), x + w + 3, 33, scale(CK.warm, 0.6));
+    fb.drawTextCenter(joinText(worldDay(c, false), c.md), 45, CK.gray);
+    fb.drawTextCenter(worldDiff(c.diff, true), 55, c.shift ? CK.amber : CK.gray);
+  }
+  function drawWorldTwo(fb, list) {
+    for (var k = 0; k < 2; k++) {
+      var c = list[k], y0 = k * 32, txt = hm12(c.t), tx = 113 - scaledWidth(fb, txt, 3);
+      worldSky(fb, c, 1, y0 + 4);
+      worldName(fb, c.label, 15, y0 + 5, tx - 4 - 15, CK.warm, true);
+      fb.drawText(joinText(worldDay(c, true), worldDiff(c.diff, false)), 15, y0 + 17, c.shift ? CK.amber : CK.gray);
+      drawScaled(fb, txt, tx, y0 + 8, CK.warm, 3);
+      fb.drawText(ampm(c.t), 116, y0 + 18, scale(CK.warm, 0.6));
+    }
+    fb.fillRect(2, 31, 124, 1, WORLD_LINE);
+  }
+  function worldCard(fb, c, x0, y0, wide) {
+    var right = x0 + (wide ? 124 : 60), txt = hm12(c.t);
+    worldSky(fb, c, right - 10, y0);
+    worldName(fb, c.label, x0 + 2, y0 + 1, right - 14 - x0, CK.warm);
+    drawScaled(fb, txt, x0 + 2, y0 + 11, CK.warm, 2);
+    fb.drawText(ampm(c.t), x0 + 5 + scaledWidth(fb, txt, 2), y0 + 16, scale(CK.warm, 0.6));
+    fb.drawText(joinText(worldDay(c, true), worldDiff(c.diff, false)), wide ? x0 + 70 : x0 + 2, wide ? y0 + 16 : y0 + 24, c.shift ? CK.amber : CK.gray);
+  }
+  function drawWorldCards(fb, list) {
+    if (list.length >= 4) {
+      for (var i = 0; i < 4; i++) worldCard(fb, list[i], (i % 2) * 64, Math.floor(i / 2) * 32, false);
+      fb.fillRect(63, 2, 1, 60, WORLD_LINE);
+    } else {
+      worldCard(fb, list[0], 0, 0, false);
+      worldCard(fb, list[1], 64, 0, false);
+      worldCard(fb, list[2], 0, 32, true);
+      fb.fillRect(63, 2, 1, 28, WORLD_LINE);
+    }
+    fb.fillRect(2, 31, 124, 1, WORLD_LINE);
+  }
+  function drawClockWorld(fb, clock, msUtc, offset) {
+    var list = worldCities(clock, msUtc, offset);
+    if (list.length === 1) drawWorldOne(fb, list[0]);
+    else if (list.length === 2) drawWorldTwo(fb, list);
+    else drawWorldCards(fb, list);
+  }
+
   function drawClock(fb, clock, msUtc, offset) {
     clock = clock || {};
     var st = clockStyle(clock), t = clockAt(msUtc, offset), dt = clockDate(clock);
     if (st === "sun" && !hasSun(clock)) st = "digits";
+    if (st === "world" && !(Array.isArray(clock.world) && clock.world.length)) st = "digits";
     if (st === "digits") drawClockDigits(fb, t, dt);
     else if (st === "analog") drawClockAnalog(fb, t, dt);
     else if (st === "words") drawClockWords(fb, t);
     else if (st === "binary") drawClockBinary(fb, t);
     else if (st === "sun") drawClockSun(fb, t, clock);
     else if (st === "edge") drawClockEdge(fb, t, dt);
+    else if (st === "world") drawClockWorld(fb, clock, msUtc, offset);
     else fb.drawTextRight(hm12(t) + " " + ampm(t), fb.width - 3, 58, [150, 150, 150]);
   }
 

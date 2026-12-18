@@ -312,6 +312,11 @@
     .tr-row.lifted.combining { opacity: 0.8; }
     .icon-btn.grip { touch-action: none; cursor: grab; background: none; color: var(--muted); }
     .icon-btn.trash { background: none; color: #ff6b6b; }
+    .world-row { gap: 6px; }
+    .world-row .world-text { flex: 1; min-width: 0; }
+    .world-row .world-text input[type="text"] { min-height: 40px; padding: 6px 10px; }
+    .world-row .world-text span { display: block; color: var(--muted); font-size: 0.8125rem; margin-top: 4px; overflow-wrap: anywhere; }
+    .world-row .icon-btn { min-width: 40px; background: none; color: var(--soft); }
     .tr-follow-text .text-btn { display: inline-block; min-height: 32px; padding: 0; font-size: 0.875rem; margin-top: 2px; }
     .dir-picks { list-style: none; margin: 0; padding: 0; }
     .sub-head { margin-top: 18px; }
@@ -698,6 +703,19 @@
             <input type="checkbox" id="sp-cover">
           </div>
         </div>
+        <div id="sp-colors-area">
+          <h3 class="group-caption" id="sp-colors-label" style="margin-top: 16px">Cover color correction</h3>
+          <fieldset>
+            <legend class="sr-legend">Cover color correction</legend>
+            <div class="segmented" id="sp-colors">
+              <label><input type="radio" name="sp-colors" value="off">Off</label>
+              <label><input type="radio" name="sp-colors" value="low">Low</label>
+              <label><input type="radio" name="sp-colors" value="medium">Medium</label>
+              <label><input type="radio" name="sp-colors" value="high">High</label>
+            </div>
+          </fieldset>
+          <p class="foot" id="sp-colors-note"></p>
+        </div>
       </section>
     </div>
 
@@ -801,6 +819,22 @@
           <legend class="sr-legend">Clock style</legend>
           <div class="group options thumbs" id="clock-styles"></div>
         </fieldset>
+      </section>
+      <section aria-labelledby="world-title" id="world-section" hidden>
+        <h2 id="world-title">World clock</h2>
+        <div class="group" id="world-cities"></div>
+        <p class="foot" id="world-note"></p>
+        <div class="group pad tr-find" id="world-find">
+          <form id="world-form" novalidate>
+            <label for="world-q">Add a city</label>
+            <div class="add-row">
+              <input type="text" id="world-q" autocomplete="off" maxlength="60" placeholder="London or Tokyo">
+              <button type="submit" id="world-search">Search</button>
+            </div>
+          </form>
+          <p class="muted" id="world-error" role="alert"></p>
+          <ul class="results" id="world-results" aria-label="Cities found" hidden></ul>
+        </div>
       </section>
     </div>
 
@@ -2355,7 +2389,7 @@
 
       /* ---------- Clock page ---------- */
 
-      var CLOCK_NAMES = { digits: "Big digits", analog: "Analog", words: "Word clock", binary: "Binary", sun: "Sun arc", edge: "Minutes around the edge", corner: "Time in the corner" };
+      var CLOCK_NAMES = { digits: "Big digits", analog: "Analog", words: "Word clock", binary: "Binary", sun: "Sun arc", edge: "Minutes around the edge", corner: "Time in the corner", world: "World clock" };
       function renderClock() {
         var box = $("clock-styles"), style = data.settings.clockStyle || "digits";
         if (!box.children.length) {
@@ -2381,7 +2415,120 @@
           });
         }
         box.querySelectorAll("input").forEach(function (r) { r.checked = r.value === style; });
+        renderWorld();
       }
+
+      /* ---------- World clock (Clock page, owner 2026-12-17): up to 4 cities; the board's layout follows how many ---------- */
+
+      var WORLD_MAX = 4;
+      var UP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 15l6-6 6 6"/></svg>';
+      var DOWN_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>';
+      function worldCities() { var w = data.settings.worldClock; return w && Array.isArray(w.cities) ? w.cities : []; }
+      function worldTimeThere(tz) {
+        try { return new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: tz }); } catch (e) { return ""; }
+      }
+      function saveWorld(list, focusSel) {
+        return save({ worldClock: { cities: list } }).then(function () {
+          var f = focusSel && document.querySelector(focusSel);
+          if (f && !f.disabled) f.focus();
+        });
+      }
+      function renderWorld() {
+        var on = (data.settings.clockStyle || "digits") === "world";
+        $("world-section").hidden = !on;
+        if (!on) return;
+        var list = worldCities(), box = $("world-cities");
+        box.textContent = "";
+        if (!list.length) {
+          var empty = el("div", "cell");
+          empty.appendChild(el("span", "muted", "No cities yet. Add one below."));
+          box.appendChild(empty);
+        }
+        list.forEach(function (c, i) {
+          var row = el("div", "cell world-row"), text = el("div", "world-text"), input = el("input");
+          input.type = "text";
+          input.maxLength = 14;
+          input.value = c.label || c.name;
+          input.setAttribute("data-id", "world-label-" + i);
+          input.setAttribute("aria-label", "Name on the board for " + c.name);
+          input.addEventListener("change", function () {
+            var next = worldCities().map(function (x) { return Object.assign({}, x); });
+            next[i].label = this.value.trim();
+            saveWorld(next);
+          });
+          text.appendChild(input);
+          var now = worldTimeThere(c.tz);
+          text.appendChild(el("span", null, [c.name, c.region].filter(Boolean).join(", ") + (now ? " \u00b7 " + now + " there" : "")));
+          row.appendChild(text);
+          [["up", UP_SVG, "Move " + c.name + " up", i === 0, i - 1], ["down", DOWN_SVG, "Move " + c.name + " down", i === list.length - 1, i + 1]].forEach(function (b) {
+            var btn = el("button", "icon-btn");
+            btn.type = "button";
+            btn.innerHTML = b[1];
+            btn.setAttribute("aria-label", b[2]);
+            btn.setAttribute("data-id", "world-" + b[0] + "-" + i);
+            btn.disabled = b[3];
+            btn.addEventListener("click", function () {
+              var next = worldCities().slice(), j = b[4], t = next[i];
+              next[i] = next[j];
+              next[j] = t;
+              // Focus follows the city that moved: its button the same way, or its name at the end of the list.
+              saveWorld(next, j === 0 || j === next.length - 1 ? 'input[data-id="world-label-' + j + '"]' : 'button[data-id="world-' + b[0] + "-" + j + '"]');
+            });
+            row.appendChild(btn);
+          });
+          var trash = el("button", "icon-btn trash");
+          trash.type = "button";
+          trash.innerHTML = TRASH_SVG;
+          trash.setAttribute("aria-label", "Remove " + c.name);
+          trash.setAttribute("data-id", "world-remove-" + i);
+          trash.addEventListener("click", function () {
+            var next = worldCities().filter(function (_, k) { return k !== i; });
+            saveWorld(next, next.length ? 'input[data-id="world-label-' + Math.min(i, next.length - 1) + '"]' : "#world-q");
+          });
+          row.appendChild(trash);
+          box.appendChild(row);
+        });
+        var full = list.length >= WORLD_MAX;
+        $("world-find").hidden = full;
+        $("world-note").textContent = (list.length === 1 ? "One city: its time in big digits." : list.length === 2 ? "Two cities: one above the other."
+          : list.length > 2 ? "Three or four cities: cards, two on each panel." : "With no cities the board shows the big digits clock.")
+          + (full ? " Remove a city to add another." : " Up to " + WORLD_MAX + " cities; the name on the board can be your own (up to 14 letters).");
+      }
+      $("world-form").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var q = $("world-q").value.trim(), search = $("world-search"), results = $("world-results");
+        $("world-error").textContent = "";
+        results.hidden = true;
+        if (q.length < 2) { $("world-error").textContent = "Type a city, like London or Tokyo."; $("world-q").focus(); return; }
+        search.disabled = true;
+        search.textContent = "Searching...";
+        getJson("/api/clock/search?q=" + encodeURIComponent(q)).then(function (r) {
+          search.disabled = false;
+          search.textContent = "Search";
+          results.textContent = "";
+          if (!r.results.length) { $("world-error").textContent = "No city matches. Try its full name."; return; }
+          r.results.forEach(function (p) {
+            var li = el("li"), b = el("button", "pick"), now = worldTimeThere(p.tz);
+            b.type = "button";
+            b.appendChild(el("strong", null, p.name));
+            b.appendChild(el("span", null, [p.region, now ? now + " there" : ""].filter(Boolean).join(" \u00b7 ")));
+            b.disabled = worldCities().length >= WORLD_MAX;
+            b.addEventListener("click", function () {
+              var next = worldCities().concat([{ name: p.name, region: p.region, tz: p.tz, lat: p.lat, lon: p.lon, label: p.name }]);
+              results.hidden = true;
+              $("world-q").value = "";
+              saveWorld(next, 'input[data-id="world-label-' + (next.length - 1) + '"]');
+            });
+            li.appendChild(b);
+            results.appendChild(li);
+          });
+          results.hidden = false;
+        }).catch(function (err) {
+          search.disabled = false;
+          search.textContent = "Search";
+          $("world-error").textContent = failText(err);
+        });
+      });
 
       /* ---------- Transit (MBTA) ---------- */
 
@@ -2929,6 +3076,15 @@
         }
         $("sp-account-note").classList.toggle("warn-text", Boolean(sp.ended || (sp.signedIn && days <= 14) || sp.waitingWhy === "client"));
         $("sp-cover").checked = data.settings.spotifyCover !== false;
+        var look = data.settings.coverColors || "medium";
+        $("sp-colors-area").hidden = data.settings.spotifyCover === false;
+        $("sp-colors").querySelectorAll("input").forEach(function (x) { x.checked = x.value === look; x.setAttribute("aria-describedby", "sp-colors-label sp-colors-note"); });
+        $("sp-colors-note").textContent = ({
+          off: "Off: the cover's colors as Spotify sends them. The LEDs show in-between shades much brighter than a screen does, so covers look pale.",
+          low: "Low: in-between shades a little darker, colors a little deeper.",
+          medium: "Medium: shades and colors about as they look on a screen.",
+          high: "High: deeper still; dark parts of a cover may go black."
+        })[look] || "";
         renderSpotifyNow();
       }
 
@@ -3001,6 +3157,13 @@
       });
 
       $("sp-cover").addEventListener("change", function () { save({ spotifyCover: this.checked }); });
+      $("sp-colors").querySelectorAll("input").forEach(function (x) {
+        x.addEventListener("change", function () {
+          if (!this.checked) return;
+          var me = this;
+          save({ coverColors: this.value }).then(function () { me.focus(); });
+        });
+      });
       $("sp-signout").addEventListener("click", function () {
         if (!confirm("Sign out of Spotify? The board stops showing Spotify until someone signs in again.")) return;
         say("Signing out...");

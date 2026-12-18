@@ -1411,7 +1411,7 @@ def draw_transit(fb, transit, elapsed_ms, clock, mem=_NO_MEM):
 # ---------- Clock (port of the clock part of js/screens.js; pixel map there) ----------
 
 SIN120 = (0,52,105,156,208,259,309,358,407,454,500,545,588,629,669,707,743,777,809,839,866,891,914,934,951,966,978,988,995,999,1000,999,995,988,978,966,951,934,914,891,866,839,809,777,743,707,669,629,588,545,500,454,407,358,309,259,208,156,105,52,0,-52,-105,-156,-208,-259,-309,-358,-407,-454,-500,-545,-588,-629,-669,-707,-743,-777,-809,-839,-866,-891,-914,-934,-951,-966,-978,-988,-995,-999,-1000,-999,-995,-988,-978,-966,-951,-934,-914,-891,-866,-839,-809,-777,-743,-707,-669,-629,-588,-545,-500,-454,-407,-358,-309,-259,-208,-156,-105,-52)
-CLOCK_STYLES = ("digits", "analog", "words", "binary", "sun", "edge", "corner")
+CLOCK_STYLES = ("digits", "analog", "words", "binary", "sun", "edge", "corner", "world")
 DAYS = ("SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY")
 MONTHS3 = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 CK = {"warm": (255, 190, 120), "gray": (120, 120, 120), "amber": (255, 140, 0), "white": (255, 255, 255)}
@@ -1478,7 +1478,8 @@ def clock_state(clock, ms_utc, offset):
     st = clock_style(clock)
     t = clock_at(ms_utc, offset)
     secs = st in CLOCK_SECONDS_STYLES
-    return (st, t[0], t[1], t[2] if secs else -1, str(clock.get("date") or ""), clock.get("wd"), clock.get("rise"), clock.get("set"))
+    world = repr((clock.get("world") or [], clock.get("days") or [])) if st == "world" else ""
+    return (st, t[0], t[1], t[2] if secs else -1, str(clock.get("date") or ""), clock.get("wd"), clock.get("rise"), clock.get("set"), world)
 
 
 def _clock_line(fb, x0, y0, x1, y1, c, w):
@@ -1630,12 +1631,150 @@ def _clock_edge(fb, t, dt):
     fb.draw_text_center(_join(_join(dt[1], dt[2]), _ampm(t)), 40, CK["gray"])
 
 
+# ---------- the world clock (owner, 2026-12-17; pixel map in js/screens.js, "world") ----------
+
+WORLD_LINE = (70, 70, 70)
+
+
+def _world_cities(clock, ms_utc, offset):
+    """Each city now: its time, days from his (-1, 0, 1), weekday and date, day or night, minutes from his time."""
+    um = (ms_utc // 60000) % 1440
+    home_off = int(math.floor(offset or 0))
+    home = (um + home_off) // 1440
+    world = clock.get("world")
+    days = clock.get("days")
+    wd0 = clock.get("wd")
+    out = []
+    for c in (world if isinstance(world, list) else [])[:4]:
+        c = c if isinstance(c, dict) else {}
+        off = int(math.floor(c["offset"])) if _num(c.get("offset")) else 0
+        local = um + off
+        shift = local // 1440 - home
+        lm = local % 1440
+        rise = c["rise"] if _num(c.get("rise")) else 360
+        sset = c["set"] if _num(c.get("set")) else 1080
+        wd = (int(wd0) + shift) % 7 if _num(wd0) and wd0 == int(wd0) else None
+        md = (days[shift + 2] if isinstance(days, list) and 0 <= shift + 2 < len(days) else "") or ""
+        out.append({"label": str(c.get("label") or "?"), "t": (lm // 60, lm % 60, 0), "shift": shift, "wd": wd,
+                    "md": md, "day": rise <= lm < sset, "diff": off - home_off})
+    return out
+
+
+def _world_diff(m, long):
+    """How far from his time: "+14H", "+5:30H", "-3H"; long: "+14 HRS FROM HOME", "SAME TIME AS HOME"."""
+    a = abs(m)
+    s = ("-" if m < 0 else "+") + str(a // 60) + (":%02d" % (a % 60) if a % 60 else "")
+    if not long:
+        return s + "H"
+    if not m:
+        return "SAME TIME AS HOME"
+    return s + (" HR" if a == 60 else " HRS") + " FROM HOME"
+
+
+def _world_day(c, short):
+    if c["wd"] is None:
+        return ""
+    return DAYS[c["wd"]][:3] if short else DAYS[c["wd"]]
+
+
+def _world_sky(fb, c, x, y):
+    _wx_icon(fb, "clear" if c["day"] else "clearn", "S", x, y)
+
+
+def _world_fit(fb, t, w):
+    words = t.split(" ")
+    while fb.text_width(t) > w and len(words) > 1:
+        words.pop()
+        t = " ".join(words)
+    while t and fb.text_width(t) > w:
+        t = t[:-1]
+    return t.rstrip()
+
+
+def _world_name(fb, name, x, y, w, c, two=False):
+    """A name in w pixels: medium when it fits, else small; two: two small lines when one is not enough."""
+    if medium_width(name) <= w:
+        medium_text(fb, name, x, y, c)
+        return
+    if fb.text_width(name) <= w or not two or " " not in name:
+        fb.draw_text(_world_fit(fb, name, w), x, y + 1, c)
+        return
+    words = name.split(" ")
+    n = 1
+    while n < len(words) - 1 and fb.text_width(" ".join(words[:n + 1])) <= w:
+        n += 1
+    fb.draw_text(_world_fit(fb, " ".join(words[:n]), w), x, y - 1, c)
+    fb.draw_text(_world_fit(fb, " ".join(words[n:]), w), x, y + 5, c)
+
+
+def _world_one(fb, c):
+    _world_name(fb, c["label"], 2, 2, 110, CK["warm"])
+    _world_sky(fb, c, 116, 1)
+    txt = _hm12(c["t"])
+    w = scaled_width(fb, txt, 5)
+    x = (fb.width - w) // 2 - 6
+    draw_scaled(fb, txt, x, 13, CK["warm"], 5)
+    fb.draw_text(_ampm(c["t"]), x + w + 3, 33, scale(CK["warm"], 0.6))
+    fb.draw_text_center(_join(_world_day(c, False), c["md"]), 45, CK["gray"])
+    fb.draw_text_center(_world_diff(c["diff"], True), 55, CK["amber"] if c["shift"] else CK["gray"])
+
+
+def _world_two(fb, cities):
+    for k in range(2):
+        c = cities[k]
+        y0 = k * 32
+        txt = _hm12(c["t"])
+        tx = 113 - scaled_width(fb, txt, 3)
+        _world_sky(fb, c, 1, y0 + 4)
+        _world_name(fb, c["label"], 15, y0 + 5, tx - 4 - 15, CK["warm"], True)
+        fb.draw_text(_join(_world_day(c, True), _world_diff(c["diff"], False)), 15, y0 + 17, CK["amber"] if c["shift"] else CK["gray"])
+        draw_scaled(fb, txt, tx, y0 + 8, CK["warm"], 3)
+        fb.draw_text(_ampm(c["t"]), 116, y0 + 18, scale(CK["warm"], 0.6))
+    fb.fill_rect(2, 31, 124, 1, WORLD_LINE)
+
+
+def _world_card(fb, c, x0, y0, wide):
+    right = x0 + (124 if wide else 60)
+    txt = _hm12(c["t"])
+    _world_sky(fb, c, right - 10, y0)
+    _world_name(fb, c["label"], x0 + 2, y0 + 1, right - 14 - x0, CK["warm"])
+    draw_scaled(fb, txt, x0 + 2, y0 + 11, CK["warm"], 2)
+    fb.draw_text(_ampm(c["t"]), x0 + 5 + scaled_width(fb, txt, 2), y0 + 16, scale(CK["warm"], 0.6))
+    fb.draw_text(_join(_world_day(c, True), _world_diff(c["diff"], False)), x0 + 70 if wide else x0 + 2, y0 + 16 if wide else y0 + 24,
+                 CK["amber"] if c["shift"] else CK["gray"])
+
+
+def _world_cards(fb, cities):
+    if len(cities) >= 4:
+        for i in range(4):
+            _world_card(fb, cities[i], (i % 2) * 64, (i // 2) * 32, False)
+        fb.fill_rect(63, 2, 1, 60, WORLD_LINE)
+    else:
+        _world_card(fb, cities[0], 0, 0, False)
+        _world_card(fb, cities[1], 64, 0, False)
+        _world_card(fb, cities[2], 0, 32, True)
+        fb.fill_rect(63, 2, 1, 28, WORLD_LINE)
+    fb.fill_rect(2, 31, 124, 1, WORLD_LINE)
+
+
+def _clock_world(fb, clock, ms_utc, offset):
+    cities = _world_cities(clock, ms_utc, offset)
+    if len(cities) == 1:
+        _world_one(fb, cities[0])
+    elif len(cities) == 2:
+        _world_two(fb, cities)
+    else:
+        _world_cards(fb, cities)
+
+
 def draw_clock(fb, clock, ms_utc, offset):
     clock = clock or {}
     st = clock_style(clock)
     t = clock_at(ms_utc, offset)
     dt = _clock_date(clock)
     if st == "sun" and not _has_sun(clock):
+        st = "digits"
+    if st == "world" and not (isinstance(clock.get("world"), list) and clock.get("world")):
         st = "digits"
     if st == "digits":
         _clock_digits(fb, t, dt)
@@ -1649,6 +1788,8 @@ def draw_clock(fb, clock, ms_utc, offset):
         _clock_sun(fb, t, clock)
     elif st == "edge":
         _clock_edge(fb, t, dt)
+    elif st == "world":
+        _clock_world(fb, clock, ms_utc, offset)
     else:
         fb.draw_text_right(_hm12(t) + " " + _ampm(t), fb.width - 3, 58, (150, 150, 150))
 

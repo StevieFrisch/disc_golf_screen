@@ -48,7 +48,9 @@ var Thumbs = (function () {
     more: { before: false, after: true }, trains: [{ p: -120, go: null, mine: false }, { p: 160, go: 40, mine: true }, { p: 437, go: null, mine: false }] };
   function one(view, next) { var o = {}; for (var k in ONE) o[k] = ONE[k]; o.view = view; return { order: "fixed", rows: [row(RED, false, next)], one: o }; }
   var AT = (20 * 3600 + 42 * 60 + 27) * 1000, OFFSET = -300;   // 3:42:27 PM in Boston
-  var CLOCK = { date: "2026-12-16", wd: 3, rise: 427, set: 973 };
+  var CLOCK = { date: "2026-12-16", wd: 3, rise: 427, set: 973,
+    world: [{ label: "LONDON", offset: 0, rise: 484, set: 953 }, { label: "TOKYO", offset: 540, rise: 405, set: 990 }],   // the world clock: two cities
+    days: ["DEC 14", "DEC 15", "DEC 16", "DEC 17", "DEC 18"] };
   /* Made-up weather: a December afternoon, snow on the way, windy into the weekend. */
   var WX_DAYS = [["WED", 38, 27, "snow", 1, 18, 32, 315, 80], ["THU", 31, 22, "cloudy", 2, 9, 18, 270, 20], ["FRI", 35, 24, "partly", 2, 7, 14, 225, 10],
     ["SAT", 41, 33, "rain", 1, 11, 20, 180, 60], ["SUN", 36, 25, "clear", 2, 16, 30, 315, 0], ["MON", 33, 21, "cloudy", 1, 8, 15, 0, 10], ["TUE", 37, 26, "partly", 2, 6, 12, 45, 10]];

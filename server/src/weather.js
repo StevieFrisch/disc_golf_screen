@@ -68,6 +68,23 @@ export async function search(env, q) {
   return { results };
 }
 
+/* The world clock's city search (owner, 2026-12-17): any city in the world, with its time zone (the same
+   Open-Meteo geocoding, no country filter). Nothing is stored. */
+export async function searchWorld(env, q) {
+  q = String(q || "").trim().slice(0, 60);
+  if (q.length < 2) return { results: [] };
+  const url = bases(env).geocode + "?" + new URLSearchParams({ name: q, count: "10", language: "en", format: "json" });
+  const res = await fetch(url, { headers: { accept: "application/json", "user-agent": USER_AGENT }, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) { const e = new Error("city search " + res.status); e.kind = res.status === 429 ? "busy" : "down"; throw e; }
+  const body = await res.json();
+  const seen = new Set();
+  const results = (body.results || [])
+    .filter((r) => typeof r.timezone === "string" && r.timezone)
+    .map((r) => { const p = cleanPlace({ name: r.name, region: [r.admin1 !== r.name ? r.admin1 : "", r.country].filter(Boolean).join(", "), lat: r.latitude, lon: r.longitude }); return p ? { ...p, tz: r.timezone } : null; })
+    .filter((p) => p && !seen.has(p.name + "|" + p.region) && seen.add(p.name + "|" + p.region));
+  return { results };
+}
+
 /* ---------- reading the forecast ---------- */
 
 async function read(env, place, now) {

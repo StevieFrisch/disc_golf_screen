@@ -17,9 +17,10 @@
  * on: when the board checks in (every FAST_CHECKIN_SECONDS in that state) or the phone's mirror
  * asks, if the last reading is older than FRESH_MS; and by the every-minute job as a fallback. Overwritten each time, never kept as a history (Spotify's rules). A 429 answer
  * stops all calls until its Retry-After has passed.
- * Album cover (D1 "spotify_art", the current album only): made once per album by spotify-art.js;
- * the song sent to the board carries only its id ("art"), the board downloads it from
- * /api/board/art when that id changes. A cover that could not be made is tried again after
+ * Album cover (D1 "spotify_art", the current album only): downloaded and shrunk once per album by
+ * spotify-art.js; the song sent to the board carries only an id ("art": the album's id and the color
+ * correction, settings.coverColors), the board downloads it from /api/board/art when that id changes,
+ * and the server applies the correction then. A cover that could not be made is tried again after
  * ART_RETRY_MS. Sign out deletes it too.
  * Sign out deletes the tokens and what was playing.
  * A sign-in belongs to the Spotify app it was made with: each one carries a fingerprint of the
@@ -32,7 +33,7 @@
  * (album covers) point at a fake Spotify.
  */
 import { getValue, putValue } from "./store.js";
-import { pickImage, coverId, fetchArt } from "./spotify-art.js";
+import { pickImage, coverId, fetchArt, artFromShrunk, coverLook, COVER_LOOKS } from "./spotify-art.js";
 
 const ACCOUNTS = "https://accounts.spotify.com";
 const API = "https://api.spotify.com/v1";
@@ -311,7 +312,7 @@ export function forFont(text) {
 /* Make the board's cover for this album, unless it is already made (or failed a moment ago). */
 async function ensureArt(env, url, id, now) {
   const stored = await getValue(env, "spotify_art");
-  if (stored && stored.id === id && (!stored.failed || now - stored.at < ART_RETRY_MS)) return;
+  if (stored && stored.id === id && (stored.failed ? now - stored.at < ART_RETRY_MS : stored.shrunk)) return;  // (covers made before the color correction kept no shrunk picture: made again)
   try {
     const imageBase = env.DEV === "1" && env.SPOTIFY_IMAGE_BASE ? env.SPOTIFY_IMAGE_BASE : null;
     await putValue(env, "spotify_art", { id, at: now, ...(await fetchArt(url, undefined, imageBase)) });
@@ -321,11 +322,16 @@ async function ensureArt(env, url, id, now) {
   }
 }
 
-/* The board's cover by id, or null (another album now, or it could not be made). */
+/* The board's cover by id ("<album's id>.<color correction>"), or null (another album now, or it could not be made). */
 export async function art(env, id) {
+  const [base, look] = String(id || "").split(".");
   const stored = await getValue(env, "spotify_art");
-  if (!stored || stored.failed || !id || stored.id !== id) return null;
-  return { id: stored.id, size: stored.size, palette: stored.palette, pixels: stored.pixels };
+  if (!stored || stored.failed || !stored.shrunk || !base || stored.id !== base || !COVER_LOOKS.includes(look)) return null;
+  try {
+    return { id: base + "." + look, ...artFromShrunk(stored.shrunk, stored.size, look) };
+  } catch (err) {
+    return null;
+  }
 }
 
 /*
@@ -345,11 +351,11 @@ export function withoutFeatured(title, artists) {
   return out || String(title || "");
 }
 
-function itemForBoard(item, cover) {
+function itemForBoard(item, cover, look) {
   const { url, cover: coverUrl, coverId: id, ...rest } = item;  // the board cannot open links
   const out = { ...rest, title: forFont(withoutFeatured(item.title, item.artists)), artists: item.artists.map(forFont),
     album: item.album == null ? null : forFont(item.album) };
-  if (cover && id && cover.id === id && !cover.failed) out.art = id;
+  if (cover && id && cover.id === id && !cover.failed && cover.shrunk) out.art = id + "." + coverLook(look);  // a new correction: a new id, so the board downloads it again
   return out;
 }
 
@@ -366,16 +372,16 @@ export async function signedIn(env, now = Date.now()) {
 }
 
 /* What goes to the board: the song (or null), with when it was read, so the board can move the progress bar. */
-export async function forBoard(env, now = Date.now(), withCover = true) {
+export async function forBoard(env, now = Date.now(), withCover = true, look = undefined) {
   const saved = await getValue(env, "spotify_now");
   if (!saved || !saved.item || now - saved.at > STALE_MS) return { item: null, readAt: saved ? new Date(saved.at).toISOString() : null };
   const cover = withCover ? await getValue(env, "spotify_art") : null;
   /* Never later than the reply's own time (the board subtracts the two). */
-  return { item: itemForBoard(saved.item, cover), readAt: new Date(Math.min(saved.at, now)).toISOString() };
+  return { item: itemForBoard(saved.item, cover, look), readAt: new Date(Math.min(saved.at, now)).toISOString() };
 }
 
 /* For the phone page: never a token. */
-export async function status(env, now = Date.now()) {
+export async function status(env, now = Date.now(), look = undefined) {
   const auth = await loadAuth(env, now);
   const backoff = await getValue(env, "spotify_backoff");
   const out = { ready: ready(env), signedIn: false, ended: false, endedWhy: null, name: null, signedInAt: null, endsAt: null, waitingUntil: null, waitingWhy: null, now: null };
@@ -398,7 +404,7 @@ export async function status(env, now = Date.now()) {
   if (saved && saved.item && now - saved.at <= STALE_MS) {
     const { cover, coverId: id, ...item } = saved.item;  // the phone gets the cover through /api/art, like the board
     const made = id ? await getValue(env, "spotify_art") : null;
-    if (made && made.id === id && !made.failed) item.art = id;
+    if (made && made.id === id && !made.failed && made.shrunk) item.art = id + "." + coverLook(look);
     out.now = { item, readAt: new Date(saved.at).toISOString() };
   } else if (saved && now - saved.at <= STALE_MS) {
     out.now = { item: null, readAt: new Date(saved.at).toISOString() };

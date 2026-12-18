@@ -69,7 +69,7 @@
   <script>
     (function () {
       var BASE = location.pathname.replace(/\/board\/?$/, "");
-      var CURRENT = ["py-v21", "web-v21"];
+      var CURRENT = ["py-v22", "web-v22"];
       var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
       var $ = function (id) { return document.getElementById(id); };
       $("settings-link").href = BASE;
@@ -212,7 +212,8 @@ function spotifyLine(sp) {
         else if (info.screen === "transit") line = transitLine(info.transit);
         else if (info.screen === "weather") line = "Weather: " + ({ now: "right now", hours: "now and the next hours", days: "five days", graph: "the next 24 hours", precip: "rain or snow this hour", scene: "the living scene", uvday: "UV through the day", windday: "wind today", windweek: "wind this week", discgolf: "weekend ahead" }[info.weather] || info.weather) +
           (d.state === "weather" && info.view.weather && info.view.weather.ready === false ? (info.view.weather.noPlace ? " (no place set on the phone yet)" : " (waiting for the first forecast)") : "");
-        else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner" }[d.clock.style] || "big digits") +
+        else if (info.screen === "clock") line = "The clock: " + ({ digits: "big digits", analog: "analog", words: "word clock", binary: "binary", sun: "sun arc", edge: "minutes around the edge", corner: "time in the corner", world: "world clock" }[d.clock.style] || "big digits") +
+          (d.clock.style === "world" && Array.isArray(d.clock.world) ? " (" + d.clock.world.map(function (c) { return c.label; }).join(", ") + ")" : "") +
           (d.clock.rise != null ? " (sunrise " + Math.floor(d.clock.rise / 60) + ":" + String(d.clock.rise % 60).padStart(2, "0") + ", sunset " + Math.floor(d.clock.set / 60) + ":" + String(d.clock.set % 60).padStart(2, "0") + ")" : "");
         else if (info.screen === "idle") line = (d.state === "idle" && d.idle === "basket" ? "No live rounds: the next event" : d.state === "idle" ? "The idle screen (board state: Idle)" : d.state === "spotify" ? "Nothing playing on Spotify: the idle screen" : "No live rounds: the idle screen") +
           (info.life ? ": Game of Life, generation " + info.life.gen + (info.life.fading ? ", fading for a fresh start" : "") + " (run " + info.life.seed + ")" : "") +

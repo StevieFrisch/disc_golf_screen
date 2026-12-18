@@ -345,6 +345,28 @@ for (const [name, snap] of Object.entries(handmade)) cases.push({ name, snapshot
   ccase(CL("analog", { wd: 9, date: "bad" }), 5000000, -720);
   ccase(CL("digits", { wd: 2.5, date: "2026-13-40" }), -5000, 840);
   ccase({ style: "edge" }, 86399999, 0);
+  /* World clock (2026-12-17): 1 to 4 cities across the day (a day ahead and behind), half and quarter hour zones,
+     the far ends (-11, +14), polar night, long names (two lines in the two-city layout), odd data. */
+  const CITIES = [
+    { label: "LONDON", offset: 0, rise: 480, set: 952 }, { label: "TOKYO", offset: 540, rise: 405, set: 990 },
+    { label: "SYDNEY", offset: 660, rise: 342, set: 1200 }, { label: "KOLKATA", offset: 330, rise: 370, set: 1015 },
+    { label: "LOS ANGELES", offset: -480, rise: 410, set: 1005 }, { label: "SVALBARD", offset: 60, rise: 0, set: 0 },
+    { label: "KATHMANDU", offset: 345, rise: 400, set: 1030 }, { label: "ST. JOHN'S", offset: -210, rise: 480, set: 990 },
+    { label: "PAGO PAGO", offset: -660, rise: 360, set: 1140 }, { label: "KIRITIMATI", offset: 840, rise: 380, set: 1120 },
+    { label: "NEW YORK", offset: -300, rise: 427, set: 973 }, { label: "RIO DE JANEIRO", offset: -180, rise: 300, set: 1110 }];
+  const WCL = (list, extra) => ({ style: "world", date: "2026-12-16", wd: 3, rise: 428, set: 973, world: list,
+    days: ["DEC 14", "DEC 15", "DEC 16", "DEC 17", "DEC 18"], ...extra });
+  for (let n = 1; n <= 4; n++) for (let start = 0; start < CITIES.length; start++) {
+    const list = [0, 1, 2, 3].slice(0, n).map((k) => CITIES[(start + k * 5) % CITIES.length]);
+    for (const min of [0, 61, 299, 300, 517, 902, 1199, 1380, 1439]) ccase(WCL(list), (min * 60 + 30) * 1000, -300);
+  }
+  ccase(WCL(CITIES.slice(0, 5)), 3600000, -300);
+  ccase(WCL([{ label: "", offset: "x" }, null, { offset: 120.7, rise: "a", set: null }]), 4000000, -300);
+  ccase(WCL([CITIES[1]], { days: null, wd: null }), 4000000, -300);
+  ccase(WCL([CITIES[1], CITIES[2]], { days: ["A"] }), 80000000, 345);
+  ccase(WCL([]), 4000000, -300);
+  ccase({ style: "world", world: [CITIES[0]] }, 0, 0);
+  ccase(WCL([CITIES[0]]), 200000000, -300);
   ccase(null, 1234567, -300);
   /* Weather: real data (the Open-Meteo test reply, summed up by the server's own code) at four times,
      every layout, every kind, the scene's frames, and odd data. */

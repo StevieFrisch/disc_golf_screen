@@ -204,6 +204,7 @@ class Base:
 
 # ---------- night ----------
 BLD = (36, 36, 70)   # the skyline is drawn as its outline (owner, 2026-12-16: nothing lit behind the windows)
+SHOOT_TICKS = 64     # one shooting star slot: 6.4 s (owner, 2026-12-17: they fly until they reach a rooftop)
 MOON = (255, 240, 190)
 
 
@@ -224,6 +225,7 @@ class Night(Base):
         for bd in b:
             for c in range(bd[0], min(W, bd[0] + bd[1])):
                 top[c] = H - bd[2]
+        self.top = top
         for c in range(W):
             if top[c] < H:
                 px(m, c, top[c], BLD)
@@ -260,13 +262,23 @@ class Night(Base):
                     if hsh(bs, epoch, wi) % 10 < 3:
                         px(fg, x, y, (255, 180, 60))
                     wi += 1
-        hb = hsh(self.seed, 4, t // 40)
-        n = t % 40
-        if hb % 5 == 0 and n <= 14:
-            sx = 10 + (hb >> 8) % 81
+        # A shooting star (owner, 2026-12-17): flies until it reaches a rooftop, then passes behind the buildings.
+        top = self.top
+        hb = hsh(self.seed, 4, t // SHOOT_TICKS)
+        n = t % SHOOT_TICKS
+        if hb % 3 == 0:
+            lx = 60 + (hb >> 8) % 64
+            while lx > 0 and top[lx] >= H:
+                lx -= 1
             sy = 2 + (hb >> 16) % 11
+            land = top[lx] - sy
+            sx = lx - 2 * land
             for i in range(7):
-                px(fg, sx + n * 2 - i * 2, sy + n - i, scale((255, 255, 255), (1000 * (7 - i)) // 7))
+                s = n - i
+                x = sx + 2 * s
+                y = sy + s
+                if s <= land and 0 <= x < W and 0 <= y < top[x]:
+                    px(fg, x, y, scale((255, 255, 255), (1000 * (7 - i)) // 7))
         return fg
 
     def clock_px(self, clock, fg):

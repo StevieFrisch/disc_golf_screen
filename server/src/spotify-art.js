@@ -10,11 +10,22 @@
  * the phone's mirror draw exactly the same thing.
  *
  * Result: { size, palette: [[r, g, b], ...], pixels: base64 of one palette index per pixel, row by row }.
+ *
+ * Color correction (owner, 2026-12-17: covers looked bright and washed out). A screen turns a value into
+ * light along a curve (about the power 2.2), the panel's LEDs in a straight line, so a cover's in-between
+ * shades come out far brighter and paler on the board than on a screen. Before the cut to 5 bits each
+ * channel goes through a power curve (COVER_GAMMA, in hundredths): "off" is the old way, "medium" (2.2)
+ * matches a screen. The server keeps the shrunk picture (makeShrunk) and applies the curve when the board
+ * or the mirror downloads the cover (artFromShrunk), so a change on the phone needs no new download from Spotify.
  */
 import decodeJpeg from "./vendor/jpeg-decoder.js";
 
 export const ART_SIZE = 48;
 export const MAX_COLORS = 200;
+export const COVER_GAMMA = { off: 100, low: 160, medium: 220, high: 280 };
+export const COVER_LOOKS = Object.keys(COVER_GAMMA);
+export const COVER_LOOK_DEFAULT = "medium";
+export function coverLook(look) { return COVER_LOOKS.includes(look) ? look : COVER_LOOK_DEFAULT; }
 const MAX_BYTES = 400 * 1024;  // a cover bigger than this is not downloaded
 const IMAGE_HOST = /^https:\/\/i\.scdn\.co\/image\/[A-Za-z0-9]{1,100}$/;
 
@@ -138,17 +149,36 @@ function base64(bytes) {
   return btoa(s);
 }
 
-/* JPEG bytes -> the board's cover. Throws on a picture it cannot read. */
-export function makeArt(jpegBytes, size = ART_SIZE) {
+/* 0..255 through the power curve, back to 0..255 (the same every time). */
+export function curve(look) {
+  const g = COVER_GAMMA[coverLook(look)] / 100, out = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) out[v] = Math.round(255 * Math.pow(v / 255, g));
+  return out;
+}
+
+/* JPEG bytes -> { size, shrunk: base64 of size * size * 3 }. Throws on a picture it cannot read. */
+export function makeShrunk(jpegBytes, size = ART_SIZE) {
   const img = decodeJpeg(jpegBytes, { useTArray: true, formatAsRGBA: false, maxResolutionInMP: 2, maxMemoryUsageInMB: 32 });
   if (!img.width || !img.height) throw new Error("empty picture");
-  const small = shrink(img.data, img.width, img.height, size);
-  for (let i = 0; i < small.length; i++) small[i] = cut5(small[i]);
+  return { size, shrunk: base64(shrink(img.data, img.width, img.height, size)) };
+}
+
+/* The board's cover from the shrunk picture, with a color correction. */
+export function artFromShrunk(shrunk64, size, look) {
+  const small = Uint8Array.from(atob(shrunk64), (c) => c.charCodeAt(0)), lut = curve(look);
+  if (small.length !== size * size * 3) throw new Error("bad picture");
+  for (let i = 0; i < small.length; i++) small[i] = cut5(lut[small[i]]);
   const { palette, index } = quantize(small, MAX_COLORS);
   return { size, palette, pixels: base64(index) };
 }
 
-/* Download a cover from Spotify's image host and make the board's version of it.
+/* JPEG bytes -> the board's cover. Throws on a picture it cannot read. */
+export function makeArt(jpegBytes, size = ART_SIZE, look = COVER_LOOK_DEFAULT) {
+  const { shrunk } = makeShrunk(jpegBytes, size);
+  return artFromShrunk(shrunk, size, look);
+}
+
+/* Download a cover from Spotify's image host and shrink it (makeShrunk).
    imageBase (local testing only): fetch the same path from a fake image host instead. */
 export async function fetchArt(url, size = ART_SIZE, imageBase = null) {
   if (!isImageUrl(url)) throw new Error("not a Spotify cover address");
@@ -156,5 +186,5 @@ export async function fetchArt(url, size = ART_SIZE, imageBase = null) {
   if (!res.ok) throw new Error("cover download returned HTTP " + res.status);
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length > MAX_BYTES) throw new Error("cover too big");
-  return makeArt(bytes, size);
+  return makeShrunk(bytes, size);
 }

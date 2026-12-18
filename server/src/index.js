@@ -20,6 +20,7 @@
  *   GET  /s/<SETTINGS_TOKEN>/api/mbta/find?q=   a subway station by name, or a stop by the number on its sign
  *   GET  /s/<SETTINGS_TOKEN>/api/mbta/stop?id=  the lines at one stop and where each direction goes
  *   GET  /s/<SETTINGS_TOKEN>/api/weather/search?q=   places for the weather (ZIP code or town, US; not stored)
+ *   GET  /s/<SETTINGS_TOKEN>/api/clock/search?q=     cities for the world clock (any country, with time zone; not stored)
  *   GET  /spotify/setup                  public setup steps for the Spotify app (no secrets; holds the callback address)
  *   GET  /spotify/callback               Spotify sends the phone back here (fixed address, checked by a one-time state)
  *   POST /s/<SETTINGS_TOKEN>/api/spotify/signout   forget the Spotify sign-in and what was playing
@@ -45,6 +46,7 @@ import { getValue, putValue, deleteValue, withCache, prefetch } from "./store.js
 import * as soakTest from "./soak.js";
 import * as palette from "./palette.js";
 import { nextCheckinAt, routineCheckin } from "./timing.js";
+import { COVER_LOOKS } from "./spotify-art.js";
 import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
@@ -374,7 +376,7 @@ async function handleAdmin(request, env, url) {
 async function boardReply(env, settings, snapshot, now) {
   const view = forBoard(snapshot, settings, await getValue(env, "phase_memo"), now);
   const shows = view.shows;
-  const extra = shows === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false) }
+  const extra = shows === "spotify" ? { spotify: await spotify.forBoard(env, now.getTime(), settings.spotifyCover !== false, settings.coverColors) }
     : shows === "transit" ? { transit: { ...((settings.transit.one.on && (await mbta.forBoardOne(env, settings.transit.one, now.getTime())))
       || (await mbta.forBoard(env, settings.transit.follow, settings.transit.order, now.getTime()))), two: settings.transit.two === true, liveIcon: settings.transit.liveIcon !== false } }
     : shows === "weather" ? { weather: await weather.forBoard(env, settings.weather, now.getTime()) } : {};
@@ -413,6 +415,7 @@ const LOOKUPS_PER_HOUR = 30;
 const SEARCHES_PER_HOUR = 60;  // name searches (PDGA REST API), counted apart from lookups
 const MBTA_LOOKUPS_PER_HOUR = 120;  // the phone's stop finding (MBTA), counted apart
 const WEATHER_SEARCHES_PER_HOUR = 60;  // the phone's place search for the weather, counted apart
+const CLOCK_SEARCHES_PER_HOUR = 60;    // the phone's city search for the world clock, counted apart
 
 function todayUtc(now) {
   return now.toISOString().slice(0, 10);
@@ -563,7 +566,7 @@ async function settingsPayload(env) {
     patchNotes: await releases.patchNotes(env, rawStatus),
     roster: source.roster,
     nameSearch: source === pdga && pdga.restReady(env),
-    spotify: await spotify.status(env, now.getTime()),
+    spotify: await spotify.status(env, now.getTime(), settings.coverColors),
     /* MBTA: the rows as the board has them (Transit state only), with full destinations. */
     transit: { ...(await mbta.status(env, now.getTime())),
       ...(reply.display.state === "transit" || settings.state === "transit" ? await mbta.forPhone(env, mbta.boardFollow(settings.transit), settings.transit.order, now.getTime()) : { rows: [], readAt: null }),
@@ -574,7 +577,7 @@ async function settingsPayload(env) {
     spotifyReady: spotify.ready(env),
     options: { pageSeconds: PAGE_SECONDS, pageSecondsRange: PAGE_SECONDS_RANGE, dimRange: DIM_RANGE, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES,
       betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES, afterKeepHours: AFTER_KEEP_HOURS,
-      clockStyles: CLOCK_STYLES, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
+      clockStyles: CLOCK_STYLES, coverColors: COVER_LOOKS, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
       weatherLayouts: weather.LAYOUTS, paletteFamilies: palette.PALETTE_FAMILIES, colorTestMinutes: palette.COLOR_TEST_MINUTES },
     display: reply.display
   };
@@ -663,6 +666,20 @@ async function handleSettings(request, env, url, token) {
     } catch (err) {
       console.warn("weather search failed:", err.message);
       return json({ error: "The place search did not answer. Try again in a minute." }, err.kind === "busy" ? 429 : 502);
+    }
+  }
+
+  if (rest === "/api/clock/search") {
+    if (request.method !== "GET") return json({ error: "Method not allowed" }, 405);
+    const now = new Date();
+    if (!(await allowLookup(env, now, "clock_search_count", CLOCK_SEARCHES_PER_HOUR))) return json({ error: "Too many city searches this hour. Try again later." }, 429);
+    const q = (url.searchParams.get("q") || "").trim();
+    if (q.length < 2) return json({ error: "Type a city." }, 400);
+    try {
+      return json(await weather.searchWorld(env, q));
+    } catch (err) {
+      console.warn("city search failed:", err.message);
+      return json({ error: "The city search did not answer. Try again in a minute." }, err.kind === "busy" ? 429 : 502);
     }
   }
 

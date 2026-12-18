@@ -119,7 +119,7 @@ var Idles = (function () {
 
   /* ---------- night ---------- */
   /* The skyline is drawn as its outline (owner, 2026-12-16: nothing lit behind the windows). */
-  var BLD = [36, 36, 70], MOON = [255, 240, 190];
+  var BLD = [36, 36, 70], MOON = [255, 240, 190], SHOOT_TICKS = 64;
   kinds.night = kind({
     start: function () {
       var seed = this.seed, x = 0, k = 0, b = [], me = this, m = new Map();
@@ -134,6 +134,7 @@ var Idles = (function () {
       var top = [], c, y;
       for (c = 0; c < W; c++) top.push(H);
       b.forEach(function (bd) { for (var cc = bd.x; cc < bd.x + bd.w && cc < W; cc++) top[cc] = H - bd.h; });
+      this.top = top;
       for (c = 0; c < W; c++) {
         if (top[c] < H) px(m, c, top[c], BLD);
         if (c + 1 < W && top[c] !== top[c + 1]) {
@@ -169,10 +170,18 @@ var Idles = (function () {
           }
         }
       });
-      var hb = hash(this.seed, 4, fl(t, 40)), n = t % 40;
-      if (hb % 5 === 0 && n <= 14) {
-        var sx = 10 + (hb >>> 8) % 81, sy = 2 + (hb >>> 16) % 11;
-        for (var i = 0; i < 7; i++) px(fg, sx + n * 2 - i * 2, sy + n - i, scale([255, 255, 255], fl(1000 * (7 - i), 7)));
+      /* A shooting star (owner, 2026-12-17: they stopped halfway): one in three 6.4 s slots, 2 px right and
+         1 down a tick, aimed at a rooftop between x 60 and 123 (a gap: the roof to its left). It flies until it
+         reaches that roof and passes behind the buildings: no dot at or below the skyline, none past the roof. */
+      var top = this.top, hb = hash(this.seed, 4, fl(t, SHOOT_TICKS)), n = t % SHOOT_TICKS;
+      if (hb % 3 === 0) {
+        var lx = 60 + (hb >>> 8) % 64;
+        while (lx > 0 && top[lx] >= H) lx--;
+        var sy = 2 + (hb >>> 16) % 11, land = top[lx] - sy, sx = lx - 2 * land;
+        for (var i = 0; i < 7; i++) {
+          var s = n - i, x = sx + 2 * s, y = sy + s;
+          if (s <= land && x >= 0 && x < W && y >= 0 && y < top[x]) px(fg, x, y, scale([255, 255, 255], fl(1000 * (7 - i), 7)));
+        }
       }
       return fg;
     },

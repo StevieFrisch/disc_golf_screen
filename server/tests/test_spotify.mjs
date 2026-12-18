@@ -447,7 +447,7 @@ await check("cover: made once per album, named to the board by a short id, never
   await spotify.poll(env, T0 + 70000);
   eq(coverLoads(fake), ["/image/cov64"], "downloaded once, the 64 px one");
   const board = (await spotify.forBoard(env, T0 + 70000)).item;
-  if (!/^[0-9a-f]{12}$/.test(board.art)) throw new Error("art id " + board.art);
+  if (!/^[0-9a-f]{12}\.medium$/.test(board.art)) throw new Error("art id " + board.art);
   if (JSON.stringify(board).includes("scdn")) throw new Error("cover address sent to the board");
   const made = await spotify.art(env, board.art);
   eq([made.size, made.id], [48, board.art]);
@@ -492,6 +492,47 @@ await check("cover: sign out and the end of a sign-in delete it", async () => {
   await spotify.signOut(env);
   eq(await spotify.art(env, id), null);
   eq(env.DB.rows.get("spotify_art"), "null");
+});
+
+await check("cover color correction (2026-12-17): off as before, stronger is darker in between, a new id per choice", async () => {
+  const lut = (look) => Array.from(art.curve(look));
+  eq(lut("off"), Array.from({ length: 256 }, (_, v) => v), "off changes nothing");
+  for (const look of art.COVER_LOOKS) {
+    const t = lut(look);
+    eq([t[0], t[255]], [0, 255], look + ": black stays black, full stays full");
+    for (let v = 1; v < 256; v++) if (t[v] < t[v - 1]) throw new Error(look + " goes down at " + v);
+  }
+  eq([lut("off")[128], lut("low")[128], lut("medium")[128], lut("high")[128]], [128, 85, 56, 37], "half value: weaker light the stronger the correction");
+  eq(art.coverLook("nonsense"), "medium");
+  const mean = (a) => { const index = Uint8Array.from(atob(a.pixels), (c) => c.charCodeAt(0)); let s = 0; for (const i of index) s += a.palette[i][0] + a.palette[i][1] + a.palette[i][2]; return s / index.length; };
+  const b = jpeg("cover-64.jpg"), m = art.COVER_LOOKS.map((look) => mean(art.makeArt(b, 48, look)));
+  for (let i = 1; i < m.length; i++) if (!(m[i] < m[i - 1])) throw new Error("not darker: " + m.join(", "));
+  const env = env0();
+  const fake = (globalThis.fetch = fakeSpotify());
+  await signIn(env, fake);
+  fake.state.playing = withCover("/image/cov64");
+  await spotify.poll(env, T0 + 60000);
+  const ids = [];
+  for (const look of art.COVER_LOOKS) {
+    const id = (await spotify.forBoard(env, T0 + 60000, true, look)).item.art;
+    eq(id.endsWith("." + look), true, id);
+    const made = await spotify.art(env, id);
+    eq(made.id, id);
+    eq(JSON.stringify({ size: made.size, palette: made.palette, pixels: made.pixels }), JSON.stringify(art.makeArt(b, 48, look)), look + " same as made straight from the picture");
+    ids.push(id);
+  }
+  eq(new Set(ids).size, 4, "a new id for each choice, so the board downloads it again");
+  eq(await spotify.art(env, ids[0].split(".")[0] + ".purple"), null, "unknown correction");
+  eq((await spotify.status(env, T0 + 60000, "high")).now.item.art, ids[3]);
+  eq(coverLoads(fake).length, 1, "one download from Spotify for all four");
+  // a cover stored before the correction (no shrunk picture) is not offered, and made again at the next read
+  const old = JSON.parse(env.DB.rows.get("spotify_art"));
+  delete old.shrunk; old.palette = [[0, 0, 0]]; old.pixels = "AA==";
+  env.DB.rows.set("spotify_art", JSON.stringify(old));
+  eq((await spotify.forBoard(env, T0 + 61000)).item.art, undefined, "old cover: not offered");
+  await spotify.poll(env, T0 + 65000);
+  eq((await spotify.forBoard(env, T0 + 65000)).item.art, ids[2], "made again with the shrunk picture");
+  eq(coverLoads(fake).length, 2);
 });
 
 console.log(count + " Spotify rules: " + (failures ? failures + " FAILED" : "all passed"));

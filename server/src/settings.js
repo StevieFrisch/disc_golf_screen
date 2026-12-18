@@ -19,6 +19,8 @@ import { cleanPalette, cleanColorTest } from "./palette.js";
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";
 import { cleanFollow, cleanOrder, cleanOne } from "./mbta.js";
 import { LAYOUTS as WEATHER_LAYOUTS, MODES as WEATHER_MODES, cleanPlace } from "./weather.js";
+import { forFont } from "./spotify.js";
+import { COVER_LOOKS, COVER_LOOK_DEFAULT } from "./spotify-art.js";
 
 /* Tag colors: ten that look distinct on the LED panels. No two tags share one, so at most ten tags. */
 export const TAG_COLORS = [
@@ -41,7 +43,10 @@ const MAX_TAGS = TAG_COLORS.length;
 export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock", "weather"];
 /* The board is on or off with its own switch (settings.power); an old saved state "off" becomes power off. */
 /* Clock state: the styles the board draws (screens.js drawClock). */
-export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner"];
+export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner", "world"];
+/* World clock (owner, 2026-12-17): up to 4 cities he picks; the board's layout follows how many. */
+export const WORLD_MAX = 4;
+export const WORLD_LABEL_MAX = 14;
 /* Where sunrise and sunset are worked out for the sun clock: Boston (the MBTA area). */
 export const CLOCK_PLACE = { lat: 42.3601, lon: -71.0589 };
 
@@ -126,7 +131,10 @@ export function defaultSettings(roster) {
     idleShuffle: { on: false, minutes: 10, pick: IDLE_SCREENS.slice() },
     lifeColor: "red",
     clockStyle: "digits",
+    /* World clock: [{ name, region, label (what the board shows), tz (IANA), lat, lon }], at most WORLD_MAX. */
+    worldClock: { cities: [] },
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
+    coverColors: COVER_LOOK_DEFAULT,  // the cover's color correction for the LEDs (spotify-art.js COVER_GAMMA; owner, 2026-12-17)
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
     /* Weather (feature 6): his place, the disc golf course, the layouts he switched on, the place name on the board. */
@@ -240,7 +248,12 @@ export function cleanSettings(input, current, now = Date.now()) {
   if ("lifeColor" in input && LIFE_COLORS.some((c) => c.id === input.lifeColor)) out.lifeColor = input.lifeColor;
   if ("clockStyle" in input && CLOCK_STYLES.includes(input.clockStyle)) out.clockStyle = input.clockStyle;
   if (!CLOCK_STYLES.includes(out.clockStyle)) out.clockStyle = "digits";
+  const worldIn = input.worldClock && typeof input.worldClock === "object" && Array.isArray(input.worldClock.cities) ? input.worldClock.cities
+    : out.worldClock && Array.isArray(out.worldClock.cities) ? out.worldClock.cities : [];
+  out.worldClock = { cities: cleanWorldCities(worldIn) };
   if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
+  if ("coverColors" in input && COVER_LOOKS.includes(input.coverColors)) out.coverColors = input.coverColors;
+  if (!COVER_LOOKS.includes(out.coverColors)) out.coverColors = COVER_LOOK_DEFAULT;
   const wb = out.weather && typeof out.weather === "object" ? out.weather : {};
   const wi = input.weather && typeof input.weather === "object" ? input.weather : {};
   out.weather = {
@@ -330,14 +343,66 @@ export function sunTimes(year, month, day, lat, lon, offset) {
   return { rise: at(720 - 4 * (lon + ha) - eq), set: at(720 - 4 * (lon - ha) - eq) };
 }
 
-/* The clock state's part of the reply: the style, his date and weekday, today's sunrise and sunset. */
+/* A time zone the runtime knows (an IANA name like "Europe/London"). */
+export function validZone(tz) {
+  if (typeof tz !== "string" || !tz || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+/* The world clock's cities: at most WORLD_MAX with a known time zone and a place; the label (what the
+   board shows) is his, up to WORLD_LABEL_MAX characters, or the city's name. */
+export function cleanWorldCities(list) {
+  const out = [];
+  for (const c of Array.isArray(list) ? list : []) {
+    if (out.length >= WORLD_MAX) break;
+    if (!c || typeof c !== "object" || !validZone(c.tz)) continue;
+    const place = cleanPlace({ name: c.name, region: c.region, lat: c.lat, lon: c.lon });
+    if (!place) continue;
+    const label = cleanText(c.label, WORLD_LABEL_MAX) || place.name.slice(0, WORLD_LABEL_MAX);
+    out.push({ name: place.name, region: place.region, label, tz: c.tz, lat: place.lat, lon: place.lon });
+  }
+  return out;
+}
+
+function ymd(date) {
+  return date.getUTCFullYear() + "-" + String(date.getUTCMonth() + 1).padStart(2, "0") + "-" + String(date.getUTCDate()).padStart(2, "0");
+}
+const MONTHS3 = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+
+/* One world clock city for the board: its label (board font), minutes from UTC now (daylight saving
+   included), and its sunrise and sunset in minutes after its own midnight (polar day: 0 and 1440,
+   polar night: 0 and 0). The board works out the time, the day and day or night from these. */
+export function worldCity(c, now) {
+  const offset = utcOffset(c.tz, now);
+  const local = new Date(now.getTime() + offset * 60000);
+  const m = local.getUTCMonth() + 1;
+  const sun = sunTimes(local.getUTCFullYear(), m, local.getUTCDate(), c.lat, c.lon, offset);
+  const polarDay = (c.lat > 0) === (m >= 4 && m <= 9);
+  return { label: forFont(String(c.label || c.name)).toUpperCase().slice(0, WORLD_LABEL_MAX) || "?", offset,
+    rise: sun ? sun.rise : 0, set: sun ? sun.set : (polarDay ? 1440 : 0) };
+}
+
+/* The clock state's part of the reply: the style, his date and weekday, today's sunrise and sunset;
+   for the world clock also its cities and the dates two days either side of his (days[2] is today),
+   since a city can be a day ahead or behind. No cities: the digits clock. */
 export function clockFor(settings, now, offset) {
   const local = new Date(now.getTime() + offset * 60000);
   const y = local.getUTCFullYear(), m = local.getUTCMonth() + 1, d = local.getUTCDate();
   const sun = sunTimes(y, m, d, CLOCK_PLACE.lat, CLOCK_PLACE.lon, offset);
-  return { style: CLOCK_STYLES.includes(settings.clockStyle) ? settings.clockStyle : "digits",
-    date: y + "-" + String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0"), wd: local.getUTCDay(),
-    rise: sun ? sun.rise : null, set: sun ? sun.set : null };
+  let style = CLOCK_STYLES.includes(settings.clockStyle) ? settings.clockStyle : "digits";
+  const cities = (settings.worldClock && Array.isArray(settings.worldClock.cities)) ? settings.worldClock.cities : [];
+  if (style === "world" && !cities.length) style = "digits";
+  const out = { style, date: ymd(local), wd: local.getUTCDay(), rise: sun ? sun.rise : null, set: sun ? sun.set : null };
+  if (style === "world") {
+    out.world = cities.slice(0, WORLD_MAX).map((c) => worldCity(c, now));
+    out.days = [-2, -1, 0, 1, 2].map((k) => { const t = new Date(Date.UTC(y, m - 1, d + k)); return MONTHS3[t.getUTCMonth()] + " " + t.getUTCDate(); });
+  }
+  return out;
 }
 
 /*
