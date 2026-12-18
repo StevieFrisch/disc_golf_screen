@@ -851,6 +851,27 @@
         </div>
         <p class="foot" id="colortest-foot">The board shows one color's 4 shades side by side. Shade 1 is the color it uses now. Pick the shade that looks best on the board itself. The board goes back to normal after 30 minutes.</p>
       </section>
+      <section aria-labelledby="panel-title">
+        <h2 id="panel-title">Panel test</h2>
+        <div class="group">
+          <div class="cell">
+            <label for="panel-save">Wi-Fi power saving</label>
+            <input type="checkbox" id="panel-save" aria-describedby="panel-save-note">
+          </div>
+        </div>
+        <p class="foot" id="panel-save-note">On: the Wi-Fi radio sleeps and wakes several times a second to save power. Off: it stays awake, using a little more power.</p>
+        <h3 class="group-caption" id="panel-depth-label" style="margin-top: 16px">Shades per color</h3>
+        <fieldset>
+          <legend class="sr-legend">Shades per color</legend>
+          <div class="segmented" id="panel-depth">
+            <label><input type="radio" name="panel-depth" value="4">16</label>
+            <label><input type="radio" name="panel-depth" value="5">32</label>
+            <label><input type="radio" name="panel-depth" value="6">64</label>
+          </div>
+        </fieldset>
+        <p class="foot" id="panel-depth-note"></p>
+        <p class="foot" id="panel-now" aria-live="polite"></p>
+      </section>
       <section aria-labelledby="colors-core-title">
         <h2 id="colors-core-title">Board colors</h2>
         <div class="group" id="colors-core"></div>
@@ -2127,7 +2148,24 @@
       }
       function rgbCss(c) { return "rgb(" + c[0] + ", " + c[1] + ", " + c[2] + ")"; }
 
+      /* Panel test (owner, 2026-12-18: the album cover shimmers): changed live on the board. */
+      function renderPanel() {
+        var p = data.settings.panel || {}, depth = p.depth || 5, now = (data.status || {}).panel;
+        $("panel-save").checked = p.save !== false;
+        $("panel-depth").querySelectorAll("input").forEach(function (x) { x.checked = Number(x.value) === depth; x.setAttribute("aria-describedby", "panel-depth-label panel-depth-note"); });
+        $("panel-depth-note").textContent = ({
+          4: "16: the panels refresh faster, so in-between shades flicker less; dark parts of covers lose detail.",
+          5: "32: as the board has always run.",
+          6: "64: finer greens (red and blue stay at 32); the panels refresh more slowly."
+        })[depth] || "";
+        var shades = { 4: 16, 5: 32, 6: 64 };
+        $("panel-now").textContent = !now ? "The board applies these once it runs release 27 or later."
+          : "On the board now: " + (shades[now.depth] || now.depth) + " shades per color, Wi-Fi power saving " +
+            (now.save === 1 ? "on." : now.save === 0 ? "off." : "unknown (this board's CircuitPython cannot change it).");
+      }
+
       function renderColors() {
+        renderPanel();
         var fams = (data.options && data.options.paletteFamilies) || [];
         var picks = data.settings.palette || {};
         var live = colorTestLive();
@@ -3157,6 +3195,14 @@
       });
 
       $("sp-cover").addEventListener("change", function () { save({ spotifyCover: this.checked }); });
+      $("panel-save").addEventListener("change", function () { save({ panel: { save: this.checked } }); });
+      $("panel-depth").querySelectorAll("input").forEach(function (x) {
+        x.addEventListener("change", function () {
+          if (!this.checked) return;
+          var me = this;
+          save({ panel: { depth: Number(this.value) } }).then(function () { me.focus(); });
+        });
+      });
       $("sp-colors").querySelectorAll("input").forEach(function (x) {
         x.addEventListener("change", function () {
           if (!this.checked) return;

@@ -778,7 +778,7 @@ def update_rows(u):
     if kind == "installed":
         was = u.get("was")
         rows.append(("RELEASE", "%s (WAS %s)" % (u.get("release"), was) if was is not None else str(u.get("release")), COLOR["text"]))
-        rows.append(("RESULT", "PASSED ITS TRIAL", COLOR["under"]))
+        rows.append(("RESULT", "PASSED", COLOR["under"]))  # owner, 2026-12-18 (was "PASSED ITS TRIAL")
         if u.get("files") is not None:
             rows.append(("FILES", "%s, %s KB" % (u.get("files"), u.get("kb")), COLOR["text"]))
         if u.get("start"):

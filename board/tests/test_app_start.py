@@ -52,6 +52,8 @@ class World:
         self.answer = reply([player(1, 1)])
         self.files = {}
         self.update_screens = []  # the facts each update screen was drawn with
+        self.urls = []            # every check-in address
+        self.depths = []          # the bit depth of each RGBMatrix made
         self.root = tempfile.mkdtemp(prefix="app-start-")
         os.makedirs(self.root + "/versions/0")
         with open(self.root + "/versions/0/app.py", "w") as f:
@@ -146,6 +148,7 @@ def install_fakes(w):
             w.pins_claimed = True
             w.panels = True
             self.alive = True
+            w.depths.append(kw.get("bit_depth"))
             w.note("panels on")
 
         def deinit(self):
@@ -180,7 +183,9 @@ def install_fakes(w):
 
     mod("supervisor", runtime=types.SimpleNamespace(run_reason=0), RunReason=types.SimpleNamespace(SUPERVISOR_RELOAD=1),
         reload=reload)
-    mod("wifi", radio=types.SimpleNamespace(connected=True, enabled=True, ap_info=types.SimpleNamespace(ssid="home", rssi=-50)))
+    pm = types.SimpleNamespace(MIN="MIN", MAX="MAX", NONE="NONE")
+    w.radio = types.SimpleNamespace(connected=True, enabled=True, ap_info=types.SimpleNamespace(ssid="home", rssi=-50), power_management="MIN")
+    mod("wifi", radio=w.radio, PowerManagement=pm)
     mod("socketpool", SocketPool=lambda radio: object())
     mod("ssl", create_default_context=lambda: object())
     mod("watchdog", WatchDogMode=types.SimpleNamespace(RESET="RESET", RAISE="RAISE"))
@@ -209,6 +214,7 @@ def install_fakes(w):
             if "/api/board/art?" in url:
                 return Response(404, '{"error": "not found"}')
             w.note("check-in")
+            w.urls.append(url)
             return Response(200, json.dumps(w.answer))
 
     # adafruit_requests: recorded when app.py imports it (a library read from the drive on the board)
@@ -517,6 +523,45 @@ def a_plain_start_shows_no_update_screen():
         w.limit_ns = 130 * 10 ** 9
         run_app(w, boot(w))
         assert w.update_screens == [], w.update_screens
+    finally:
+        w.done()
+
+
+@test
+def the_phone_panel_test_changes_the_bit_depth_and_wifi_power_saving_live():
+    """Owner, 2026-12-18 (the cover shimmers): display.panel {depth, save} from the phone is applied after the
+    reply: a new RGBMatrix with the other bit depth (panels off, then on), Wi-Fi power saving set; reported back."""
+    w = World()
+    try:
+        w.limit_ns = 200 * 10 ** 9
+        w.answer = dict(w.answer)
+        w.answer["display"] = dict(w.answer["display"], panel={"depth": 4, "save": False})
+        run_app(w, boot(w))
+        assert w.depths[:2] == [5, 4], w.depths
+        assert len(w.depths) == 2, "made again only when the depth changes: " + str(w.depths)
+        assert w.radio.power_management == "NONE"
+        assert "pd=5" in w.urls[0] and "ps=1" in w.urls[0], w.urls[0]
+        assert "pd=4" in w.urls[1] and "ps=0" in w.urls[1], w.urls[1]
+        assert w.violations == []
+    finally:
+        w.done()
+    w = World()
+    try:
+        w.limit_ns = 120 * 10 ** 9
+        w.answer = dict(w.answer)
+        w.answer["display"] = dict(w.answer["display"], panel={"depth": 5, "save": True})
+        run_app(w, boot(w))
+        assert w.depths == [5], "the same as now: nothing restarted " + str(w.depths)
+        assert w.radio.power_management == "MIN", "left as CircuitPython set it"
+    finally:
+        w.done()
+    w = World()
+    try:
+        w.limit_ns = 120 * 10 ** 9
+        w.answer = dict(w.answer)
+        w.answer["display"] = dict(w.answer["display"], panel={"depth": 9, "save": "maybe"})
+        run_app(w, boot(w))
+        assert w.depths == [5] and w.radio.power_management == "MIN", "bad values change nothing"
     finally:
         w.done()
 

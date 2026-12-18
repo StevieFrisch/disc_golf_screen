@@ -47,7 +47,7 @@ import * as soakTest from "./soak.js";
 import * as palette from "./palette.js";
 import { nextCheckinAt, routineCheckin } from "./timing.js";
 import { COVER_LOOKS } from "./spotify-art.js";
-import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES } from "./settings.js";
+import { defaultSettings, cleanSettings, displayFor, PAGE_SECONDS, PAGE_SECONDS_RANGE, DIM_RANGE, LAYOUTS, TAG_COLORS, BOARD_STATES, IDLE_SCREENS, LIFE_COLORS, CLOCK_STYLES, SHUFFLE_MINUTES, PANEL_DEPTHS } from "./settings.js";
 import * as sample from "./sources/sample.js";
 import * as pdga from "./sources/pdga.js";
 import fontJs from "../../js/font.js";
@@ -241,7 +241,10 @@ async function handleBoard(request, env, url, ctx) {
     rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null,
     net: /^[1-9]$/.test(url.searchParams.get("net") || "") ? Number(url.searchParams.get("net")) : null,
     page: (url.searchParams.get("page") || "").slice(0, 120) || null,
-    pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null
+    pageAge: Number.isFinite(age) && url.searchParams.has("age") ? Math.max(0, Math.round(age)) : null,
+    /* Panel test (board version 23): the bit depth running and Wi-Fi power saving (1 on, 0 off, -1 the board cannot tell). */
+    panel: /^[1-6]$/.test(url.searchParams.get("pd") || "") ? { depth: Number(url.searchParams.get("pd")),
+      save: ["1", "0", "-1"].includes(url.searchParams.get("ps")) ? Number(url.searchParams.get("ps")) : null } : null
   };
   later.push(noteHealth(env, url, now, { rel, rr, upt, rssi: Number.isFinite(rssi) && url.searchParams.has("rssi") ? rssi : null, soak: settings._soak || null }));
 
@@ -577,7 +580,7 @@ async function settingsPayload(env) {
     spotifyReady: spotify.ready(env),
     options: { pageSeconds: PAGE_SECONDS, pageSecondsRange: PAGE_SECONDS_RANGE, dimRange: DIM_RANGE, layouts: LAYOUTS, tagColors: TAG_COLORS, states: BOARD_STATES,
       betweenRounds: BETWEEN_CHOICES, betweenEvents: BETWEEN_EVENT_CHOICES, afterKeepHours: AFTER_KEEP_HOURS,
-      clockStyles: CLOCK_STYLES, coverColors: COVER_LOOKS, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
+      clockStyles: CLOCK_STYLES, coverColors: COVER_LOOKS, panelDepths: PANEL_DEPTHS, cooldowns: COOLDOWNS, idleScreens: IDLE_SCREENS, shuffleMinutes: SHUFFLE_MINUTES, lifeColors: LIFE_COLORS,
       weatherLayouts: weather.LAYOUTS, paletteFamilies: palette.PALETTE_FAMILIES, colorTestMinutes: palette.COLOR_TEST_MINUTES },
     display: reply.display
   };
@@ -805,7 +808,9 @@ async function noteHealth(env, url, now, base) {
   const entry = { at: now.toISOString(), ...base, net: num("net"), page: (url.searchParams.get("page") || "").slice(0, 40) || null,
     mem: num("mem"), tmp: num("tmp"), ck: num("ck"), dr: num("dr"), fmax: num("fmax"), slow: num("slow"), fl: num("fl"),
     /* Where the last check-in's time went (board release 25 on): until the answer, reading it, a new connection (1). */
-    ckw: num("ckw"), ckr: num("ckr"), ckn: num("ckn") };
+    ckw: num("ckw"), ckr: num("ckr"), ckn: num("ckn"),
+    /* Panel test (board version 23): bit depth and Wi-Fi power saving at that check-in. */
+    pd: num("pd"), ps: num("ps") };
   const key = soakTest.healthKey(now.getTime());
   const list = (await getValue(env, key)) || [];
   if (!list.length) await deleteValue(env, soakTest.oldHealthKey(now.getTime()));

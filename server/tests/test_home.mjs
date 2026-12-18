@@ -108,5 +108,16 @@ check("idle animations and shuffle: every pick in turn, never twice in a row, th
   eq([cleanSettings({ idleShuffle: { minutes: 0 } }, D).idleShuffle.minutes, cleanSettings({ idleShuffle: { minutes: 9999 } }, D).idleShuffle.minutes], [1, 240]);
 });
 
+check("panel test (2026-12-18): 32 shades and Wi-Fi power saving by default; 16, 32 or 64; sent to the board", () => {
+  const d = defaultSettings();
+  eq(d.panel, { depth: 5, save: true });
+  eq(displayFor(d, NOON).panel, { depth: 5, save: true });
+  const s = cleanSettings({ panel: { depth: 4, save: false } }, d);
+  eq([s.panel, displayFor(s, NOON).panel], [{ depth: 4, save: false }, { depth: 4, save: false }]);
+  eq(cleanSettings({ panel: { depth: 6 } }, s).panel, { depth: 6, save: false }, "one at a time");
+  eq(cleanSettings({ panel: { depth: 3, save: "yes" } }, s).panel, { depth: 4, save: false }, "bad values keep what was saved");
+  eq(cleanSettings({}, { ...d, panel: undefined }).panel, { depth: 5, save: true }, "older settings");
+});
+
 console.log(count + " home rules: " + (failures ? failures + " FAILED" : "all passed"));
 process.exit(failures ? 1 : 0);

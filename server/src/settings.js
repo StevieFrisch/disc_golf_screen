@@ -43,6 +43,7 @@ const MAX_TAGS = TAG_COLORS.length;
 export const BOARD_STATES = ["golf", "idle", "spotify", "transit", "clock", "weather"];
 /* The board is on or off with its own switch (settings.power); an old saved state "off" becomes power off. */
 /* Clock state: the styles the board draws (screens.js drawClock). */
+export const PANEL_DEPTHS = [4, 5, 6];  // bits a color on the panels: 16, 32 or 64 shades
 export const CLOCK_STYLES = ["digits", "analog", "words", "binary", "sun", "edge", "corner", "world"];
 /* World clock (owner, 2026-12-17): up to 4 cities he picks; the board's layout follows how many. */
 export const WORLD_MAX = 4;
@@ -135,6 +136,9 @@ export function defaultSettings(roster) {
     worldClock: { cities: [] },
     spotifyCover: true,  // album cover on the Spotify screen (Spotify tab)
     coverColors: COVER_LOOK_DEFAULT,  // the cover's color correction for the LEDs (spotify-art.js COVER_GAMMA; owner, 2026-12-17)
+    /* Panel test (owner, 2026-12-18: the album cover shimmers): shades per color as the panels' bit depth
+       (PANEL_DEPTHS; 5 = 32 shades, as before) and Wi-Fi power saving (on, as before). The board applies both live. */
+    panel: { depth: 5, save: true },
     /* Transit state: his MBTA rows, in his order (mbta.js cleanFollow), the row order on the board, whether each row shows its next two departures, and whether live times carry the live icon. */
     transit: { follow: [], order: "fixed", two: false, liveIcon: true, one: { on: false, key: null, view: "strip", list: [] } },
     /* Weather (feature 6): his place, the disc golf course, the layouts he switched on, the place name on the board. */
@@ -253,6 +257,12 @@ export function cleanSettings(input, current, now = Date.now()) {
   out.worldClock = { cities: cleanWorldCities(worldIn) };
   if ("spotifyCover" in input) out.spotifyCover = input.spotifyCover !== false;
   if ("coverColors" in input && COVER_LOOKS.includes(input.coverColors)) out.coverColors = input.coverColors;
+  const pb = out.panel && typeof out.panel === "object" ? out.panel : {};
+  const pi = input.panel && typeof input.panel === "object" ? input.panel : {};
+  out.panel = {
+    depth: PANEL_DEPTHS.includes(pi.depth) ? pi.depth : PANEL_DEPTHS.includes(pb.depth) ? pb.depth : 5,
+    save: typeof pi.save === "boolean" ? pi.save : pb.save !== false
+  };
   if (!COVER_LOOKS.includes(out.coverColors)) out.coverColors = COVER_LOOK_DEFAULT;
   const wb = out.weather && typeof out.weather === "object" ? out.weather : {};
   const wi = input.weather && typeof input.weather === "object" ? input.weather : {};
@@ -430,6 +440,8 @@ export function displayFor(settings, now, shows) {
     /* Minutes from UTC in his time zone right now, for the clock on the Game of Life screen. */
     utcOffset: offset,
     ...(state === "clock" ? { clock: clockFor(settings, now, offset) } : {}),
+    /* Panel test: the board's bit depth and Wi-Fi power saving (board version 23 applies them). */
+    panel: { depth: settings.panel && PANEL_DEPTHS.includes(settings.panel.depth) ? settings.panel.depth : 5, save: !(settings.panel && settings.panel.save === false) },
     quiet
   };
 }

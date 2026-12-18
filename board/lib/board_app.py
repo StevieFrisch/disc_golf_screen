@@ -31,7 +31,7 @@ import life
 import screens
 import sunrise
 
-FIRMWARE = "py-v22"  # 22: the world clock (2026-12-17)
+FIRMWARE = "py-v23"  # 23: the panel test (2026-12-18); 22: the world clock
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one

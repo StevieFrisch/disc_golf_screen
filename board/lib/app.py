@@ -151,6 +151,11 @@ def main(up):
     group.append(displayio.TileGrid(bitmap, pixel_shader=shader))
     fb = pixels.Framebuffer(WIDTH, HEIGHT, canvas=pixels.Rgb565Canvas(bitmap))
     panels = [None, None]  # the running display and its RGBMatrix, or None while the panels are off
+    # Panel test (owner, 2026-12-18: the album cover shimmers several times a second): the phone picks the
+    # shades per color (the RGBMatrix bit depth: fewer shades, a faster panel refresh) and whether Wi-Fi
+    # saves power (the radio then sleeps and wakes several times a second). Applied after each reply
+    # (apply_panel); the start uses BIT_DEPTH from settings.toml and CircuitPython's own power saving.
+    panel_now = {"depth": BIT_DEPTH, "save": True}
 
     def panels_on():
         """Starts the panels (they refresh by themselves from now on) with the current picture."""
@@ -160,7 +165,7 @@ def main(up):
         matrix = rgbmatrix.RGBMatrix(
             width=WIDTH,
             height=HEIGHT,
-            bit_depth=BIT_DEPTH,
+            bit_depth=panel_now["depth"],
             rgb_pins=[board.MTX_R1, board.MTX_G1, board.MTX_B1, board.MTX_R2, board.MTX_G2, board.MTX_B2],
             addr_pins=[board.MTX_ADDRA, board.MTX_ADDRB, board.MTX_ADDRC, board.MTX_ADDRD, board.MTX_ADDRE],
             clock_pin=board.MTX_CLK,
@@ -188,6 +193,33 @@ def main(up):
     def show():
         if panels[0] is not None:
             panels[0].refresh(minimum_frames_per_second=0)
+
+    def power_saving():
+        """Wi-Fi power saving as the radio has it: 1 on, 0 off, -1 when this CircuitPython cannot tell."""
+        try:
+            return 0 if wifi.radio.power_management == wifi.PowerManagement.NONE else 1
+        except Exception:  # noqa: BLE001
+            return -1
+
+    def apply_panel(want):
+        """The phone's panel test choice from a reply (display.panel {depth, save}); changes only what differs."""
+        if not isinstance(want, dict):
+            return
+        depth = want.get("depth")
+        if depth in (4, 5, 6) and depth != panel_now["depth"]:
+            panel_now["depth"] = depth
+            print("Panels now", depth, "bits a color")
+            if panels[0] is not None:
+                panels_off()  # a new RGBMatrix with the other bit depth, the same picture
+                panels_on()
+        save = want.get("save")
+        if save in (True, False) and save != panel_now["save"]:
+            panel_now["save"] = save  # tried once per change, even if this CircuitPython cannot do it
+            try:
+                wifi.radio.power_management = wifi.PowerManagement.MIN if save else wifi.PowerManagement.NONE
+                print("Wi-Fi power saving", "on" if save else "off")
+            except Exception as err:  # noqa: BLE001
+                print("Wi-Fi power saving cannot be changed:", err)
 
     up.before_flash = panels_off  # the updater calls it before it touches the drive
 
@@ -293,6 +325,8 @@ def main(up):
             if s.last_draw_ms is not None:
                 q["dr"] = s.last_draw_ms
             q["fl"] = s.failures
+        q["pd"] = panel_now["depth"]  # panel test: the bit depth running, and Wi-Fi power saving (1, 0, -1 unknown)
+        q["ps"] = power_saving()
         q["fmax"] = frames[0]
         q["slow"] = frames[1]
         frames[0] = frames[1] = 0
@@ -413,6 +447,10 @@ def main(up):
         except Exception as err:  # noqa: BLE001
             raise Exception("Wi-Fi: " + str(err))
         reply = ask_server(signal, report)
+        try:
+            apply_panel((reply.get("display") or {}).get("panel"))
+        except Exception as err:  # noqa: BLE001 - the panels stay as they are
+            print("Panel test:", err)
         try:
             was_trial = up.in_trial()
             up.checked_in()  # a new version passes its trial here (the updater may turn the panels off)

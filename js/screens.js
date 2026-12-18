@@ -650,7 +650,7 @@ var Screens = (function () {
     var rows = [], kind = u.kind;
     if (kind === "installed") {
       rows.push(["RELEASE", u.was != null ? u.release + " (WAS " + u.was + ")" : String(u.release), COLOR.text]);
-      rows.push(["RESULT", "PASSED ITS TRIAL", COLOR.under]);
+      rows.push(["RESULT", "PASSED", COLOR.under]);  // owner, 2026-12-18: "PASSED" (was "PASSED ITS TRIAL")
       if (u.files != null) rows.push(["FILES", u.files + ", " + u.kb + " KB", COLOR.text]);
       if (u.start) rows.push(["START", u.startS != null ? u.start + ", " + u.startS + " S" : u.start, COLOR.text]);
       if (u.rssi != null) rows.push(["WI-FI", u.rssi + " DBM", COLOR.text]);

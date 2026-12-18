@@ -34,7 +34,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v22";  // 22: the world clock (2026-12-17)
+  var FIRMWARE = "web-v23";  // 23: the panel test (2026-12-18); 22: the world clock
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   var SONG_CLOCK_SLACK_MS = 1500; /* a new reading moves the song's clock only when further off (a seek) */
