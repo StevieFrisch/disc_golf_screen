@@ -31,7 +31,7 @@ import life
 import screens
 import sunrise
 
-FIRMWARE = "py-v23"  # 23: the panel test (2026-12-18); 22: the world clock
+FIRMWARE = "py-v24"  # 24: Big scores layout (2026-12-18); 23: the panel test; 22: the world clock
 ART_RETRY_MS = 60000  # a cover that failed to download is tried again after this
 FASTEST_CHECKIN_MS = 5000  # never faster than this, whatever the server asks
 SONG_END_GRACE_MS = 1500   # check in this long after a song should have ended, for the next one
@@ -48,7 +48,7 @@ TICK_WINDOW_MS = 350       # check in while the shown second is at most this old
 # slow the 5 s song updates), then for the tick as always.
 STILL_GUARD_MS = 1200
 SCROLL_WAIT_MS = 2000
-LAYOUTS_SUPPORTED = ("events", "highlights", "list", "results")
+LAYOUTS_SUPPORTED = ("events", "big", "highlights", "list", "results")
 CHECKIN_MS = 60000
 DEFAULT_PAGE_MS = 8000
 FRAME_MS = 100

@@ -18,7 +18,7 @@ var BoardMirror = (function () {
 
   /* One line describing a page of any layout. */
   function describe(page) {
-    if (page.kind === "event") return page.event.name + (page.division ? " " + page.division : "") +
+    if (page.kind === "event" || page.kind === "big") return page.event.name + (page.division ? " " + page.division : "") +
       (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "");
     if (page.kind === "highlight") return page.featured.name + " at " + page.event.name;
     if (page.kind === "results") return (page.event.status === "complete" || page.event.finished ? "Final results: " : "Results after round " + page.rounds + ": ") +

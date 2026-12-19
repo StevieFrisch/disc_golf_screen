@@ -21,6 +21,7 @@ import font5x7
 HEADER_H = 9
 ROW_H = 9
 EVENT_ROWS = 4
+BIG_ROWS = 4  # Big scores: rows a page, the leader's included
 
 COLOR = {
     "text": (235, 235, 235),
@@ -237,10 +238,11 @@ def _place_key(p):
     return (9999 if place is None else place, 999 if to_par is None else to_par, board_name(p))
 
 
-def build_event_pages(snapshot):
+def build_event_pages(snapshot, kind="event"):
     """
     One page per event and division: the division's leader on top, then up to EVENT_ROWS
     players; more continue on the next page. Groups with the best-placed player come first.
+    kind "big" (Big scores): BIG_ROWS rows a page, the leader's included.
     """
     if not snapshot:
         return []
@@ -270,12 +272,13 @@ def build_event_pages(snapshot):
         leader = leaders.get(g["division"]) or None
         leader_is_favorite = bool(leader) and any(_same_as(p, leader) for p in g["players"])
         rows = [p for p in g["players"] if not (leader_is_favorite and _same_as(p, leader))]
-        parts = max(1, (len(rows) + EVENT_ROWS - 1) // EVENT_ROWS)
+        per = BIG_ROWS - (1 if leader else 0) if kind == "big" else EVENT_ROWS
+        parts = max(1, (len(rows) + per - 1) // per)
         for i in range(parts):
             pages.append({
-                "kind": "event", "key": "event:" + k + ":" + str(i), "event": g["event"],
+                "kind": kind, "key": kind + ":" + k + ":" + str(i), "event": g["event"],
                 "division": g["division"], "leader": leader, "leaderIsFavorite": leader_is_favorite,
-                "rows": rows[i * EVENT_ROWS:(i + 1) * EVENT_ROWS], "part": i, "parts": parts,
+                "rows": rows[i * per:(i + 1) * per], "part": i, "parts": parts,
             })
     return pages
 
@@ -337,6 +340,8 @@ def build_pages(snapshot, layout="events"):
         return build_results_pages(snapshot)
     if layout == "list":
         return build_list_pages(snapshot)
+    if layout == "big":
+        return build_event_pages(snapshot, "big")
     return build_event_pages(snapshot)
 
 
@@ -663,6 +668,62 @@ def draw_results_page(fb, page, page_index, page_count):
     draw_page_dots(fb, page_index, page_count)
 
 
+# ---------- Big scores layout ("big", owner 2026-12-18; pixel map in js/screens.js, drawBigEventPage) ----------
+
+def medium_right(fb, text, right, y, c):
+    medium_text(fb, text, right - medium_width(text) + 1, y, c)
+
+
+def medium_fit(text, w):
+    t = str(text)
+    while t and medium_width(t) > w:
+        t = t[:-1]
+    return t.rstrip(" .")
+
+
+def big_name(p, shared):
+    last = str(last_name(p)).upper()
+    if shared.get(last, 0) > 1:
+        first = str(p.get("name") or board_name(p) or "").strip()
+        if first:
+            return first[0].upper() + "." + last
+    return last
+
+
+def _draw_big_row(fb, p, y, place_color, name_color, shared):
+    total = format_to_par(p["toPar"]) if p.get("toPar") is not None else ""
+    medium_right(fb, format_place(p), 16, y, place_color)
+    medium_text(fb, medium_fit(big_name(p, shared), 94 - medium_width(total) + 1 - 3 - 21), 21, y, name_color)
+    if total:
+        medium_right(fb, total, 94, y, par_color(p["toPar"]))
+    if p.get("roundToPar") is not None and p.get("status") not in ("notStarted", "dnf"):
+        medium_right(fb, format_to_par(p["roundToPar"]), 115, y, scale(par_color(p["roundToPar"]), 0.6))
+    fb.draw_text_right(format_thru(p), 126, y + 1, COLOR["finished"] if p.get("status") == "finished" else COLOR["dim"])
+
+
+def draw_big_event_page(fb, page, page_index, page_count):
+    w = fb.width
+    ev = page["event"]
+    rnd = round_text(ev)
+    fb.draw_text_right(rnd, w - 2, 1, COLOR["text"])
+    div = " " + page["division"] if page["division"] else ""
+    room = w - 2 - fb.text_width(rnd) - 5 - fb.text_width(div)
+    fb.draw_text(fit_words(fb, ev.get("shortName") or short_event_name(ev.get("name")), room) + div, 1, 1, ev["color"])
+    fb.fill_rect(1, 8, w - 2, 1, COLOR["dotOff"])
+    everyone = ([page["leader"]] if page["leader"] else []) + list(page["rows"])
+    shared = {}
+    for p in everyone:
+        l = str(last_name(p)).upper()
+        shared[l] = shared.get(l, 0) + 1
+    first = 0
+    if page["leader"]:
+        _draw_big_row(fb, page["leader"], 12, COLOR["amber"], COLOR["text"] if page["leaderIsFavorite"] else COLOR["amber"], shared)
+        first = 1
+    for i, p in enumerate(page["rows"]):
+        _draw_big_row(fb, p, 12 + (first + i) * 13, COLOR["dim"], COLOR["text"], shared)
+    draw_page_dots(fb, page_index, page_count)
+
+
 def draw_page(fb, page, page_index, page_count):
     """Draws one page of any layout."""
     kind = page["kind"]
@@ -670,6 +731,8 @@ def draw_page(fb, page, page_index, page_count):
         draw_results_page(fb, page, page_index, page_count)
     elif kind == "event":
         draw_event_page(fb, page, page_index, page_count)
+    elif kind == "big":
+        draw_big_event_page(fb, page, page_index, page_count)
     elif kind == "highlight":
         draw_highlight_page(fb, page, page_index, page_count)
     else:

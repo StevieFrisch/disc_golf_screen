@@ -31,7 +31,7 @@ def hexof(fb):
     return bytes(fb.canvas.pixels).hex()
 
 
-LAYOUTS = ("events", "highlights", "list", "results")
+LAYOUTS = ("events", "big", "highlights", "list", "results")
 
 
 def draw_all(snapshot, layout):

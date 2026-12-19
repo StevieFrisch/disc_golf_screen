@@ -10,10 +10,12 @@ export const PAGE_SECONDS_RANGE = [3, 120];
 export const DIM_RANGE = [5, 50];
 /*
  * "events": scores, one page per event and division with its leader (default).
+ * "big": Big scores, the same pages in bigger text with 4 rows (owner, 2026-12-18: on trial; it may
+ *        replace "events" later). Boards before version 24 show Scores instead.
  * "highlights": split panels, one featured player at a time with the rest listed.
  * "list": one mixed list of all active players.
  */
-export const LAYOUTS = ["events", "highlights", "list"];
+export const LAYOUTS = ["events", "big", "highlights", "list"];
 const MAX_FAVORITES = 30;
 import { cleanPalette, cleanColorTest } from "./palette.js";
 import { COOLDOWNS, BETWEEN_CHOICES, AFTER_CHOICES, BETWEEN_EVENT_CHOICES, AFTER_KEEP_HOURS } from "./phases.js";

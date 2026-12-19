@@ -18,7 +18,7 @@ const { Framebuffer, FONT_3X5, Screens, ScoreSource } = vm.runInContext("({ Fram
 const hex = (fb) => Buffer.from(fb.pixels).toString("hex");
 const fresh = () => new Framebuffer(128, 64, FONT_3X5);
 
-const LAYOUTS = ["events", "highlights", "list", "results"];
+const LAYOUTS = ["events", "big", "highlights", "list", "results"];
 
 function drawAll(snapshot, layout) {
   const pages = Screens.buildPages(snapshot, Screens.rowsPerPage(64), layout);
@@ -92,6 +92,25 @@ const handmade = {
       pl({ id: "y", name: "Yan Tie", eventId: "b1", division: "FPO", place: 1, tied: true, toPar: -15, rounds: [-5, -10], status: "notStarted" }),
       pl({ id: "z", name: "Zed One", eventId: "b1", division: "FPO", place: 9, toPar: -4, rounds: [-4], status: "notStarted", boardName: "Z. ONE" }),
       pl({ id: "q", name: "Que Early", eventId: "b2", division: "FPO", place: 4, toPar: -2, rounds: [], status: "playing" })
+    ]
+  },
+  /* Big scores (2026-12-18): shared last names on a page (an initial; the leader one of them), 3-character
+     scores side by side, a player who did not finish and one not started (no round score), a place over 100,
+     a missing total, and a division with no known leader (4 favorites a page) spilling onto a second page. */
+  "big scores: names and numbers": {
+    events: [ev({ id: "g", name: "Granite Peak Invitational", shortName: "GRANITE PEAK INV", round: 3, totalRounds: 3, color: [255, 140, 30],
+                  leaders: { MPO: { id: "k", name: "Kevin Shields", place: 1, toPar: -22, roundToPar: -10, thru: 11, status: "playing" } } }),
+             ev({ id: "n", name: "No Leader Known Open", color: [80, 130, 255], leaders: {} })],
+    players: [
+      pl({ id: "k", name: "Kevin Shields", eventId: "g", place: 1, toPar: -22, roundToPar: -10, thru: 11 }),
+      pl({ id: "b", name: "Bryan Shields", eventId: "g", place: 2, toPar: -21, roundToPar: -5, thru: 18, status: "finished" }),
+      pl({ id: "s", name: "Sam Shields", eventId: "g", place: 104, toPar: 12, roundToPar: 12, thru: 16 }),
+      pl({ id: "d", name: "Dee Enn Eff", eventId: "g", place: null, toPar: null, roundToPar: 3, status: "dnf" }),
+      pl({ id: "1", name: "One Earlybird", eventId: "n", place: 3, toPar: -4, roundToPar: 0, thru: 0, status: "notStarted" }),
+      pl({ id: "2", name: "Two Alexanderfeatherstone", eventId: "n", place: 8, tied: true, toPar: -10, roundToPar: -10, thru: 18, status: "finished" }),
+      pl({ id: "3", name: "Three Even", eventId: "n", place: 20, tied: true, toPar: 0, roundToPar: 0, thru: 9 }),
+      pl({ id: "4", name: "Four Over", eventId: "n", place: 61, tied: true, toPar: 4, roundToPar: 4, thru: 13 }),
+      pl({ id: "5", name: "Five Pages", eventId: "n", place: 70, toPar: 6, roundToPar: 2, thru: 7 })
     ]
   },
   "hole by hole": {

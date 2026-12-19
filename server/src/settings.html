@@ -1112,7 +1112,7 @@
       ];
       var STATE_NAMES = { golf: "PDGA Leaderboard", spotify: "Spotify Now Playing", transit: "MBTA Tracker", clock: "Clock", weather: "Weather", idle: "Idle Animation", nextup: "No live rounds, next event", results: "Results so far, round by round" };
       var COG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
-      var LAYOUT_NAMES = { events: "Scores", highlights: "Highlights", list: "One list", results: "Results" };
+      var LAYOUT_NAMES = { events: "Scores", big: "Big scores", highlights: "Highlights", list: "One list", results: "Results" };
 
       function el(tag, cls, text) {
         var e = document.createElement(tag);
@@ -1435,7 +1435,7 @@
         $("brightness").value = s.brightness;
         $("brightness-value").textContent = s.brightness + "%";
         if (document.activeElement !== $("page-seconds")) $("page-seconds").value = s.pageSeconds;
-        var lay = $("layout"), names = { events: "Scores (event pages)", highlights: "Highlights (one player at a time)", list: "One list of all players" };
+        var lay = $("layout"), names = { events: "Scores (event pages)", big: "Big scores (bigger text, on trial)", highlights: "Highlights (one player at a time)", list: "One list of all players" };
         if (!lay.options.length) {
           data.options.layouts.forEach(function (id) {
             var o = el("option", null, names[id] || id);

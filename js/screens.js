@@ -1,7 +1,8 @@
 /*
  * Screen layouts for the 128x64 board (two 64x64 panels side by side).
- * Layouts: "events" (scores, the default; see drawEventPage), "highlights" (split panels;
- * see drawHighlightPage) and "list", one mixed list of every player. Pixel map of "list":
+ * Layouts: "events" (scores, the default; see drawEventPage), "big" (the same pages in bigger text;
+ * see drawBigEventPage), "highlights" (split panels; see drawHighlightPage) and "list", one mixed
+ * list of every player. Pixel map of "list":
  *
  *   y 0-8    header: one event on the page -> event name (left) and round (right);
  *            several events -> a legend of event codes with their rounds
@@ -117,7 +118,8 @@ var Screens = (function () {
   function buildPages(snapshot, perPage, layout) {
     if (layout === "highlights") return buildHighlightPages(snapshot);
     if (layout === "results") return buildResultsPages(snapshot);
-    if (layout !== "list") return buildEventPages(snapshot);
+    if (layout === "big") return buildEventPages(snapshot, "big");
+    if (layout !== "list") return buildEventPages(snapshot, "event");
     perPage = perPage || rowsPerPage(64);
     if (!snapshot) return [];
     var events = {};
@@ -151,12 +153,15 @@ var Screens = (function () {
    * come first.
    */
   var EVENT_ROWS = 4;
+  /* Big scores: 4 rows a page, the leader's included (3 favorites under a leader, 4 when there is none). */
+  var BIG_ROWS = 4;
 
   function sameAs(a, b) {
     return a && b && ((a.id != null && a.id === b.id) || (a.id == null && a.name === b.name));
   }
 
-  function buildEventPages(snapshot) {
+  /* kind "event" (Scores) or "big" (Big scores): the same groups, a different number of rows a page. */
+  function buildEventPages(snapshot, kind) {
     if (!snapshot) return [];
     var events = {};
     snapshot.events.forEach(function (ev) { if (ev.status === "live") events[ev.id] = ev; });
@@ -180,12 +185,13 @@ var Screens = (function () {
       var leader = (g.event.leaders && g.event.leaders[g.division]) || null;
       var leaderIsFavorite = Boolean(leader && g.players.some(function (p) { return sameAs(p, leader); }));
       var rows = g.players.filter(function (p) { return !(leaderIsFavorite && sameAs(p, leader)); });
-      var parts = Math.max(1, Math.ceil(rows.length / EVENT_ROWS));
+      var per = kind === "big" ? BIG_ROWS - (leader ? 1 : 0) : EVENT_ROWS;
+      var parts = Math.max(1, Math.ceil(rows.length / per));
       for (var i = 0; i < parts; i++) {
         pages.push({
-          kind: "event", key: "event:" + k + ":" + i, event: g.event, events: [g.event], division: g.division,
+          kind: kind, key: kind + ":" + k + ":" + i, event: g.event, events: [g.event], division: g.division,
           leader: leader, leaderIsFavorite: leaderIsFavorite,
-          rows: rows.slice(i * EVENT_ROWS, (i + 1) * EVENT_ROWS), part: i, parts: parts
+          rows: rows.slice(i * per, (i + 1) * per), part: i, parts: parts
         });
       }
     });
@@ -512,10 +518,65 @@ var Screens = (function () {
     drawPageDots(fb, pageIndex, pageCount);
   }
 
+  /*
+   * Big scores pixel map (layout "big"; owner, 2026-12-18: option A of golf-options.png, on trial next to
+   * Scores until it replaces it). The same pages as Scores, 4 rows each, in the medium font:
+   *   y 1-5    header: short name + division in the event color (left), round white (right edge x 126)
+   *   y 8      thin separator
+   *   y 12, 25, 38, 51   rows (7 px): the leader first (place amber; name amber, or white when a favorite
+   *            leads), then the favorites
+   *   columns: place right edge x 16, last name from x 21 (with an initial when two on the page share it:
+   *            "K.SHIELDS"; cut to fit), total right edge x 94, today's round right edge x 115 (dimmer;
+   *            not for players who have not started or did not finish), holes played in the small font,
+   *            right edge x 126, at y + 1
+   *   y 63     page dots
+   */
+  function mediumRight(fb, text, right, y, c) { mediumText(fb, text, right - mediumWidth(text) + 1, y, c); }
+  function mediumFit(text, w) {
+    var t = String(text);
+    while (t.length && mediumWidth(t) > w) t = t.slice(0, -1);
+    return t.replace(/[ .]+$/, "");
+  }
+  function bigName(p, shared) {
+    var last = String(lastName(p)).toUpperCase();
+    if (shared[last] > 1) {
+      var first = String(p.name || boardName(p) || "").trim();
+      if (first) return first[0].toUpperCase() + "." + last;
+    }
+    return last;
+  }
+  function drawBigRow(fb, p, y, placeColor, nameColor, shared) {
+    var total = p.toPar != null ? formatToPar(p.toPar) : "";
+    mediumRight(fb, formatPlace(p), 16, y, placeColor);
+    mediumText(fb, mediumFit(bigName(p, shared), 94 - mediumWidth(total) + 1 - 3 - 21), 21, y, nameColor);
+    if (total) mediumRight(fb, total, 94, y, parColor(p.toPar));
+    if (p.roundToPar != null && p.status !== "notStarted" && p.status !== "dnf") mediumRight(fb, formatToPar(p.roundToPar), 115, y, scale(parColor(p.roundToPar), 0.6));
+    fb.drawTextRight(formatThru(p), 126, y + 1, p.status === "finished" ? COLOR.finished : COLOR.dim);
+  }
+  function drawBigEventPage(fb, page, pageIndex, pageCount) {
+    var W = fb.width, ev = page.event;
+    var round = formatRound(ev) + (!ev.roundLabel && ev.round && ev.totalRounds ? "/" + ev.totalRounds : "");
+    fb.drawTextRight(round, W - 2, 1, COLOR.text);
+    var div = page.division ? " " + page.division : "";
+    var room = W - 2 - fb.textWidth(round) - 5 - fb.textWidth(div);
+    fb.drawText(fitWords(fb, ev.shortName || shortEventName(ev.name), room) + div, 1, 1, ev.color);
+    fb.fillRect(1, 8, W - 2, 1, COLOR.dotOff);
+    var all = (page.leader ? [page.leader] : []).concat(page.rows), shared = {};
+    all.forEach(function (p) { var l = String(lastName(p)).toUpperCase(); shared[l] = (shared[l] || 0) + 1; });
+    var first = 0;
+    if (page.leader) {
+      drawBigRow(fb, page.leader, 12, COLOR.amber, page.leaderIsFavorite ? COLOR.text : COLOR.amber, shared);
+      first = 1;
+    }
+    page.rows.forEach(function (p, i) { drawBigRow(fb, p, 12 + (first + i) * 13, COLOR.dim, COLOR.text, shared); });
+    drawPageDots(fb, pageIndex, pageCount);
+  }
+
   /* Draws one page of any layout. */
   function drawPage(fb, page, pageIndex, pageCount) {
     if (page.kind === "results") drawResultsPage(fb, page, pageIndex, pageCount);
     else if (page.kind === "event") drawEventPage(fb, page, pageIndex, pageCount);
+    else if (page.kind === "big") drawBigEventPage(fb, page, pageIndex, pageCount);
     else if (page.kind === "highlight") drawHighlightPage(fb, page, pageIndex, pageCount);
     else drawLeaderboard(fb, page, pageIndex, pageCount);
   }

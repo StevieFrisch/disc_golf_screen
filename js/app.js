@@ -213,7 +213,7 @@
         events = (page.event.status === "complete" ? "Final results: " : "Results after round " + page.rounds + ": ") + page.event.name +
           (page.division ? " " + page.division : "") + (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
           ". Columns: place, name, each round (best one bright and underlined), total";
-      } else if (page.kind === "event") {
+      } else if (page.kind === "event" || page.kind === "big") {
         events = page.event.name + (page.division ? " " + page.division : "") + " (" + roundOf(page.event) + ")" +
           (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") +
           (page.leader ? ". Leader: " + page.leader.name + (page.leaderIsFavorite ? " (a favorite)" : "") : ". Leader not known") +

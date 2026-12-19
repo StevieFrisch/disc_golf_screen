@@ -23,7 +23,7 @@
  *   very dim pixels can go black, as on the real LEDs.
  *
  * Owner-only address extras: ?source=sample|server, ?bits=1..6 (color depth to simulate),
- * ?weather=<layout>|all (made-up weather), ?layout=events|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner|world
+ * ?weather=<layout>|all (made-up weather), ?layout=events|big|highlights|list|results, ?idle=basket|life|night|rain|warp|fish|fire|snake|maze|ants, ?spotify=1, ?transit=1 and ?clock=digits|analog|words|binary|sun|edge|corner|world
  * (the world clock with ?world=1..4 made-up cities, default 2)
  * (sample data only; with a server the phone decides).
  *
@@ -34,7 +34,7 @@
  */
 (function () {
   /* ---------- the board's settings (settings.toml / code.py constants on the S3) ---------- */
-  var FIRMWARE = "web-v23";  // 23: the panel test (2026-12-18); 22: the world clock
+  var FIRMWARE = "web-v24";  // 24: Big scores layout (2026-12-18); 23: the panel test; 22: the world clock
   var FASTEST_CHECKIN_MS = 5000;  /* never faster, whatever the server asks */
   var SONG_END_GRACE_MS = 1500;   /* check in this long after a song should have ended */
   var SONG_CLOCK_SLACK_MS = 1500; /* a new reading moves the song's clock only when further off (a seek) */
@@ -55,7 +55,7 @@
   /* ?spotify=1 (sample data only): a made-up song, as in the Spotify board state. */
   var SAMPLE_SONG = { kind: "track", title: "Everybody Wants to Rule the World", artists: ["Tears for Fears"],
     album: "Songs from the Big Chair", durationMs: 251000, progressMs: 61000, playing: true };
-  var LAYOUTS_SUPPORTED = ["events", "highlights", "list", "results"];
+  var LAYOUTS_SUPPORTED = ["events", "big", "highlights", "list", "results"];
   /* ?transit=1 (sample data only): made-up followed directions whose departures repeat, as in the Transit board state
      (?order=soonest for soonest on top). Each: badge, color, where it goes, offset s, every s, bus, live, star. */
   var SAMPLE_LINES = [["RED", [218, 41, 28], "Alewife", 25, 360, false, true, true], ["RED", [218, 41, 28], "Braintree", 140, 420, false, true, false],
@@ -244,7 +244,7 @@
   }
 
   function describe(page) {
-    if (page.kind === "event") return page.event.name + (page.division ? " " + page.division : "") +
+    if (page.kind === "event" || page.kind === "big") return page.event.name + (page.division ? " " + page.division : "") +
       (page.parts > 1 ? ", part " + (page.part + 1) + " of " + page.parts : "") + (page.leader ? ", leader " + page.leader.name : "");
     if (page.kind === "highlight") return page.featured.name + " at " + page.event.name;
     return "One list: " + page.rows.map(function (r) { return r.player.name; }).join(", ");

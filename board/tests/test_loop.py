@@ -232,7 +232,7 @@ def unknown_layout_falls_back_to_scores():
 
 @test
 def follows_the_phones_layout():
-    for layout, kind in (("highlights", "highlight"), ("list", "mixed"), ("events", "event")):
+    for layout, kind in (("highlights", "highlight"), ("list", "mixed"), ("events", "event"), ("big", "big")):
         b, s = make()
         s.answer = (200, reply([player(1, 1), player(2, 2)], layout=layout))
         run(b, 0, 100)
@@ -773,7 +773,7 @@ def transit_shows_the_arrivals_and_checks_in_every_20_seconds():
     run(b, 100, 20100)
     assert b.check_ins == 2
     assert "page=transit" in s.requests[-1][0], s.requests[-1][0]
-    assert board_app.FIRMWARE == "py-v23"
+    assert board_app.FIRMWARE == "py-v24"
     # The seconds count from the moment the reply came: 90.5 s away shows 2 MIN until exactly 0.5 s later.
     b2, s2 = make()
     s2.answer = (200, transit_reply([arrival("RED", 91, 131, "Ashmont")], checkinSeconds=600))
